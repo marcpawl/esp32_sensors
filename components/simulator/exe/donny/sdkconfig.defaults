@@ -1,2 +1,6 @@
 # Host (linux) target: the project is emulated on the host, not on a chip.
 CONFIG_IDF_TARGET="linux"
+
+# ESP-IDF's debug default is -Og, which still changes the code that gdb steps
+# through. This is a development simulator, so keep it unoptimized instead.
+CONFIG_COMPILER_OPTIMIZATION_NONE=y

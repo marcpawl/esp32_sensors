@@ -83,9 +83,12 @@ services:
     device_cgroup_rules:
       - 'c *:* rmw' # Essential: Allows container to read/write/make new char devices
 
-    # Let gdb inside this container attach to a process it did not start.
-    # Without SYS_PTRACE, the host's Yama ptrace_scope=1 rejects attaching to
-    # an already-running sibling such as donny.elf.
+    # Keep CAP_SYS_PTRACE in the container's bounding set. The service runs as
+    # a non-root uid, so its processes have no *effective* capability; attaching
+    # to a sibling such as donny.elf is governed by the host kernel's
+    # kernel.yama.ptrace_scope (normally 1, descendants only). donny.elf opts in
+    # with prctl(PR_SET_PTRACER, ...) so CLion can attach without changing that
+    # host-wide setting; other linux ELFs must be launched by CLion itself.
     cap_add:
       - SYS_PTRACE
 

@@ -58,8 +58,9 @@
 
   The `<name> (linux ELF, container)` configurations build through the
   matching `<sub>_build` root target and run the generated ELF. Debug works
-  because the host tests are compiled with `-gdwarf-4 -ggdb -Og`, and the
-  CLion backend runs inside the same container as the ELF.
+  because host binaries carry `-gdwarf-4 -ggdb` (the simulator projects use
+  `-O0`, the other linux projects `-Og`) and the CLion backend runs inside
+  the same container as the ELF.
 
   BUILD DIRECTORIES
   =================

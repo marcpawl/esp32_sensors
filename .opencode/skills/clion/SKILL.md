@@ -126,12 +126,19 @@ Each builds through the matching `<subproject>_build` root target, then runs
 the generated ELF from `build_linux`. `RUN_PATH`, not `TARGET_NAME`, carries
 the executable path: the root is `project(... NONE)` and defines only
 `UTILITY` wrappers around `idf.py`, so naming an ELF in `TARGET_NAME` makes
-CLion report "cannot find target". Host binaries carry `-gdwarf-4 -ggdb -Og`
-and the CLion backend runs inside the same container, so **Debug** works with
-breakpoints. `PROJECT_NAME` in every CMake configuration must be the root
-`project()` name, `esp32_sensors_subprojects`. `ClionRunConfigurationTests`
-pins one ELF configuration per linux project and checks that every profile and
-root target resolves.
+CLion report "cannot find target". Host binaries carry `-gdwarf-4 -ggdb` and
+debug at `-Og`, except the two simulator projects, which build at `-O0` for
+predictable stepping. The CLion backend runs inside the same container, so
+**Debug** works with breakpoints. `PROJECT_NAME` in every CMake configuration
+must be the root `project()` name, `esp32_sensors_subprojects`.
+`ClionRunConfigurationTests` pins one ELF configuration per linux project and
+checks that every profile and root target resolves.
+
+**Attach to process** is a different case: with the usual host
+`ptrace_scope=1`, Yama allows `PTRACE_ATTACH` only from an ancestor.
+`donny.elf` opts in with `prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY)`, so the
+instance started by `scripts/donny.py` can be attached. Other linux ELFs must
+be launched by **Debug**, or the host-wide `ptrace_scope` must be relaxed.
 
 ### Build one component from the Run widget
 

@@ -30,6 +30,19 @@ not. The console and the save side share the public namespace and key
 constants; values are stored as bool/uint8 0/1. See
 `simulator/restore_hardware.hpp`.
 
+## Debugging
+
+Both simulator projects — `exe/donny/` and `tests/test-simulator/` — select
+`CONFIG_COMPILER_OPTIMIZATION_NONE=y`, so they build at `-O0` instead of
+ESP-IDF's `-Og` debug default. Debug info stays on, which keeps source-level
+stepping predictable.
+
+`app_main` also calls `prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY)`: with the
+host's usual `ptrace_scope=1`, Yama otherwise rejects `PTRACE_ATTACH` from
+`scripts/donny.py`, which starts `donny.elf` as a sibling of CLion's
+debugger. The opt-in stays in this host-only app; other `linux` ELFs must
+be launched from CLion or need `ptrace_scope=0`.
+
 ## The console protocol
 
 `donny` has no hardware for a test driver to change, so `ConsoleTask` is
