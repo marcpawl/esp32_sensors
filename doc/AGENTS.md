@@ -1,1 +1,1 @@
-Developer documention.  Do not read unless instructed to.
+Developer documentation. Do not read unless instructed to.
