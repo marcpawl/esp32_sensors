@@ -6,6 +6,7 @@
 
 idf_component_register(
     SRCS
+        "test_console_task.cpp"
         "test_main.cpp"
         "test_restore_hardware.cpp"
     INCLUDE_DIRS

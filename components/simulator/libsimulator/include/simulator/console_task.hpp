@@ -1,7 +1,7 @@
-// Interactive console task for the `donny` linux emulation.
+// Interactive console task for host-side emulated applications.
 //
-// `donny` runs the pin-free `hal_stub` board on the host, so nothing ever
-// changes the hardware: a test driver has to. This task gives it a channel.
+// A host emulator runs the pin-free `hal_stub` board, so nothing ever changes
+// the hardware: a test driver has to. This task gives it a channel.
 // Each line read from stdin is a JSON document describing the *board's state*;
 // the task applies it to the `BoardStub`, then writes the resulting state back
 // as a single line of JSON.
@@ -67,6 +67,9 @@ class ConsoleRunner {
  */
 class ConsoleTask : public espidf_cpp::Task<ConsoleRunner> {
   public:
+    // FreeRTOS task name; also the key used to look the task up in tests.
+    static constexpr char const* task_name = "console";
+
     // Shares `board` with the caller and starts the task.
     explicit ConsoleTask(BoardSimulator& board);
 

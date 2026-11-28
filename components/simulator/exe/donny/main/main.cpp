@@ -4,11 +4,11 @@
 // the pin-free HAL (`hal_stub`), `libespidfcpp`, `liblogic`, and
 // `libsimulator`.
 //
-// Boot order matters: the interactive console task (`console_task.hpp`) starts
-// *before* the `Application` is constructed, so a test driver can already drive
-// the stub board (press a button, set a temperature) while the application
-// boots, and can keep doing so while it runs.
-// NOLINTBEGIN
+// Boot order matters: the interactive console task
+// (`simulator/console_task.hpp`) starts *before* the `Application` is
+// constructed, so a test driver can already drive the stub board (press a
+// button, set a temperature) while the application boots, and can keep doing so
+// while it runs. NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #include "esp_err.h"
 #include "esp_log.h"
@@ -26,11 +26,11 @@
 
 #include <sys/prctl.h>
 
-#include "console_task.hpp"
 #include "hal/board_types.hpp"
 #include "logic/application.hpp"
 #include "logic/board.hpp"
 #include "simulator/board_simulator.hpp"
+#include "simulator/console_task.hpp"
 #include "simulator/restore_hardware.hpp"
 
 namespace {
@@ -76,6 +76,8 @@ struct LogRedirect {
 
 extern "C" void app_main(void)
 {
+    // Match the compile-time maximum so ESP_LOGD is emitted for every tag.
+    esp_log_level_set("*", ESP_LOG_DEBUG);
     ESP_LOGI(kTag, "donny running (linux emulation)");
 
     allow_debugger_attach();
@@ -88,15 +90,20 @@ extern "C" void app_main(void)
     // the application boots.
     thermo::simulator::ConsoleTask console(board);
 
+    ESP_LOGD(kTag, "Console task started: %s", console.name());
+
     thermo::logic::Application app(board);
 
+    ESP_LOGD(kTag, "Application constructed: %p", &app);
+
     // Wait until the power is turned on.
+    ESP_LOGD(kTag, "Waiting for board power");
     while (board.power_.load() ==
            thermo::simulator::BoardSimulator::Power::Off) {
         ESP_LOGI(kTag, "Board is power OFF");
         thermo::espidf_cpp::vTaskDelay(std::chrono::seconds{60});
     }
 
-    ESP_LOGI(kTag, "Board is powered on");
+    ESP_LOGD(kTag, "Board is powered on");
     app.application_main();
 }

@@ -1,4 +1,4 @@
-// Interactive console task for the `donny` linux emulation (test driver).
+// Interactive console task for host-side emulated applications (test driver).
 //
 // Protocol
 // --------
@@ -25,7 +25,7 @@
 // by default (`esp_log_vprint_func = &vprintf`), so `app_main` redirects it to
 // stderr; otherwise a stub device logging while a line is applied would corrupt
 // the document.
-#include "console_task.hpp"
+#include "simulator/console_task.hpp"
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
@@ -37,6 +37,7 @@
 // NOLINTEND
 
 #include <array>
+#include <chrono>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -51,12 +52,14 @@
 #include <unistd.h>
 
 #include "espidf_cpp/nvs.hpp"
+#include "espidf_cpp/softswitch.hpp"
+#include "espidf_cpp/switch.hpp"
 #include "hal/ds18b20_types.hpp"
 #include "hal/led_types.hpp"
 #include "hal/wifi_types.hpp"
 #include "logic/board.hpp"
+#include "logic/pin_map.hpp"
 #include "logic/reboot.hpp"
-#include "logic/rom_id.hpp"
 #include "simulator/restore_hardware.hpp"
 
 // The vendored JSON library is not analyzed. `-fanalyzer` reports findings
@@ -71,11 +74,6 @@
 #pragma GCC diagnostic pop
 
 // NOLINTEND
-
-#include "../../../../espidfcpp/libespidfcpp/include/espidf_cpp/softswitch.hpp"
-#include "../../../../espidfcpp/libespidfcpp/include/espidf_cpp/switch.hpp"
-#include "../../../../logic/liblogic/include/logic/pin_map.hpp"
-#include "espidf_cpp/switch.hpp"
 
 namespace thermo::simulator {
 namespace {
@@ -96,6 +94,7 @@ void discard_through_newline()
         char discarded = '\0';
         const ssize_t count = ::read(STDIN_FILENO, &discarded, 1);
         if (count < 0 && errno == EINTR) {
+            espidf_cpp::vTaskDelay(std::chrono::seconds{1});
             continue;
         }
         if (count <= 0 || discarded == '\n') {
@@ -112,16 +111,16 @@ void discard_through_newline()
 // document.
 //
 // This is a hand-written reader rather than `std::fgets` because on the ESP-IDF
-// `linux` target the FreeRTOS port drives the scheduler from a 1 kHz
-// `SIGALRM` and installs that handler with `sa_flags = 0` — no `SA_RESTART`.
-// A signal with no `SA_RESTART` makes any blocking read return early, and
-// `fgets` cannot tell "interrupted" from "end of file": it sets the sticky
-// error flag and returns `NULL`. Reading interactively therefore looked exactly
-// like EOF, and the task shut its input down ~1 ms after it started (a pipe
-// only appeared to work because the data was already buffered). `read()` keeps
-// `errno`, so an `EINTR` can simply be resumed — and it is also what clears a
-// spurious `stdin` error flag, since that flag lives on the `FILE` and the
-// handle is read directly here.
+// `linux` target the FreeRTOS port drives the scheduler from a `SIGALRM` tick
+// and installs that handler with `sa_flags = 0` — no `SA_RESTART`. A signal
+// with no `SA_RESTART` makes any blocking read return early, and `fgets` cannot
+// tell "interrupted" from "end of file": it sets the sticky error flag and
+// returns `NULL`. Reading interactively therefore looked exactly like EOF, and
+// the task shut its input down at the first tick (a pipe only appeared to work
+// because the data was already buffered). `read()` keeps `errno`, so an `EINTR`
+// can simply be resumed — and it is also what clears a spurious `stdin` error
+// flag, since that flag lives on the `FILE` and the handle is read directly
+// here.
 std::optional<std::string> read_line(std::array<char, kLineCapacity>& buffer)
 {
     std::size_t length = 0;
@@ -134,6 +133,12 @@ std::optional<std::string> read_line(std::array<char, kLineCapacity>& buffer)
         if (count < 0) {
             if (errno == EINTR) {
                 // The scheduler tick interrupted us; this is not end of input.
+                // Yield before retrying: an immediate retry keeps this task
+                // runnable, starving tasks of lower priority (including test
+                // runners). Use the chrono helper, which rounds up by one tick:
+                // with the default CONFIG_FREERTOS_HZ=100, pdMS_TO_TICKS(1) is
+                // zero, so a raw FreeRTOS delay would not yield at all.
+                espidf_cpp::vTaskDelay(std::chrono::seconds{1});
                 continue;
             }
             ESP_LOGE(kTag, "stdin read failed: %s", std::strerror(errno));
@@ -351,8 +356,9 @@ ConsoleRunner::ConsoleRunner(BoardSimulator& board) noexcept : board_(board) {}
 }
 
 ConsoleTask::ConsoleTask(simulator::BoardSimulator& board)
-    : espidf_cpp::Task<ConsoleRunner>(ConsoleRunner(board),
-                                      espidf_cpp::TaskParams{.name = "console"})
+    : espidf_cpp::Task<ConsoleRunner>(
+          ConsoleRunner(board),
+          espidf_cpp::TaskParams{.name = ConsoleTask::task_name})
 {
 }
 

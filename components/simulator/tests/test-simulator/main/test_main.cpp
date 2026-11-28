@@ -1,7 +1,8 @@
 // Host-based unit-test entry point for the simulator components.
 //
 // Built for the ESP-IDF `linux` target and executed natively (no hardware).
-// The `TEST_CASE`s in `test_restore_hardware.cpp` exercise the component.
+// The `TEST_CASE`s in `test_console_task.cpp` and `test_restore_hardware.cpp`
+// exercise the component.
 //
 // Run with:
 //   scripts/dev.py test-simulator     (or `test`, which runs every suite)
