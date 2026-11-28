@@ -3,3 +3,7 @@ CONFIG_IDF_TARGET="linux"
 
 # Keep logging quiet during test runs; Unity prints the results we care about.
 CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+
+# ESP-IDF's debug default is -Og. Keep the simulator tests at -O0 too, so both
+# simulator projects behave the same way under gdb.
+CONFIG_COMPILER_OPTIMIZATION_NONE=y

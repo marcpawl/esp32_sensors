@@ -46,6 +46,10 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_LIST_DIR}/../.."
 )
 
+# `libsimulator` uses the vendored JSON component for its console protocol.
+list(APPEND EXTRA_COMPONENT_DIRS
+    "${CMAKE_CURRENT_LIST_DIR}/../../../../third_party/json")
+
 # `hal_stub` supplies the GPIO mock used by libespidfcpp on this target, so the
 # tests can observe the restored switch levels. `liblogic` supplies the pin map
 # used by both the component and the cases. Restricting the set keeps the linux

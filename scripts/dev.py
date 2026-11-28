@@ -3524,11 +3524,9 @@ def _render_linux_run_configuration(descriptor: dict[str, str]) -> str:
             f"  .idea/cmake.xml profile.\n"
         )
         debug_comment = (
-            "  The linux app carries the same debug flags as the host "
-            "tests, and the\n"
-            "  CLion backend runs in the same container as the ELF, so Debug "
-            "works with\n"
-            "  breakpoints.\n"
+            "  The linux app compiles with -gdwarf-4 -ggdb -O0. The CLion\n"
+            "  backend runs in the same container as the ELF, so Debug works\n"
+            "  with breakpoints.\n"
         )
     elif aggregate_id == "test-esp_timer-stub":
         subject = "the esp_timer host-test Linux ELF"
@@ -3562,12 +3560,21 @@ def _render_linux_run_configuration(descriptor: dict[str, str]) -> str:
             f"  configuration also activates the matching .idea/cmake.xml "
             f"profile.\n"
         )
-        debug_comment = (
-            "  Host tests compile with -gdwarf-4 -ggdb -Og and the CLion "
-            "backend runs in\n"
-            "  the same container as the ELF, so Debug works with "
-            "breakpoints.\n"
-        )
+        if aggregate_id == "test-simulator":
+            debug_comment = (
+                "  The simulator tests compile with -gdwarf-4 -ggdb -O0. "
+                "The\n"
+                "  CLion backend runs in the same container as the ELF, so "
+                "Debug\n"
+                "  works with breakpoints.\n"
+            )
+        else:
+            debug_comment = (
+                "  Host tests compile with -gdwarf-4 -ggdb -Og and the CLion "
+                "backend runs in\n"
+                "  the same container as the ELF, so Debug works with "
+                "breakpoints.\n"
+            )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         "<!--\n"
