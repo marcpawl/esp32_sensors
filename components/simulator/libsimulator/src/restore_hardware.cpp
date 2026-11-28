@@ -20,9 +20,6 @@ constexpr espidf_cpp::SwitchState to_switch_state(std::uint8_t stored) noexcept
 
 void restore_hardware() noexcept
 {
-    // The wrapper owns the one-time flash setup, including recovery.
-    espidf_cpp::Nvs<espidf_cpp::NvsMode::ReadWrite>::init_nvs_flash();
-
     // Open read-write even though the values are only read: a read-only open
     // fails when the namespace has never been written (a first boot).
     espidf_cpp::Nvs<espidf_cpp::NvsMode::ReadWrite> nvs{kSwitchNamespace};

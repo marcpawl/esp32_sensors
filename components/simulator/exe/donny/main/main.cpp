@@ -20,7 +20,11 @@
 
 #include <memory>
 
+#include <cerrno>
+
 #include <cstdio>
+
+#include <sys/prctl.h>
 
 #include "console_task.hpp"
 #include "hal/board_types.hpp"
@@ -32,6 +36,19 @@
 namespace {
 
 constexpr char kTag[] = "donny";
+
+// Yama's usual `ptrace_scope=1` allows PTRACE_ATTACH only from an ancestor.
+// `scripts/donny.py` starts donny.elf from another terminal, so CLion's
+// debugger is a sibling and would get EPERM. Opting in lets any process with
+// the same uid attach; donny is a host-only development tool, so that is
+// better than weakening the host-wide ptrace setting.
+void allow_debugger_attach() noexcept
+{
+    if (prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY) != 0) {
+        const int error = errno;
+        ESP_LOGW(kTag, "prctl(PR_SET_PTRACER) failed: errno %d", error);
+    }
+}
 
 // Sends ESP-IDF's log output to stderr.
 //
@@ -61,6 +78,8 @@ extern "C" void app_main(void)
 {
     ESP_LOGI(kTag, "donny running (linux emulation)");
 
+    allow_debugger_attach();
+
     thermo::simulator::restore_hardware();
 
     thermo::simulator::BoardSimulator board;
@@ -72,9 +91,12 @@ extern "C" void app_main(void)
     thermo::logic::Application app(board);
 
     // Wait until the power is turned on.
-    while (board.power_ == thermo::simulator::BoardSimulator::Power::Off) {
-        thermo::espidf_cpp::vTaskDelay(std::chrono::seconds{1});
+    while (board.power_.load() ==
+           thermo::simulator::BoardSimulator::Power::Off) {
+        ESP_LOGI(kTag, "Board is power OFF");
+        thermo::espidf_cpp::vTaskDelay(std::chrono::seconds{60});
     }
 
+    ESP_LOGI(kTag, "Board is powered on");
     app.application_main();
 }

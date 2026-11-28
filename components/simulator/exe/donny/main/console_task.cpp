@@ -264,10 +264,10 @@ std::optional<std::string> apply(const json& doc, BoardSimulator& board)
         }
         board.power_ =
             power_on ? BoardSimulator::Power::On : BoardSimulator::Power::Off;
-        ESP_LOGI(kTag, "board_power %d", board.power_);
+        ESP_LOGI(kTag, "board_power %d", board.power_.load());
     }
 
-    // Save the hardware state
+    // Apply the hardware state
     if (const auto it = doc.find("switch_config"); it != doc.end()) {
         const auto switch_opt = parse_switch(*it);
         if (switch_opt.has_value()) {
