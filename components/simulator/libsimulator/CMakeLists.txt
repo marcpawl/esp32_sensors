@@ -8,9 +8,9 @@
 #
 # `liblogic` is public because `simulator/board_simulator.hpp` derives from
 # `logic::Board`. `libespidfcpp` is public because
-# `simulator/console_task.hpp` derives from `espidf_cpp::Task`. The vendored
-# `json` package and the `hal_common` vocabulary are private implementation
-# details.
+# `simulator/console_task.hpp` derives from `espidf_cpp::Task`. `libutility` is
+# public because `simulator/console_protocol.hpp` exposes its fixed-capacity
+# string. The `hal_common` vocabulary is a private implementation detail.
 if(NOT IDF_TARGET STREQUAL "linux")
     message(FATAL_ERROR
         "libsimulator targets the ESP-IDF 'linux' target only "
@@ -20,6 +20,10 @@ endif()
 
 idf_component_register(
     SRCS
+        "src/console_apply.cpp"
+        "src/console_parse.cpp"
+        "src/console_protocol.cpp"
+        "src/console_render.cpp"
         "src/console_task.cpp"
         "src/restore_hardware.cpp"
     INCLUDE_DIRS
@@ -27,15 +31,16 @@ idf_component_register(
     REQUIRES
         libespidfcpp
         liblogic
+        libutility
     PRIV_REQUIRES
         hal_common
-        json
 )
 
 # Headers are target sources so a CMake file-API client (CLion) attaches them
 # to this target; CMake adds no compile step for a header.
 target_sources(${COMPONENT_LIB} PRIVATE
     "include/simulator/board_simulator.hpp"
+    "include/simulator/console_protocol.hpp"
     "include/simulator/console_task.hpp"
     "include/simulator/restore_hardware.hpp"
 )

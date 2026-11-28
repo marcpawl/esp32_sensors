@@ -42,6 +42,16 @@ constexpr std::uint32_t kCancelWatchdogBit = 1U;
 // launched with stdin closed or redirected from /dev/null; an interactive shell
 // or an open pipe is the case that used to hang. The write end stays open until
 // the scope ends, and the real stdin is restored afterwards.
+//
+// `dup2` returns its target descriptor on success, so `duplicated` *is*
+// stdin: closing it would close the descriptor this fixture installs.
+// The destructor restores stdin with another `dup2`, which implicitly
+// closes it. GCC's analyzer models the result as a separate descriptor
+// and reports a false leak at the constructor's closing brace.
+// NOLINTBEGIN
+#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#pragma GCC diagnostic ignored "-Wanalyzer-fd-leak"
+
 class OpenStdinPipe {
   public:
     OpenStdinPipe()
@@ -86,6 +96,10 @@ class OpenStdinPipe {
     int fds_[2]{-1, -1};
     int saved_{-1};
 };
+
+#pragma GCC diagnostic pop
+
+// NOLINTEND
 
 // A constructor that never returns would leave the test task stuck, so no
 // Unity assertion could report the failure. The watchdog aborts after 30

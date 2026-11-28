@@ -47,7 +47,8 @@ be launched from CLion or need `ptrace_scope=0`.
 
 `donny` has no hardware for a test driver to change, so `ConsoleTask` is
 that channel: one JSON object per line on stdin, a complete state
-snapshot per line on stdout. See `exe/donny/main/console_task.{hpp,cpp}`
+snapshot per line on stdout. See
+`libsimulator/src/console_protocol_detail.hpp` and its parse/render sources
 for the fields and error forms; do not duplicate the field list here.
 
 Non-obvious constraints:
@@ -61,10 +62,11 @@ Non-obvious constraints:
 - Fields that only report state (`wifi.initialized`, `deep_sleep.last_s`,
   and AP/station config while down) are ignored on input so a read/edit/
   write round trip is byte-identical.
-- Exceptions are off (`CONFIG_COMPILER_CXX_EXCEPTIONS=n`), so parsing uses
-  `json::parse(line, nullptr, false)` plus `is_discarded()`, never
-  `try`/`catch`. The vendored library is described in
-  `../../third_party/AGENTS.md`.
+- Exceptions are off (`CONFIG_COMPILER_CXX_EXCEPTIONS=n`), so the protocol
+  uses a small scanner and writer in `console_parse.cpp` and
+  `console_render.cpp`, never `try`/`catch`. GCC 13's analyzer cannot finish
+  analyzing the vendored general-purpose JSON library's parse path on this
+  host, so the simulator does not use it.
 
 ## Host tests
 
