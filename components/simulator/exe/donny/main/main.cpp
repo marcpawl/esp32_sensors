@@ -81,10 +81,9 @@ extern "C" void app_main(void)
     ESP_LOGI(kTag, "donny running (linux emulation)");
 
     allow_debugger_attach();
-
-    thermo::simulator::restore_hardware();
-
     thermo::simulator::BoardSimulator board;
+
+    thermo::simulator::restore_hardware(board);
 
     // Started before the application, so a driver can set up the board while
     // the application boots.

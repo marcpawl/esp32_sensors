@@ -1,11 +1,10 @@
-# This component must never require `hal_board`: the logic templates over
-# `hal::BoardLike`, and each project links its own board implementation (see
-# the `EXCLUDE_COMPONENTS` lines in the subproject CMakeLists.txt files).
+# This component must never require `hal_board`: the firmware links that
+# concrete board implementation and host/simulator projects link `hal_stub`
+# (see the `EXCLUDE_COMPONENTS` lines in the subproject CMakeLists.txt files).
 #
-# The GPIO-backed switch calls the ESP-IDF GPIO API directly. On the chip it
+# The GPIO-backed devices call the ESP-IDF GPIO API directly. On the chip this
 # needs `esp_driver_gpio`; on `linux` that component is empty, so the mock
-# header and definitions come from `hal_stub` instead. This is a private
-# requirement: `logic/switch.hpp` does not expose the driver.
+# header and definitions come from `hal_stub` instead.
 #
 # FreeRTOS, logging, and `esp_common` come from ESP-IDF's common requirements
 # (the same reason `libespidfcpp` lists no dependencies).
@@ -30,6 +29,7 @@ idf_component_register(
         "src/payload.cpp"
         "src/reboot.cpp"
         "src/interrupt_handle.cpp"
+        "src/led_task.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES
@@ -44,7 +44,8 @@ idf_component_register(
         # `sml` themselves.
         sml
     PRIV_REQUIRES
-        # `logic/switch.cpp` calls the GPIO API; see the target choice above.
+        # `board.hpp` and `interrupt_handle.cpp` call the GPIO API; see the
+        # target choice above.
         ${GPIO_DEPENDENCY}
 )
 

@@ -85,8 +85,7 @@ std::optional<std::string> on_save(Config& cfg)
 
 }  // namespace
 
-template<hal::BoardLike Board>
-[[noreturn]] void run_configure_mode(logic::LedTask<Board>& led_task)
+[[noreturn]] void run_configure_mode(logic::LedTask& led_task)
 {
     ESP_LOGI(kTag, "entering Configure mode");
 
@@ -131,12 +130,6 @@ template<hal::BoardLike Board>
     while (true) {
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
-}
-
-[[noreturn]] void run_configure_mode(
-    logic::LedTask<hal::board::Board>& led_task)
-{
-    run_configure_mode<hal::board::Board>(led_task);
 }
 
 }  // namespace thermo

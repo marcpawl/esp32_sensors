@@ -138,7 +138,7 @@ bool stub_upload(const Config& cfg, logic::RtcState& st,
 }  // namespace
 
 template<hal::BoardLike Board>
-[[noreturn]] void run_mode_cycle(Board& board, logic::LedTask<Board>& led_task)
+[[noreturn]] void run_mode_cycle(Board& board, logic::LedTask& led_task)
 {
     logic::RtcState& st = rtc_state();
     st.boot_count++;
@@ -252,7 +252,7 @@ template<hal::BoardLike Board>
 }
 
 [[noreturn]] void run_mode_cycle(hal::board::Board& board,
-                                 logic::LedTask<hal::board::Board>& led_task)
+                                 logic::LedTask& led_task)
 {
     run_mode_cycle<hal::board::Board>(board, led_task);
 }

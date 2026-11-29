@@ -72,10 +72,10 @@ registered cases in platform-layer order.
 | Platform-neutral components (`libutility`, `hal_common`, `libespidfcpp`, `liblogic`) | neither | both |
 
 `libespidfcpp` and `liblogic` build for both the chip and the host, so they
-must not name either HAL implementation. They use the `hal_common` vocabulary
-instead and stay implementation-agnostic with templates and concepts: for
-example `logic/led_task.hpp` is templated on `hal::BoardLike`, and `mcgowan`
-supplies `hal::board::Board` while the host tests supply `hal::stub::BoardStub`.
+must not name either HAL implementation. `liblogic` uses the `hal_common`
+vocabulary for shared types and `espidfcpp` wrappers for GPIO-backed devices:
+`logic::Board` owns the LEDs, `LedTask` drives that concrete board on both
+targets, and the simulator observes the same devices through `SoftLed`.
 
 `hal_common` is shared by everything and is never excluded.
 

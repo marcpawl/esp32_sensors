@@ -16,13 +16,13 @@
 
 namespace thermo::logic {
 
-Application::Application(Board& board) : board_(board) {}
+Application::Application(Board& board) : board_(board), led_task_(board) {}
 
 void Application::update_mode()
 {
     // Read the mode switches.
-    espidfcpp::SwitchState switch_config_state = board_.config_switch().read();
-    espidfcpp::SwitchState switch_run_state = board_.run_switch().read();
+    espidfcpp::SwitchState switch_config_state = board_.switch_config().read();
+    espidfcpp::SwitchState switch_run_state = board_.switch_run().read();
     mode_ = mode_from_switches(switch_config_state, switch_run_state);
 }
 
@@ -32,6 +32,8 @@ void Application::initialize_state()
     std::chrono::milliseconds debounce_delay{500};
 
     auto before = std::chrono::steady_clock::now();
+
+    led_task_.set_state(LedState::kBoot);
 
     configuration_data_ = read_configuration_data();
 
@@ -50,6 +52,9 @@ void Application::initialize_state()
 [[noreturn]] void Application::configure_state()
 {
     ESP_LOGI(kTag, "Configure_state");
+
+    led_task_.set_state(LedState::kConfig);
+
     do {
         espidfcpp::vTaskDelay(std::chrono::seconds{5});
     } while (false);
@@ -59,6 +64,7 @@ void Application::initialize_state()
 [[noreturn]] void Application::run_state()
 {
     ESP_LOGI(kTag, "run_state");
+    led_task_.set_state(LedState::kRun);
     do {
         espidfcpp::vTaskDelay(std::chrono::seconds{5});
     } while (false);

@@ -1,9 +1,9 @@
 // Internal pieces shared by the simulator console's translation units.
 //
-// The wire format is a flat object with three optional boolean/string fields.
-// These plain structs keep JSON parsing, board mutation, and rendering in
-// separate small translation units without pulling the vendored JSON library
-// into any of them.
+// The wire format is a flat object: power and the two switches are settable on
+// input; snapshots also render both LED outputs. These plain structs keep JSON
+// parsing, board mutation, and rendering in separate translation units without
+// pulling the vendored JSON library into any of them.
 #pragma once
 
 #include <cstdint>

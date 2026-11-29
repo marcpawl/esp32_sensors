@@ -9,7 +9,6 @@
 idf_component_register(
     SRCS
         "interrupt_handle.cpp"
-        "led.cpp"
         "onewire.cpp"
         "chip_temperature.cpp"
         "wifi.cpp"
@@ -35,7 +34,6 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/hal_board/board.hpp"
     "include/hal_board/chip_temperature.hpp"
     "include/hal_board/interrupt_handle.hpp"
-    "include/hal_board/led.hpp"
     "include/hal_board/onewire.hpp"
     "include/hal_board/wifi.hpp"
 )

@@ -2,6 +2,8 @@
 
 #include <cstdint>
 
+#include "simulator/board_simulator.hpp"
+
 namespace thermo::simulator {
 
 // NVS namespace and keys shared by the save and restore sides. A key that has
@@ -16,6 +18,6 @@ constexpr std::uint8_t kOn = 1U;
 
 // Set the simulated hardware to the state it was last in prior to a reboot.
 // Simulates physical hardware.
-void restore_hardware() noexcept;
+void restore_hardware(BoardSimulator& board) noexcept;
 
 }  // namespace thermo::simulator

@@ -6,13 +6,8 @@
 // timing) is the caller's job.
 #pragma once
 
+#include <cstdint>
 #include <functional>
-
-// NOLINTBEGIN
-#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
-#include "esp_err.h"
-#pragma GCC diagnostic pop
-// NOLINTEND
 
 #include "espidfcpp/gpio.hpp"
 #include "espidfcpp/interrupt_handle.hpp"
@@ -49,30 +44,20 @@ class Switch {
     // `gpio` is the input pin.
     explicit Switch(Gpio gpio) noexcept;
 
+    // A switch owns its interrupt registration for its whole lifetime, so it
+    // can be neither copied nor moved.
     Switch(Switch const&) = delete;
-    // Movable so `create()` (and containers/factories) can hand a Switch
-    // back by value without needing guaranteed copy elision. Moving transfers
-    // the interrupt registration, so the moved-from switch owns nothing and
-    // its destructor cannot unregister the moved-to switch's handler.
-    Switch(Switch&& other) noexcept;
+    Switch(Switch&&) = delete;
     // Unregisters any handler: an ISR must not call into a destroyed switch.
     ~Switch() noexcept;
     Switch& operator=(Switch const&) = delete;
     Switch& operator=(Switch&&) = delete;
 
-    [[nodiscard]] static Switch create(Gpio gpio) noexcept
-    {
-        return Switch(gpio);
-    }
-
-    // Configures the input pin. Must be called before read().
-    esp_err_t init() noexcept;
-
     // Samples the pin and returns the switch's current position:
     // `SwitchState::kOn` when closed, `SwitchState::kOff` when open.
     [[nodiscard]] SwitchState read() const noexcept;
 
-    // The input pin this switch was built for, as passed to `create()`.
+    // The input pin this switch was built for, as passed to the constructor.
     [[nodiscard]] Gpio gpio() const noexcept { return gpio_; }
 
     // Registers the callback invoked from the GPIO interrupt whenever the
@@ -89,15 +74,14 @@ class Switch {
     void set_interrupt([[thermo::isr_safe]] SwitchCallback handler) noexcept;
 
     // Unregisters the callback installed by set_interrupt(), if any, and
-    // removes the GPIO interrupt. Idempotent, and a no-op on a moved-from
-    // switch. After this call nothing is invoked on a state change; polling
+    // removes the GPIO interrupt. Idempotent, and a no-op when no interrupt is
+    // installed. After this call nothing is invoked on a state change; polling
     // via read() still works.
     void remove_interrupt() noexcept;
 
   private:
     Gpio const gpio_;
     // Owns the ISR registration, so the destructor cannot forget to remove it.
-    // Moving transfers it and leaves the source idle.
     InterruptHandle interrupt_handle_;
 };
 

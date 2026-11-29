@@ -6,16 +6,34 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <utility>
+
 #include "espidfcpp/switch.hpp"
 
 namespace thermo::espidfcpp {
 
-// A soft switch is not physically connected to the board: software sets it
-// on or off by driving the GPIO pin it is built for.
-class SoftSwitch : public Switch {
+// A software-controlled view of an existing `Switch`. It observes the
+// referenced switch and delegates reading, pin lookup, and interrupt handling
+// to it; `set()` is the only added behavior. The referenced switch must
+// outlive this view.
+class SoftSwitch {
   public:
-    // `gpio` is the input pin.
-    explicit SoftSwitch(Gpio gpio) noexcept : Switch(gpio) {}
+    explicit SoftSwitch(Switch& a_switch) noexcept : switch_(a_switch) {}
+
+    // Reports the referenced switch's current position.
+    [[nodiscard]] SwitchState read() const noexcept { return switch_.read(); }
+
+    // The input pin this switch was built for.
+    [[nodiscard]] Gpio gpio() const noexcept { return switch_.gpio(); }
+
+    // Registers the callback on the referenced switch.
+    void set_interrupt([[thermo::isr_safe]] SwitchCallback handler) noexcept
+    {
+        switch_.set_interrupt(std::move(handler));
+    }
+
+    // Unregisters the referenced switch's callback.
+    void remove_interrupt() noexcept { switch_.remove_interrupt(); }
 
     // Drives the pin to `new_state`: closed (`kOn`) pulls the active-low line
     // low, open (`kOff`) lets it read high. `read()` reports the new state
@@ -30,6 +48,9 @@ class SoftSwitch : public Switch {
         const auto level = new_state == SwitchState::kOn ? 0U : 1U;
         (void)gpio_set_level(gpio().as_gpio_num_t(), level);
     }
+
+  private:
+    Switch& switch_;
 };
 
 }  // namespace thermo::espidfcpp

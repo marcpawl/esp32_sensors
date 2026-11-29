@@ -20,6 +20,7 @@
 #include "espidfcpp/nvs.hpp"
 #include "espidfcpp/switch.hpp"
 #include "logic/pin_map.hpp"
+#include "simulator/board_simulator.hpp"
 #include "simulator/restore_hardware.hpp"
 
 namespace {
@@ -29,6 +30,7 @@ using thermo::espidfcpp::NvsMode;
 using thermo::espidfcpp::SwitchState;
 using thermo::logic::pins::kSwitchConfig;
 using thermo::logic::pins::kSwitchRun;
+using thermo::simulator::BoardSimulator;
 using thermo::simulator::kConfigSwitchKey;
 using thermo::simulator::kRunSwitchKey;
 using thermo::simulator::kSwitchNamespace;
@@ -92,10 +94,11 @@ TEST_CASE("restore_hardware: an empty namespace opens both poles",
 {
     init_nvs();
     clear_switches();
+    BoardSimulator board;
     drive(kConfigPin, SwitchState::kOn);
     drive(kRunPin, SwitchState::kOn);
 
-    thermo::simulator::restore_hardware();
+    thermo::simulator::restore_hardware(board);
 
     expect_poles(SwitchState::kOff, SwitchState::kOff);
 }
@@ -105,12 +108,13 @@ TEST_CASE("restore_hardware: saved positions drive both poles",
 {
     init_nvs();
     clear_switches();
+    BoardSimulator board;
     store(kConfigPin, kOn);
     store(kRunPin, kOff);
     drive(kConfigPin, SwitchState::kOff);
     drive(kRunPin, SwitchState::kOn);
 
-    thermo::simulator::restore_hardware();
+    thermo::simulator::restore_hardware(board);
 
     expect_poles(SwitchState::kOn, SwitchState::kOff);
 }
@@ -120,12 +124,13 @@ TEST_CASE("restore_hardware: console bool writes drive both poles",
 {
     init_nvs();
     clear_switches();
+    BoardSimulator board;
     store_bool(kConfigSwitchKey, true);
     store_bool(kRunSwitchKey, false);
     drive(kConfigPin, SwitchState::kOff);
     drive(kRunPin, SwitchState::kOn);
 
-    thermo::simulator::restore_hardware();
+    thermo::simulator::restore_hardware(board);
 
     expect_poles(SwitchState::kOn, SwitchState::kOff);
 }
@@ -135,11 +140,12 @@ TEST_CASE("restore_hardware: a missing key opens its own pole only",
 {
     init_nvs();
     clear_switches();
+    BoardSimulator board;
     store(kConfigPin, kOn);
     drive(kConfigPin, SwitchState::kOff);
     drive(kRunPin, SwitchState::kOn);
 
-    thermo::simulator::restore_hardware();
+    thermo::simulator::restore_hardware(board);
 
     expect_poles(SwitchState::kOn, SwitchState::kOff);
 }
@@ -149,11 +155,12 @@ TEST_CASE("restore_hardware: repeated calls keep the saved positions",
 {
     init_nvs();
     clear_switches();
+    BoardSimulator board;
     store(kConfigPin, kOff);
     store(kRunPin, kOn);
 
-    thermo::simulator::restore_hardware();
-    thermo::simulator::restore_hardware();
+    thermo::simulator::restore_hardware(board);
+    thermo::simulator::restore_hardware(board);
 
     expect_poles(SwitchState::kOff, SwitchState::kOn);
 }

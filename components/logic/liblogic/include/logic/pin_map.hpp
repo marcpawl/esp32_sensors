@@ -1,10 +1,9 @@
 // Board GPIO assignments (§2.4).
 //
-// This header is the *single* definition of the physical pin map, shared by
-// every consumer: the firmware's device wiring, the `hal_common` `BoardPins`
-// defaults, and (for reference) the host test scenarios. Sharing one
-// definition — rather than each layer hard-coding its own numbers — keeps the
-// firmware, the HAL defaults, and the spec (§2.4) from drifting apart.
+// This header is the single definition of the pin map used by `logic::Board`
+// and the host simulator. Sharing one definition — rather than each layer
+// hard-coding its own numbers — keeps the firmware, the simulator, and the
+// spec (§2.4) from drifting apart.
 //
 // Values follow Specification.md Rev 13 §2.4 (GPIO 34 is input-only, so the
 // battery divider must keep its input below ~2.5 V at maximum battery voltage).
@@ -21,11 +20,10 @@ namespace thermo::logic::pins {
 
 // §2.4 GPIO assignment.
 constexpr espidfcpp::Gpio kWireBus{GPIO_NUM_4};       // 1-Wire bus + pull-up
-constexpr espidfcpp::Gpio kRedLed{GPIO_NUM_16};       // Red LED
-constexpr espidfcpp::Gpio kGreenLed{GPIO_NUM_17};     // Green LED
+constexpr espidfcpp::Gpio kLedRed{GPIO_NUM_16};       // Red LED
+constexpr espidfcpp::Gpio kLedGreen{GPIO_NUM_17};     // Green LED
 constexpr espidfcpp::Gpio kSwitchConfig{GPIO_NUM_1};  // Mode sense: Configure
 constexpr espidfcpp::Gpio kSwitchRun{GPIO_NUM_2};     // Mode sense: Run
 constexpr espidfcpp::Gpio kBatteryAdc{GPIO_NUM_34};   // Battery voltage ADC
-constexpr espidfcpp::Gpio kDividerGate{GPIO_NUM_25};  // Optional divider gate
 
 }  // namespace thermo::logic::pins

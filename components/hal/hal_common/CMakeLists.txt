@@ -25,7 +25,6 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/hal/chip_temperature_types.hpp"
     "include/hal/ds18b20_types.hpp"
     "include/hal/gpio.hpp"
-    "include/hal/led_types.hpp"
     "include/hal/onewire_types.hpp"
     "include/hal/pin_map.hpp"
     "include/hal/sleep_types.hpp"

@@ -53,15 +53,13 @@ RebootRequest apply_fields(const SwitchFields& fields, BoardSimulator& board)
     }
 
     if (fields.config.presence == Presence::kPresent) {
-        espidfcpp::SoftSwitch config(logic::pins::kSwitchConfig);
-        config.set(switch_state(fields.config.value));
+        board.soft_switch_config.set(switch_state(fields.config.value));
         nvs.write(kConfigSwitchKey, fields.config.value == SwitchValue::kOn);
         ESP_LOGI(kTag, "switch_config %d",
                  fields.config.value == SwitchValue::kOn);
     }
     if (fields.run.presence == Presence::kPresent) {
-        espidfcpp::SoftSwitch run(logic::pins::kSwitchRun);
-        run.set(switch_state(fields.run.value));
+        board.soft_switch_run.set(switch_state(fields.run.value));
         nvs.write(kRunSwitchKey, fields.run.value == SwitchValue::kOn);
         ESP_LOGI(kTag, "switch_run %d", fields.run.value == SwitchValue::kOn);
     }

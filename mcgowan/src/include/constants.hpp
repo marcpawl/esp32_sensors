@@ -22,7 +22,7 @@
 
 #include <cstdint>
 
-#include "hal/pin_map.hpp"  // thermo::pins::{kWireBus, kRedLed, ...} (§2.4)
+#include "hal/pin_map.hpp"  // thermo::pins::{kWireBus, kConfig, ...} (§2.4)
 
 namespace thermo::timing {
 

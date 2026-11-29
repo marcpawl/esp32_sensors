@@ -1,33 +1,28 @@
 // LED status task: drives the LED indication from a message queue.
 //
-// Part of the `liblogic` component: the behaviour here is board-independent.
-// The LEDs are driven through a `hal::BoardLike` board, so the same code runs
-// on the real GPIO-backed board (`hal_board`, firmware), the pin-free stub
-// (`hal_stub`, host tests), or any other conforming board.
+// Part of the `liblogic` component: it drives the LEDs on the concrete
+// `logic::Board`. On target those LEDs are real GPIO output pins; on `linux`
+// the pin driver comes from `hal_stub`.
 #pragma once
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
-#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
 
-#include <algorithm>
 #include <array>
 #include <chrono>
-#include <memory>
 #include <optional>
 #include <utility>
 #include <variant>
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 
 #include "espidfcpp/one_message_queue.hpp"
 #include "espidfcpp/task.hpp"
-#include "hal/board_types.hpp"
+#include "logic/board.hpp"
 
 namespace thermo::logic {
 // Operating states the LED task can display.
@@ -161,26 +156,16 @@ using Cycles = std::array<Cycle, 9>;
 
 /** Turns on and off the LEDs.
  *
- * The LEDs are driven through the board, so the runner is independent of how
- * they are implemented: `hal_board` drives real GPIO pins, while `hal_stub`
- * records the state in software (used in host tests).
+ * The runner drives the LEDs on `logic::Board`: real GPIO pins on target, the
+ * software pin model from `hal_stub` on `linux`.
  *
- * The runner *shares* the board rather than owning it: `LedTask` hands it the
- * same `std::shared_ptr<Board>` the caller keeps, so both can drive/observe the
- * board (e.g. a test keeps its own `shared_ptr` and watches the LEDs the task
- * lights). The board must outlive its last user, which the shared pointer
- * guarantees.
- *
- * @tparam Board A type satisfying `hal::BoardLike` (see `hal/board_types.hpp`).
+ * The runner *borrows* the board rather than owning it: `LedTask` and the
+ * caller must keep the same board alive while the task runs.
  */
-template<hal::BoardLike Board>
 class LedRunner {
   public:
-    // Shares ownership of `board`; `board` must not be null.
-    explicit LedRunner(std::shared_ptr<Board> board) noexcept
-        : board_(std::move(board))
-    {
-    }
+    // Drives `board`; the board must outlive the runner.
+    explicit LedRunner(Board& board) noexcept : board_(board) {}
 
     LedRunner(LedRunner const&) = delete;
 
@@ -208,6 +193,14 @@ class LedRunner {
     // Finds the cycle registered for `state` in the table. Aborts if the state
     // has no entry (a programming error: every `LedState` must be covered).
     [[nodiscard]] Cycle const& lookup_cycle(LedState state) const noexcept;
+
+    // Execute one round of the light cycle.
+    // cycle: Description on how the LEDs will behave.
+    // returns: New state that should be executed.  std::nullopt indicates that
+    // we should remain in the current state.
+    template<std::size_t N>
+    [[nodiscard]] std::optional<LedState> execute_1_cycle(
+        const CycleSteps<N>& cycle) noexcept;
 
     // Execute until a new message comes in the cycle.
     // cycle: Description on how the LEDs will behave.
@@ -242,81 +235,43 @@ class LedRunner {
 
     LedState current_state_ = LedState::kOff;
 
-    /** The board whose LEDs are driven (shared with the caller). */
-    std::shared_ptr<Board> board_;
+    /** The borrowed board whose LEDs are driven; it must outlive the runner. */
+    Board& board_;
 
     /** Queue that contains what the new state should be. */
     espidfcpp::OneMessageQueue<LedState> queue_;
 };
 
-template<hal::BoardLike Board>
-[[noreturn]] void LedRunner<Board>::run() noexcept
-{
-    LedState state = LedState::kBoot;
-    while (true) {
-        state = on_state_changed(state);
-    }
-}
-
-template<hal::BoardLike Board>
-Cycle const& LedRunner<Board>::lookup_cycle(LedState state) const noexcept
-{
-    // `led_cycles()` returns by value, so bind it to a function-local static
-    // to give the table (and thus the returned reference) static storage
-    // duration.
-    static constexpr Cycles kTable = led_cycles();
-    const auto it = std::find_if(kTable.begin(), kTable.end(),
-                                 [state](const Cycle& cycle) noexcept {
-                                     return std::visit(
-                                         [state](const auto& steps) noexcept {
-                                             return steps.state_ == state;
-                                         },
-                                         cycle);
-                                 });
-    if (it == kTable.end()) {
-        ESP_LOGE(kLedTag, "no LED cycle for state %u",
-                 static_cast<unsigned>(state));
-        std::abort();
-    }
-    return *it;
-}
-
-template<hal::BoardLike Board>
-LedState LedRunner<Board>::on_state_changed(LedState new_state) noexcept
-{
-    const Cycle& cycle = lookup_cycle(new_state);
-    return std::visit(
-        [this](const auto& steps) -> LedState { return execute_cycle(steps); },
-        cycle);
-}
-
-template<hal::BoardLike Board>
-void LedRunner<Board>::change_leds(Step const& step) noexcept
-{
-    // The board is shared, never null (the constructor requires one).
-    Board& board = *board_;
-    board.red().write(step.red_led_ == RedLed::On ? hal::LedState::kOn
-                                                  : hal::LedState::kOff);
-    board.green().write(step.green_led_ == GreenLed::On ? hal::LedState::kOn
-                                                        : hal::LedState::kOff);
-}
-
-template<hal::BoardLike Board>
 template<std::size_t N>
-[[nodiscard]] LedState LedRunner<Board>::execute_cycle(
+[[nodiscard]] std::optional<LedState> LedRunner::execute_1_cycle(
+    const CycleSteps<N>& cycle) noexcept
+{
+    // An explicit index keeps the bound visible to -fanalyzer. A
+    // range-for over std::array is reported as -Wanalyzer-infinite-loop
+    // when this cycle is instantiated in led_task.cpp.
+    for (std::size_t index = 0; index < N; ++index) {
+        Step const& step = cycle.steps_[index];
+        change_leds(step);
+
+        // Wait for a state change for this step's duration; if one
+        // arrives, stop the cycle and hand the new state back.
+        if (auto next = receive(step.duration_)) {
+            if (*next != current_state_) {
+                return next;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+template<std::size_t N>
+[[nodiscard]] LedState LedRunner::execute_cycle(
     const CycleSteps<N>& cycle) noexcept
 {
     while (true) {
-        for (Step const& step : cycle.steps_) {
-            change_leds(step);
-
-            // Wait for a state change for this step's duration; if one
-            // arrives, stop the cycle and hand the new state back.
-            if (auto next = receive(step.duration_)) {
-                if (*next != current_state_) {
-                    return *next;
-                }
-            }
+        std::optional<LedState> state = execute_1_cycle(cycle);
+        if (state.has_value()) {
+            return state.value();
         }
     }
     // Unreachable: the loop above never exits normally.
@@ -337,16 +292,11 @@ static_assert(has_cycle(LedState::kRun_uploading));
 static_assert(has_cycle(LedState::kRun_upload_error));
 }  // namespace ledtask
 
-/** FreeRTOS task that runs a `LedRunner<Board>`.
- *
- * @tparam Board A type satisfying `hal::BoardLike`.
+/** FreeRTOS task that runs a `LedRunner`.
  */
-template<hal::BoardLike Board>
-class LedTask : protected espidfcpp::Task<ledtask::LedRunner<Board>> {
+class LedTask : protected espidfcpp::Task<ledtask::LedRunner> {
   public:
-    // Shares `board` with the runner (the caller keeps its own reference) and
-    // starts the LED task with it. `board` must not be null.
-    explicit LedTask(std::shared_ptr<Board> board);
+    explicit LedTask(Board& board);
 
     LedTask(LedTask const&) = delete;
 
@@ -360,17 +310,9 @@ class LedTask : protected espidfcpp::Task<ledtask::LedRunner<Board>> {
 
     void set_state(LedState new_state) noexcept
     {
-        // `runner_` lives in the dependent base, so name it through the base
-        // type (unqualified lookup would not find it in a template).
+        // The runner is owned by the `Task` base; forward through it.
         this->runner_.set_state(new_state);
     }
 };
-
-template<hal::BoardLike Board>
-LedTask<Board>::LedTask(std::shared_ptr<Board> board)
-    : espidfcpp::Task<ledtask::LedRunner<Board>>(
-          ledtask::LedRunner<Board>(std::move(board)), espidfcpp::TaskParams())
-{
-}
 
 }  // namespace thermo::logic
