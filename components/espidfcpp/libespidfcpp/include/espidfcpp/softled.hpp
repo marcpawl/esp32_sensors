@@ -28,9 +28,8 @@ class SoftLed {
     // Reports the level currently on the pin as an LED state.
     [[nodiscard]] LedState read() const noexcept
     {
-        return gpio_get_level(led_.gpio().as_gpio_num_t()) == 0
-                   ? LedState::kOff
-                   : LedState::kOn;
+        return gpio_get_level(led_.gpio().as_gpio_num_t()) == 0 ? LedState::kOff
+                                                                : LedState::kOn;
     }
 
   private:

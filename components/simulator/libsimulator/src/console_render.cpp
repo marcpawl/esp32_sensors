@@ -55,7 +55,8 @@ std::string_view error_text(ParseError error) noexcept
     return {};
 }
 
-void append_dict_value(ConsoleDocument& out, std::string_view const& key, std::string_view const& value)
+void append_dict_value(ConsoleDocument& out, std::string_view const& key,
+                       std::string_view const& value)
 {
     append_quoted(out, key);
     out.push_back(':');
@@ -68,7 +69,9 @@ void append_snapshot_power(ConsoleDocument& out, BoardSimulator::Power power)
     append_dict_value(out, "power", power_text);
 }
 
-void append_snapshot_switch(ConsoleDocument& out, espidfcpp::Switch const& a_switch, std::string_view const& name)
+void append_snapshot_switch(ConsoleDocument& out,
+                            espidfcpp::Switch const& a_switch,
+                            std::string_view const& name)
 {
     auto const value = a_switch.read();
     auto const value_text = to_text(value);
@@ -82,7 +85,8 @@ void append_snapshot_switches(ConsoleDocument& out, BoardSimulator const& board)
     append_snapshot_switch(out, board.switch_run(), "switch_run");
 }
 
-void append_snapshot_led(ConsoleDocument& out, espidfcpp::SoftLed const& led, std::string_view const& name)
+void append_snapshot_led(ConsoleDocument& out, espidfcpp::SoftLed const& led,
+                         std::string_view const& name)
 {
     auto const value = led.read();
     auto const value_text = to_text(value);

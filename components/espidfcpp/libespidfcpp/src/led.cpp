@@ -11,7 +11,10 @@
 
 namespace thermo::espidfcpp {
 
-Led::Led(Gpio gpio) noexcept : gpio_(gpio) { init(); }
+Led::Led(Gpio gpio) noexcept : gpio_(gpio)
+{
+    init();
+}
 
 void Led::init() noexcept
 {

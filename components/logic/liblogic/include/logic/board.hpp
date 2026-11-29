@@ -10,11 +10,9 @@
 #include "espidfcpp/switch.hpp"
 #include "logic/pin_map.hpp"
 
-
 namespace thermo::logic {
 
-class Board
-{
+class Board {
   public:
     Board()
         : switch_config_(espidfcpp::Gpio{GPIO_NUM_1}),
@@ -52,9 +50,11 @@ class Board
     }
 
     [[nodiscard]] Led const& led_red() const { return led_red_; }
+
     [[nodiscard]] Led& led_red() { return led_red_; }
 
     [[nodiscard]] Led const& led_green() const { return led_green_; }
+
     [[nodiscard]] Led& led_green() { return led_green_; }
 
   protected:

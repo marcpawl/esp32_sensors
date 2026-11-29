@@ -23,6 +23,7 @@ class BoardSimulator : public logic::Board {
           soft_led_green{led_green_}
     {
     }
+
     BoardSimulator(BoardSimulator const&) = delete;
     BoardSimulator(BoardSimulator&&) = delete;
     ~BoardSimulator() = default;
@@ -35,7 +36,6 @@ class BoardSimulator : public logic::Board {
     SoftSwitch soft_switch_run;
     SoftLed soft_led_red;
     SoftLed soft_led_green;
-
 };
 
 }  // namespace thermo::simulator
