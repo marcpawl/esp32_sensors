@@ -15,6 +15,10 @@
 #                                 host tests for components/simulator/libsimulator
 #   components/simulator/exe/donny/build_linux/
 #                                 linux-emulated application (donny)
+#   unit-tests/unit-tests-linux/build_linux/
+#                                 consolidated host Unity runner
+#   unit-tests/unit-tests-esp32/build_esp32s3/
+#                                 consolidated on-target Unity runner
 #
 # The root aggregator's own CMake/Ninja tree (scripts/dev.py build).
 build_root/
@@ -30,6 +34,8 @@ components/hal/tests/esp_timer/stub/build_linux/
 components/espidfcpp/tests/test-espidf-cpp-linux/build_linux/
 components/simulator/tests/test-simulator/build_linux/
 components/simulator/exe/donny/build_linux/
+unit-tests/unit-tests-linux/build_linux/
+unit-tests/unit-tests-esp32/build_esp32s3/
 managed_components/
 dependencies.lock
 
@@ -50,6 +56,8 @@ components/logic/tests/test-logic/sdkconfig
 components/espidfcpp/tests/test-espidf-cpp-linux/sdkconfig
 components/simulator/tests/test-simulator/sdkconfig
 components/simulator/exe/donny/sdkconfig
+unit-tests/unit-tests-linux/sdkconfig
+unit-tests/unit-tests-esp32/sdkconfig
 sdkconfig.old
 mcgowan/sdkconfig.old
 components/hal/tests/test-hal-stub/sdkconfig.old
@@ -58,6 +66,8 @@ components/logic/tests/test-logic/sdkconfig.old
 components/espidfcpp/tests/test-espidf-cpp-linux/sdkconfig.old
 components/simulator/tests/test-simulator/sdkconfig.old
 components/simulator/exe/donny/sdkconfig.old
+unit-tests/unit-tests-linux/sdkconfig.old
+unit-tests/unit-tests-esp32/sdkconfig.old
 
 # CMake / ninja ephemera
 CMakeCache.txt

@@ -77,6 +77,7 @@ ROOTS = (
     "mcgowan",
     "components",
     "scripts",
+    "unit-tests",
 )
 
 # Platform layers from `.opencode/skills/platform_layers/SKILL.md`, lowest
@@ -271,6 +272,12 @@ FORMAT_ARGS = ("--dry-run", "--Werror")
 #   components/simulator/exe/donny/
 #             linux-emulated application (hal_stub, linux target)
 #                                              -> .../donny/build_linux
+#   unit-tests/unit-tests-linux/
+#             consolidated host Unity runner (`linux`)
+#                            -> unit-tests/unit-tests-linux/build_linux
+#   unit-tests/unit-tests-esp32/
+#             consolidated on-target Unity runner (esp32s3)
+#                         -> unit-tests/unit-tests-esp32/build_esp32s3
 #
 # Build directories are named after the ESP-IDF target so the esp32s3 and
 # linux builds stay separate.
@@ -278,7 +285,9 @@ FORMAT_ARGS = ("--dry-run", "--Werror")
 # operate on directly lives. Only the firmware sits at the repository root; the
 # test projects live under `components/<layer>/tests/` and the simulator
 # application under `components/simulator/exe/`. The set of subprojects is not
-# this list: it is discovered on disk (see `_discover_projects`).
+# this list: it is discovered on disk (see `_discover_projects`). The per-layer
+# test projects live under `components/<layer>/tests/` and the two consolidated
+# drivers under `unit-tests/`.
 FIRMWARE_DIR = "mcgowan"
 UTILITY_TEST_DIR = "components/utility/tests/test-utility"
 LOGIC_TEST_DIR = "components/logic/tests/test-logic"
@@ -290,6 +299,8 @@ TEST_SIMULATOR_DIR = "components/simulator/tests/test-simulator"
 DONNY_DIR = "components/simulator/exe/donny"
 ESP_TIMER_STUB_DIR = "components/hal/tests/esp_timer/stub"
 ESP_TIMER_BOARD_DIR = "components/hal/tests/esp_timer/board"
+UNIT_TESTS_LINUX_DIR = "unit-tests/unit-tests-linux"
+UNIT_TESTS_ESP32_DIR = "unit-tests/unit-tests-esp32"
 
 
 class Project(NamedTuple):
@@ -310,11 +321,11 @@ class Project(NamedTuple):
 # tells the projects apart from the component libraries they build.
 ESPIDF_PROJECT_MARKER = "tools/cmake/project.cmake"
 
-# A discovered `linux` project is a host test suite only when it sits under a
-# directory with this name. That excludes host *applications* such as `donny`,
-# which target `linux` but are not tests, and the on-target test projects,
-# which target the chip.
-TEST_PROJECT_DIRECTORY = "tests"
+# A discovered project is a test suite only when it sits under one of these
+# directories. `tests/` holds the per-component suites; `unit-tests/` holds the
+# consolidated drivers. Host *applications* such as `donny` target `linux` but
+# are not tests, and the on-target test projects are selected by target.
+TEST_PROJECT_DIRS = frozenset({"tests", "unit-tests"})
 
 # Target assumed for a project whose committed defaults do not name one.
 DEFAULT_TARGET = "esp32s3"
@@ -484,7 +495,7 @@ def _is_host_test_project(project: Project, root: Path = REPO_ROOT) -> bool:
         relative = project.directory.resolve().relative_to(root.resolve())
     except ValueError:
         return False
-    return TEST_PROJECT_DIRECTORY in relative.parts
+    return bool(TEST_PROJECT_DIRS.intersection(relative.parts))
 
 
 def _host_test_projects_under(
@@ -1848,7 +1859,7 @@ def _on_target_test_projects_under(
             relative = project.directory.resolve().relative_to(root.resolve())
         except ValueError:
             continue
-        if TEST_PROJECT_DIRECTORY in relative.parts:
+        if TEST_PROJECT_DIRS.intersection(relative.parts):
             projects.append(project)
     return _ordered_by_layer(
         projects, root, lambda project: project.directory

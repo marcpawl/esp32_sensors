@@ -50,9 +50,10 @@ today and must never be required by a chip-target project.
 
 `donny` is the `linux`-emulated application.
 
-The `unit-tests` layer holds only the two consolidated test executables. It is
-the highest layer because each driver links the test-case libraries from every
-layer below it.
+The `unit-tests` layer holds only the two consolidated test executables and
+their shared ordered runner. It is the highest layer because each driver links
+the test-case libraries from every layer below it. The runner executes the
+registered cases in platform-layer order.
 
 ## Dependency direction
 

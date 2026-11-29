@@ -8,11 +8,12 @@ Dockerfile
 .dockerignore
 
 # ESP-IDF build output and local state (never needed inside the image). Each
-# subproject (mcgowan/, and the suites and application under components/)
-# keeps its build tree inside its directory.
+# subproject (mcgowan/, the suites and application under components/, and the
+# consolidated drivers under unit-tests/) keeps its build tree in its directory.
 build_root/
 build_*/
 */build_*/
+unit-tests/*/build_*/
 components/espidfcpp/tests/test-espidf-cpp-linux/build_linux/
 components/logic/tests/test-logic/build_linux/
 components/simulator/tests/test-simulator/build_linux/
@@ -22,6 +23,8 @@ sdkconfig
 sdkconfig.old
 */sdkconfig
 */sdkconfig.old
+unit-tests/*/sdkconfig
+unit-tests/*/sdkconfig.old
 dependencies.lock
 
 # Local caches / editor noise

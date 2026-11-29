@@ -29,7 +29,7 @@ host-side ESP-IDF install is required.
   Toolbox log.
 - **Toolchain/CMake:** select the container as the remote host (SSH into the
   Dev Container). `.idea/cmake.xml` has one profile per subproject: the
-  firmware plus each of the eight `linux` executables. Each profile uses its
+  firmware plus each of the nine `linux` executables. Each profile uses its
   own `cmake-build-*` directory, so the IDE and `idf.py` never share a CMake
   cache. `mcgowan/build_esp32s3/` and `<suite>/build_linux/` remain the
   canonical `idf.py` trees used by `scripts/dev.py build`/`flash`.
@@ -121,6 +121,7 @@ One configuration exists per `linux` project:
 - `test-simulator (linux ELF, container)`
 - `test-esp_timer-stub (linux ELF, container)`
 - `donny (linux ELF, container)`
+- `unit-tests-linux (linux ELF, container)`
 
 Each builds through the matching `<subproject>_build` root target, then runs
 the generated ELF from `build_linux`. `RUN_PATH`, not `TARGET_NAME`, carries

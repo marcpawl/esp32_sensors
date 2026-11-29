@@ -1748,6 +1748,8 @@ class SubprojectBuildTests(unittest.TestCase):
                 ("components/simulator/exe/donny", "linux"),
                 ("components/hal/tests/esp_timer/stub", "linux"),
                 ("components/hal/tests/esp_timer/board", "esp32s3"),
+                (dev.UNIT_TESTS_LINUX_DIR, "linux"),
+                (dev.UNIT_TESTS_ESP32_DIR, "esp32s3"),
             },
         )
 
@@ -1767,6 +1769,8 @@ class SubprojectBuildTests(unittest.TestCase):
                 dev.TEST_SIMULATOR_DIR,
                 dev.FIRMWARE_DIR,
                 dev.DONNY_DIR,
+                dev.UNIT_TESTS_LINUX_DIR,
+                dev.UNIT_TESTS_ESP32_DIR,
             ],
         )
 
@@ -2087,6 +2091,8 @@ class PlatformLayerOrderTests(unittest.TestCase):
                 "components/hal/tests/test-hal-common",
                 "components/hal/hal_common",
                 "components/simulator/exe/donny",
+                dev.UNIT_TESTS_ESP32_DIR,
+                dev.UNIT_TESTS_LINUX_DIR,
             )
         ]
         self.assertEqual(
@@ -2105,6 +2111,8 @@ class PlatformLayerOrderTests(unittest.TestCase):
                 "components/simulator/tests/test-simulator",
                 "mcgowan",
                 "components/simulator/exe/donny",
+                dev.UNIT_TESTS_LINUX_DIR,
+                dev.UNIT_TESTS_ESP32_DIR,
             ],
         )
 
@@ -3905,14 +3913,16 @@ class CommandRegistryTests(unittest.TestCase):
                 "components/espidfcpp/tests/test-espidf-cpp-linux",
                 "components/logic/tests/test-logic",
                 "components/simulator/tests/test-simulator",
+                dev.UNIT_TESTS_LINUX_DIR,
             ],
         )
         for project in projects:
             with self.subTest(project=project.directory):
                 self.assertEqual(project.target, "linux")
-                self.assertIn(
-                    dev.TEST_PROJECT_DIRECTORY,
-                    project.directory.relative_to(dev.REPO_ROOT).parts,
+                self.assertTrue(
+                    dev.TEST_PROJECT_DIRS.intersection(
+                        project.directory.relative_to(dev.REPO_ROOT).parts
+                    )
                 )
 
     def test_complete_skips_itself(self):
@@ -4112,6 +4122,7 @@ class HostTestCommandTests(unittest.TestCase):
             dev.ESPIDF_CPP_LINUX_TEST_DIR,
             dev.LOGIC_TEST_DIR,
             dev.TEST_SIMULATOR_DIR,
+            dev.UNIT_TESTS_LINUX_DIR,
         ):
             project = dev._project_at(dev.REPO_ROOT / relative)
             self.assertIsNotNone(project, relative)
@@ -4211,13 +4222,14 @@ class HostTestCommandTests(unittest.TestCase):
         }
         self.assertNotIn(dev.REPO_ROOT / dev.DONNY_DIR, directories)
 
-    def test_every_discovered_suite_is_a_linux_project_under_tests(self):
+    def test_every_discovered_suite_is_a_linux_test_project(self):
         for project in dev._host_test_projects_under(dev.REPO_ROOT):
             with self.subTest(project=project.directory):
                 self.assertEqual(project.target, "linux")
-                self.assertIn(
-                    dev.TEST_PROJECT_DIRECTORY,
-                    project.directory.relative_to(dev.REPO_ROOT).parts,
+                self.assertTrue(
+                    dev.TEST_PROJECT_DIRS.intersection(
+                        project.directory.relative_to(dev.REPO_ROOT).parts
+                    )
                 )
 
 
@@ -4552,7 +4564,7 @@ class TidyConfigurationTests(unittest.TestCase):
         # Every discovered project is analyzable; a project that discovery
         # misses silently weakens the gate.
         self.assertEqual(
-            len(dev._discover_projects(dev.REPO_ROOT)), 11
+            len(dev._discover_projects(dev.REPO_ROOT)), 13
         )
 
     def test_every_discovered_project_has_a_target(self):
@@ -6163,6 +6175,7 @@ class PythonSourceDiscoveryTests(unittest.TestCase):
                 "scripts/test_dev.py",
                 "scripts/test_donny.py",
                 "scripts/test_pre_push_hook.py",
+                "unit-tests/unit-tests-esp32/test.py",
             ],
         )
 

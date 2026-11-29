@@ -55,6 +55,7 @@
       Host tests (test-simulator)   components/simulator/tests/test-simulator/
       Host tests (esp_timer stub)   components/hal/tests/esp_timer/stub/
       Linux app (donny)             components/simulator/exe/donny/
+      Host tests (unit-tests-linux) unit-tests/unit-tests-linux/
 
   The `<name> (linux ELF, container)` configurations build through the
   matching `<sub>_build` root target and run the generated ELF. Debug works
@@ -116,6 +117,7 @@
       <configuration PROFILE_NAME="Linux app (donny)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/simulator/exe/donny/cmake-build-linux-donny" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
       <configuration PROFILE_NAME="Host tests (test-simulator)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/simulator/tests/test-simulator/cmake-build-linux-test-simulator" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
       <configuration PROFILE_NAME="Host tests (test-utility)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/utility/tests/test-utility/cmake-build-linux-test-utility" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
+      <configuration PROFILE_NAME="Host tests (unit-tests-linux)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/unit-tests/unit-tests-linux/cmake-build-linux-unit-tests-linux" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
     </configurations>
   </component>
 </project>

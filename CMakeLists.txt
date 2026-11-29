@@ -38,6 +38,12 @@ cmake_minimum_required(VERSION 3.22)
 #   components/hal/tests/esp_timer/board/
 #                    esp_timer on-target tests, ESP32-S3
 #                                   -> .../esp_timer/board/build_esp32s3/
+#   unit-tests/unit-tests-linux/
+#                    consolidated host Unity runner, `linux`
+#                            -> unit-tests/unit-tests-linux/build_linux/
+#   unit-tests/unit-tests-esp32/
+#                    consolidated on-target Unity runner, ESP32-S3
+#                         -> unit-tests/unit-tests-esp32/build_esp32s3/
 #
 # This file only aggregates them, so ONE build covers all of them. It is plain
 # CMake (no repo-root sdkconfig): each target invokes `idf.py` for its
@@ -55,7 +61,8 @@ cmake_minimum_required(VERSION 3.22)
 #
 # Every target in this file is prefixed with its subproject name (e.g.
 # mcgowan_build, test-hal-stub_build, test-hal-common_build, test-logic_build,
-# test-espidf-cpp-linux_build, test-simulator_build, donny_build) so it cannot collide
+# test-espidf-cpp-linux_build, test-simulator_build, donny_build,
+# unit-tests-linux_build, unit-tests-esp32_build) so it cannot collide
 # with another target in this project,
 # with names CMake / ESP-IDF define for themselves (test, build_test, ...), or
 # with a subproject directory name.
@@ -98,14 +105,14 @@ project(esp32_sensors_subprojects NONE)
 
 # Which subprojects to build. Default: all of them.
 set(SUBPROJECTS
-    "mcgowan;test-utility;test-hal-stub;test-hal-common;test-logic;test-espidf-cpp-linux;test-espidf-cpp-esp32;test-simulator;donny;test-esp_timer-stub;test-esp_timer-board"
+    "mcgowan;test-utility;test-hal-stub;test-hal-common;test-logic;test-espidf-cpp-linux;test-espidf-cpp-esp32;test-simulator;donny;test-esp_timer-stub;test-esp_timer-board;unit-tests-linux;unit-tests-esp32"
     CACHE STRING
-    "Subprojects to build: mcgowan, test-utility, test-hal-stub, test-hal-common, test-logic, test-espidf-cpp-linux, test-espidf-cpp-esp32, test-simulator, donny, test-esp_timer-stub, test-esp_timer-board")
+    "Subprojects to build: mcgowan, test-utility, test-hal-stub, test-hal-common, test-logic, test-espidf-cpp-linux, test-espidf-cpp-esp32, test-simulator, donny, test-esp_timer-stub, test-esp_timer-board, unit-tests-linux, unit-tests-esp32")
 set_property(CACHE SUBPROJECTS PROPERTY STRINGS
     mcgowan test-utility test-hal-stub test-hal-common test-logic
     test-espidf-cpp-linux test-espidf-cpp-esp32 test-simulator donny
-    test-esp_timer-stub
-    test-esp_timer-board)
+    test-esp_timer-stub test-esp_timer-board
+    unit-tests-linux unit-tests-esp32)
 
 # GCC static analyzer for the C++ subprojects. Off by default; pass
 # `-DTHERMO_GCC_ANALYZER=ON` to put the flags in the compile databases.
@@ -117,8 +124,8 @@ option(THERMO_GCC_ANALYZER
 set(KNOWN_SUBPROJECTS
     mcgowan test-utility test-hal-stub test-hal-common test-logic
     test-espidf-cpp-linux test-espidf-cpp-esp32 test-simulator donny
-    test-esp_timer-stub
-    test-esp_timer-board)
+    test-esp_timer-stub test-esp_timer-board
+    unit-tests-linux unit-tests-esp32)
 foreach(sub IN LISTS SUBPROJECTS)
     if(NOT sub IN_LIST KNOWN_SUBPROJECTS)
         message(FATAL_ERROR
@@ -274,5 +281,17 @@ endif()
 # without one.
 if(test-esp_timer-board IN_LIST SUBPROJECTS)
     _idf_subproject(test-esp_timer-board components/hal/tests/esp_timer/board
+        build_esp32s3 "build")
+endif()
+
+# --- unit-tests-linux: consolidated host Unity runner -> *_build ----------
+if(unit-tests-linux IN_LIST SUBPROJECTS)
+    _idf_subproject(unit-tests-linux unit-tests/unit-tests-linux build_linux
+        "--preview|set-target|linux" "build")
+endif()
+
+# --- unit-tests-esp32: consolidated on-target Unity runner -> *_build ----
+if(unit-tests-esp32 IN_LIST SUBPROJECTS)
+    _idf_subproject(unit-tests-esp32 unit-tests/unit-tests-esp32
         build_esp32s3 "build")
 endif()
