@@ -317,16 +317,13 @@ ROOT_BUILD_DIR = "build_root"
 # checkout cannot keep naming removed projects and abort the build.
 ROOT_SUBPROJECTS = (
     "mcgowan",
-    "test-utility",
     "test-hal-stub",
     "test-hal-common",
-    "test-logic",
-    "test-espidf-cpp-linux",
-    "test-espidf-cpp-esp32",
-    "test-simulator",
     "donny",
     "test-esp_timer-stub",
     "test-esp_timer-board",
+    "unit-tests-linux",
+    "unit-tests-esp32",
 )
 
 # CLion's compilation-database project is kept in its own directory: CLion
