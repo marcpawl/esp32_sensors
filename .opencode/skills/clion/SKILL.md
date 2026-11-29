@@ -115,7 +115,6 @@ One configuration exists per `linux` project:
 
 - `test-hal-stub (linux ELF, container)`
 - `test-hal-common (linux ELF, container)`
-- `test-simulator (linux ELF, container)`
 - `test-esp_timer-stub (linux ELF, container)`
 - `donny (linux ELF, container)`
 - `unit-tests-linux (linux ELF, container)`

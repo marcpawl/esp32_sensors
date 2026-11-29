@@ -14,9 +14,6 @@ cmake_minimum_required(VERSION 3.22)
 #   components/hal/tests/test-hal-common/
 #                    host tests for components/hal/hal_common, `linux`
 #                                            -> .../test-hal-common/build_linux/
-#   components/simulator/tests/test-simulator/
-#                    host tests for components/simulator/libsimulator, `linux`
-#                                             -> .../test-simulator/build_linux/
 #   components/simulator/exe/donny/
 #                    linux-emulated application (hal_stub, `linux`)
 #                                              -> .../donny/build_linux/
@@ -49,7 +46,7 @@ cmake_minimum_required(VERSION 3.22)
 #
 # Every target in this file is prefixed with its subproject name (e.g.
 # mcgowan_build, test-hal-stub_build, test-hal-common_build,
-# test-simulator_build, donny_build, unit-tests-linux_build,
+# donny_build, unit-tests-linux_build,
 # unit-tests-esp32_build) so it cannot collide
 # with another target in this project,
 # with names CMake / ESP-IDF define for themselves (test, build_test, ...), or
@@ -93,11 +90,11 @@ project(esp32_sensors_subprojects NONE)
 
 # Which subprojects to build. Default: all of them.
 set(SUBPROJECTS
-    "mcgowan;test-hal-stub;test-hal-common;test-simulator;donny;test-esp_timer-stub;test-esp_timer-board;unit-tests-linux;unit-tests-esp32"
+    "mcgowan;test-hal-stub;test-hal-common;donny;test-esp_timer-stub;test-esp_timer-board;unit-tests-linux;unit-tests-esp32"
     CACHE STRING
-    "Subprojects to build: mcgowan, test-hal-stub, test-hal-common, test-simulator, donny, test-esp_timer-stub, test-esp_timer-board, unit-tests-linux, unit-tests-esp32")
+    "Subprojects to build: mcgowan, test-hal-stub, test-hal-common, donny, test-esp_timer-stub, test-esp_timer-board, unit-tests-linux, unit-tests-esp32")
 set_property(CACHE SUBPROJECTS PROPERTY STRINGS
-    mcgowan test-hal-stub test-hal-common test-simulator donny
+    mcgowan test-hal-stub test-hal-common donny
     test-esp_timer-stub test-esp_timer-board
     unit-tests-linux unit-tests-esp32)
 
@@ -109,7 +106,7 @@ option(THERMO_GCC_ANALYZER
     "Enable GCC's static analyzer for the C++ subprojects" OFF)
 
 set(KNOWN_SUBPROJECTS
-    mcgowan test-hal-stub test-hal-common test-simulator donny
+    mcgowan test-hal-stub test-hal-common donny
     test-esp_timer-stub test-esp_timer-board
     unit-tests-linux unit-tests-esp32)
 foreach(sub IN LISTS SUBPROJECTS)
@@ -205,14 +202,6 @@ endif()
 if(test-hal-common IN_LIST SUBPROJECTS)
     _idf_subproject(test-hal-common components/hal/tests/test-hal-common build_linux
         "--preview|set-target|linux" "build")
-endif()
-
-# --- test-simulator: simulator component tests (linux) -> *_build ---------
-# Same `linux` target rules as the host test projects; built (not run) here, since
-# running is `scripts/dev.py test-simulator`'s job (`test` runs every suite).
-if(test-simulator IN_LIST SUBPROJECTS)
-    _idf_subproject(test-simulator components/simulator/tests/test-simulator
-        build_linux "--preview|set-target|linux" "build")
 endif()
 
 # --- donny: linux-emulated application (linux) -> target donny_build -------

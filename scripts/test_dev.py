@@ -1737,7 +1737,6 @@ class SubprojectBuildTests(unittest.TestCase):
                 ("mcgowan", "esp32s3"),
                 ("components/hal/tests/test-hal-stub", "linux"),
                 ("components/hal/tests/test-hal-common", "linux"),
-                ("components/simulator/tests/test-simulator", "linux"),
                 ("components/simulator/exe/donny", "linux"),
                 ("components/hal/tests/esp_timer/stub", "linux"),
                 ("components/hal/tests/esp_timer/board", "esp32s3"),
@@ -1755,7 +1754,6 @@ class SubprojectBuildTests(unittest.TestCase):
                 dev.HAL_STUB_TEST_DIR,
                 "components/hal/tests/esp_timer/board",
                 dev.ESP_TIMER_STUB_DIR,
-                dev.TEST_SIMULATOR_DIR,
                 dev.FIRMWARE_DIR,
                 dev.DONNY_DIR,
                 dev.UNIT_TESTS_LINUX_DIR,
@@ -2076,7 +2074,7 @@ class PlatformLayerOrderTests(unittest.TestCase):
                 "components/logic/tests",
                 "components/hal/tests/test-hal-stub",
                 "components/utility/tests",
-                "components/simulator/tests/test-simulator",
+                "components/simulator/tests",
                 "components/espidfcpp/tests",
                 "components/hal/tests/test-hal-common",
                 "components/hal/hal_common",
@@ -2097,7 +2095,7 @@ class PlatformLayerOrderTests(unittest.TestCase):
                 "components/hal/tests/test-hal-stub",
                 "components/espidfcpp/tests",
                 "components/logic/tests",
-                "components/simulator/tests/test-simulator",
+                "components/simulator/tests",
                 "mcgowan",
                 "components/simulator/exe/donny",
                 dev.UNIT_TESTS_LINUX_DIR,
@@ -3883,7 +3881,6 @@ class CommandRegistryTests(unittest.TestCase):
                 "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
                 "components/hal/tests/esp_timer/stub",
-                "components/simulator/tests/test-simulator",
                 dev.UNIT_TESTS_LINUX_DIR,
             ],
         )
@@ -4089,7 +4086,6 @@ class HostTestCommandTests(unittest.TestCase):
             dev.HAL_COMMON_TEST_DIR,
             dev.HAL_STUB_TEST_DIR,
             dev.ESP_TIMER_STUB_DIR,
-            dev.TEST_SIMULATOR_DIR,
             dev.UNIT_TESTS_LINUX_DIR,
         ):
             project = dev._project_at(dev.REPO_ROOT / relative)
@@ -4542,7 +4538,7 @@ class TidyConfigurationTests(unittest.TestCase):
         # Every discovered project is analyzable; a project that discovery
         # misses silently weakens the gate.
         self.assertEqual(
-            len(dev._discover_projects(dev.REPO_ROOT)), 9
+            len(dev._discover_projects(dev.REPO_ROOT)), 8
         )
 
     def test_every_discovered_project_has_a_target(self):

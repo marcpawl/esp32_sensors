@@ -42,13 +42,17 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_LIST_DIR}/../../components/logic"
     "${CMAKE_CURRENT_LIST_DIR}/../../components/logic/tests"
     "${CMAKE_CURRENT_LIST_DIR}/../../components/simulator"
+    "${CMAKE_CURRENT_LIST_DIR}/../../components/simulator/tests"
     "${CMAKE_CURRENT_LIST_DIR}/../../third_party/json"
 )
+
+# `components/simulator/tests` is deliberately absent from the chip driver:
+# `libsimulatortestcases` requires the host-only simulator component.
 
 # The linux target must not try to build chip-only components such as
 # esp_driver_ana_cmpr, which have no linux implementation.
 set(COMPONENTS main hal_stub libutilitytestcases libespidfcpptestcases
-    liblogictestcases)
+    liblogictestcases libsimulatortestcases)
 set(EXCLUDE_COMPONENTS hal_board)
 
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/gcc-analyzer.cmake")

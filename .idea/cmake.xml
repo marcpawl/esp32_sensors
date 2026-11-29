@@ -49,14 +49,13 @@
       Espressif ESP32-S3            mcgowan/
       Host tests (test-hal-stub)    components/hal/tests/test-hal-stub/
       Host tests (test-hal-common)  components/hal/tests/test-hal-common/
-      Host tests (test-simulator)   components/simulator/tests/test-simulator/
       Host tests (esp_timer stub)   components/hal/tests/esp_timer/stub/
       Linux app (donny)             components/simulator/exe/donny/
       Host tests (unit-tests-linux) unit-tests/unit-tests-linux/
 
   The `<name> (linux ELF, container)` configurations build through the
   matching `<sub>_build` root target and run the generated ELF. Debug works
-  because host binaries carry `-gdwarf-4 -ggdb` (the simulator projects and
+  because host binaries carry `-gdwarf-4 -ggdb` (the simulator app and
   the consolidated drivers use `-O0`, the other linux projects `-Og`) and the
   CLion backend runs inside the same container as the ELF.
 
@@ -110,7 +109,6 @@
       <configuration PROFILE_NAME="Host tests (test-hal-common)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/hal/tests/test-hal-common/cmake-build-linux-test-hal-common" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
       <configuration PROFILE_NAME="Host tests (test-hal-stub)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/hal/tests/test-hal-stub/cmake-build-linux-test-hal-stub" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
       <configuration PROFILE_NAME="Linux app (donny)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/simulator/exe/donny/cmake-build-linux-donny" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
-      <configuration PROFILE_NAME="Host tests (test-simulator)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/simulator/tests/test-simulator/cmake-build-linux-test-simulator" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
       <configuration PROFILE_NAME="Host tests (unit-tests-linux)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/unit-tests/unit-tests-linux/cmake-build-linux-unit-tests-linux" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
     </configurations>
   </component>

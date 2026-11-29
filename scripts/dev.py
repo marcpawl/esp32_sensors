@@ -102,7 +102,7 @@ LAYER_ORDER: tuple[tuple[str, tuple[int, int]], ...] = (
     ("components/logic/liblogic", (4, 0)),
     ("components/logic/tests", (4, 1)),
     ("components/simulator/libsimulator", (5, 0)),
-    ("components/simulator/tests/test-simulator", (5, 1)),
+    ("components/simulator/tests", (5, 1)),
     ("components/simulator", (5, 0)),
     ("mcgowan", (6, 0)),
     ("components/simulator/exe/donny", (6, 1)),
@@ -251,9 +251,6 @@ FORMAT_ARGS = ("--dry-run", "--Werror")
 #   components/hal/tests/test-hal-common/
 #             host tests for components/hal/hal_common (linux target)
 #                                            -> .../test-hal-common/build_linux
-#   components/simulator/tests/test-simulator/
-#             host tests for components/simulator/libsimulator (linux target)
-#                                          -> .../test-simulator/build_linux
 #   components/simulator/exe/donny/
 #             linux-emulated application (hal_stub, linux target)
 #                                              -> .../donny/build_linux
@@ -276,7 +273,6 @@ FORMAT_ARGS = ("--dry-run", "--Werror")
 FIRMWARE_DIR = "mcgowan"
 HAL_STUB_TEST_DIR = "components/hal/tests/test-hal-stub"
 HAL_COMMON_TEST_DIR = "components/hal/tests/test-hal-common"
-TEST_SIMULATOR_DIR = "components/simulator/tests/test-simulator"
 DONNY_DIR = "components/simulator/exe/donny"
 ESP_TIMER_STUB_DIR = "components/hal/tests/esp_timer/stub"
 ESP_TIMER_BOARD_DIR = "components/hal/tests/esp_timer/board"
@@ -3557,21 +3553,14 @@ def _render_linux_run_configuration(descriptor: dict[str, str]) -> str:
             f"  configuration also activates the matching .idea/cmake.xml "
             f"profile.\n"
         )
-        if aggregate_id == "test-simulator":
-            debug_comment = (
-                "  The simulator tests compile with -gdwarf-4 -ggdb -O0. "
-                "The\n"
-                "  CLion backend runs in the same container as the ELF, so "
-                "Debug\n"
-                "  works with breakpoints.\n"
-            )
-        else:
-            debug_comment = (
-                "  Host tests compile with -gdwarf-4 -ggdb -Og and the CLion "
-                "backend runs in\n"
-                "  the same container as the ELF, so Debug works with "
-                "breakpoints.\n"
-            )
+        debug_comment = (
+            "  Host binaries carry -gdwarf-4 -ggdb; the simulator app and "
+            "consolidated\n"
+            "  driver use -O0 while the other host tests use -Og. The CLion "
+            "backend runs in\n"
+            "  the same container as the ELF, so Debug works with "
+            "breakpoints.\n"
+        )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         "<!--\n"

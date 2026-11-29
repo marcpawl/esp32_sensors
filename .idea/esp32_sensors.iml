@@ -29,8 +29,6 @@
       <excludeFolder url="file://$MODULE_DIR$/components/hal/tests/test-hal-stub/cmake-build-linux-test-hal-stub" />
       <excludeFolder url="file://$MODULE_DIR$/components/simulator/exe/donny/build_linux" />
       <excludeFolder url="file://$MODULE_DIR$/components/simulator/exe/donny/cmake-build-linux-donny" />
-      <excludeFolder url="file://$MODULE_DIR$/components/simulator/tests/test-simulator/build_linux" />
-      <excludeFolder url="file://$MODULE_DIR$/components/simulator/tests/test-simulator/cmake-build-linux-test-simulator" />
       <excludeFolder url="file://$MODULE_DIR$/donny/cmake-build-linux-donny" />
       <excludeFolder url="file://$MODULE_DIR$/espidf-cpp-test/cmake-build-linux-espidf-cpp-test" />
       <excludeFolder url="file://$MODULE_DIR$/mcgowan/build_esp32s3" />

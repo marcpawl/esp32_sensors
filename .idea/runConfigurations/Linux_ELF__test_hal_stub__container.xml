@@ -9,7 +9,8 @@
   targets, so no executable can be selected as TARGET_NAME. Selecting this
   configuration also activates the matching .idea/cmake.xml profile.
 
-  Host tests compile with -gdwarf-4 -ggdb -Og and the CLion backend runs in
+  Host binaries carry -gdwarf-4 -ggdb; the simulator app and consolidated
+  driver use -O0 while the other host tests use -Og. The CLion backend runs in
   the same container as the ELF, so Debug works with breakpoints.
 -->
 <component name="ProjectRunConfigurationManager">

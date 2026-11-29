@@ -13,6 +13,7 @@ idf_component_register(
         libutilitytestcases
         libespidfcpptestcases
         liblogictestcases
+        libsimulatortestcases
 )
 
 # Attach the shared runner header to the target so CLion's file API sees it.
