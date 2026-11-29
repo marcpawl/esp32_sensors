@@ -1904,8 +1904,8 @@ class SubprojectBuildTests(unittest.TestCase):
         )
 
     def test_root_build_configures_then_builds_all_subprojects(self):
-        # The root CMakeLists defaults SUBPROJECTS to every aggregate target,
-        # so dev.py passes no copy of the list.
+        # The root cache can be older than the checkout, so dev.py always
+        # passes the current subproject list explicitly.
         self.assertEqual(
             dev._root_build_commands(),
             [
@@ -1913,10 +1913,27 @@ class SubprojectBuildTests(unittest.TestCase):
                     "cmake",
                     "-S", ".",
                     "-B", dev.ROOT_BUILD_DIR,
+                    f"-DSUBPROJECTS={';'.join(dev.ROOT_SUBPROJECTS)}",
                     "-DTHERMO_GCC_ANALYZER=OFF",
                 ],
                 ["cmake", "--build", dev.ROOT_BUILD_DIR],
             ],
+        )
+
+    def test_root_build_overwrites_a_stale_subprojects_cache(self):
+        # The root CMakeLists rejects names that no longer exist, so a cache
+        # from an older checkout must be replaced on every configure instead
+        # of relying on the default value.
+        text = (dev.REPO_ROOT / "CMakeLists.txt").read_text(encoding="utf-8")
+        block = text.split("set(KNOWN_SUBPROJECTS", 1)[1].split(")", 1)[0]
+        known = set(block.split())
+        configure = dev._root_build_commands()[0]
+        defines = [arg for arg in configure
+                   if arg.startswith("-DSUBPROJECTS=")]
+        self.assertEqual(len(defines), 1)
+        self.assertEqual(
+            set(defines[0].removeprefix("-DSUBPROJECTS=").split(";")),
+            known,
         )
 
     def test_build_parser_defaults_the_analyzer_off(self):
