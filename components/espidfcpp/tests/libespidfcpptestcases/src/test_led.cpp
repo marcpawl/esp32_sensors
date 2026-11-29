@@ -1,10 +1,10 @@
 // On-target and host tests for `espidfcpp::Led` and `SoftLed`.
 //
 // The LED wrapper drives a GPIO output on both targets: the chip uses the real
-// driver, `linux` uses the GPIO mock in `hal_stub`. `SoftLed` adds only a
-// software read-back of the pin, so a case can observe what `Led::write()`
-// did. Two independently wired LEDs are used to show that a write to one pin
-// leaves the other alone.
+// driver, `linux` uses the GPIO mock in `hal_stub`. `SoftLed` wraps an existing
+// `Led` and adds a software read-back of its pin, so a case can observe what
+// `Led::write()` did. Two independently wired LEDs are used to show that a
+// write to one pin leaves the other alone.
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
@@ -79,18 +79,21 @@ TEST_CASE("espidfcpp Led: last write wins", "[espidfcpp_led]")
     reset_pin(kFirstPin);
 }
 
-TEST_CASE("espidfcpp SoftLed: read observes Led::write", "[espidfcpp_led]")
+TEST_CASE("espidfcpp SoftLed: delegates to its Led", "[espidfcpp_led]")
 {
-    SoftLed led{kFirstPin};
-    TEST_ASSERT_EQUAL(ESP_OK, led.init());
+    Led led = Led::create(kFirstPin);
+    SoftLed soft_led{led};
+    TEST_ASSERT_TRUE(soft_led.gpio() == led.gpio());
+    TEST_ASSERT_EQUAL(ESP_OK, soft_led.init());
+    expect_level(kFirstPin, 0U);
 
-    led.write(LedState::kOn);
+    soft_led.write(LedState::kOn);
     TEST_ASSERT_EQUAL_INT(static_cast<int>(LedState::kOn),
-                          static_cast<int>(led.read()));
+                          static_cast<int>(soft_led.read()));
 
     led.write(LedState::kOff);
     TEST_ASSERT_EQUAL_INT(static_cast<int>(LedState::kOff),
-                          static_cast<int>(led.read()));
+                          static_cast<int>(soft_led.read()));
     reset_pin(kFirstPin);
 }
 
