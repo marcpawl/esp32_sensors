@@ -36,10 +36,12 @@ set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_LIST_DIR}/../../components/espidfcpp"
     "${CMAKE_CURRENT_LIST_DIR}/../../components/espidfcpp/tests"
     "${CMAKE_CURRENT_LIST_DIR}/../../components/logic"
+    "${CMAKE_CURRENT_LIST_DIR}/../../components/logic/tests"
 )
 
 # This project must use the GPIO-backed HAL; hal_stub cannot link on the chip.
-set(COMPONENTS main libutilitytestcases libespidfcpptestcases)
+set(COMPONENTS main libutilitytestcases libespidfcpptestcases
+    liblogictestcases)
 set(EXCLUDE_COMPONENTS hal_stub)
 
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/gcc-analyzer.cmake")

@@ -53,14 +53,14 @@ scan it, cannot tell how many items there are, and cannot link to one of them.
 Bad — one sentence that strings three items together (the line break does not
 make it a list):
 
-> The repository holds the firmware in `mcgowan/`, the logic tests in
-> `components/logic/tests/test-logic/`, and the linux application in
+> The repository holds the firmware in `mcgowan/`, the logic case library in
+> `components/logic/tests/liblogictestcases/`, and the linux application in
 > `components/simulator/exe/donny/`.
 
 Good — a list:
 
 > - `mcgowan/` — the ESP32-S3 firmware
-> - `components/logic/tests/test-logic/` — the host unit tests
+> - `components/logic/tests/liblogictestcases/` — the logic cases
 > - `components/simulator/exe/donny/` — the linux-emulated application
 
 When each item needs its own explanation, give it a **subsection** instead of a

@@ -547,31 +547,31 @@ class ClionRunConfigTests(unittest.TestCase):
 
     def test_render_run_configuration_contains_expected_metadata(self):
         descriptor = {
-            "aggregate_id": "test-logic",
-            "project_name": "test-logic",
-            "rel_dir": "components/logic/tests/test-logic",
+            "aggregate_id": "unit-tests-linux",
+            "project_name": "unit-tests-linux",
+            "rel_dir": dev.UNIT_TESTS_LINUX_DIR,
             "elf_path": (
-                "components/logic/tests/test-logic/build_linux/"
-                "test-logic.elf"
+                "unit-tests/unit-tests-linux/build_linux/"
+                "unit-tests-linux.elf"
             ),
-            "target_name": "test-logic_build",
-            "profile_name": "Host tests (test-logic)",
-            "config_name": "Host tests (test-logic)",
-            "display_name": "test-logic (linux ELF, container)",
-            "slug": "test_logic",
+            "target_name": "unit-tests-linux_build",
+            "profile_name": "Host tests (unit-tests-linux)",
+            "config_name": "Host tests (unit-tests-linux)",
+            "display_name": "unit-tests-linux (linux ELF, container)",
+            "slug": "unit_tests_linux",
             "generation_dir": (
-                "$PROJECT_DIR$/components/logic/tests/test-logic/"
-                "cmake-build-linux-test-logic"
+                "$PROJECT_DIR$/unit-tests/unit-tests-linux/"
+                "cmake-build-linux-unit-tests-linux"
             ),
             "kind": "test",
         }
         xml = dev._render_linux_run_configuration(descriptor)
-        self.assertIn('name="test-logic (linux ELF, container)"', xml)
-        self.assertIn('TARGET_NAME="test-logic_build"', xml)
-        self.assertIn('CONFIG_NAME="Host tests (test-logic)"', xml)
+        self.assertIn('name="unit-tests-linux (linux ELF, container)"', xml)
+        self.assertIn('TARGET_NAME="unit-tests-linux_build"', xml)
+        self.assertIn('CONFIG_NAME="Host tests (unit-tests-linux)"', xml)
         self.assertIn(
-            'RUN_PATH="$PROJECT_DIR$/components/logic/tests/test-logic/'
-            'build_linux/test-logic.elf"',
+            'RUN_PATH="$PROJECT_DIR$/unit-tests/unit-tests-linux/'
+            'build_linux/unit-tests-linux.elf"',
             xml,
         )
         self.assertIn("CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask", xml)
@@ -1737,7 +1737,6 @@ class SubprojectBuildTests(unittest.TestCase):
                 ("mcgowan", "esp32s3"),
                 ("components/hal/tests/test-hal-stub", "linux"),
                 ("components/hal/tests/test-hal-common", "linux"),
-                ("components/logic/tests/test-logic", "linux"),
                 ("components/simulator/tests/test-simulator", "linux"),
                 ("components/simulator/exe/donny", "linux"),
                 ("components/hal/tests/esp_timer/stub", "linux"),
@@ -1756,7 +1755,6 @@ class SubprojectBuildTests(unittest.TestCase):
                 dev.HAL_STUB_TEST_DIR,
                 "components/hal/tests/esp_timer/board",
                 dev.ESP_TIMER_STUB_DIR,
-                dev.LOGIC_TEST_DIR,
                 dev.TEST_SIMULATOR_DIR,
                 dev.FIRMWARE_DIR,
                 dev.DONNY_DIR,
@@ -1807,9 +1805,11 @@ class SubprojectBuildTests(unittest.TestCase):
     def test_build_climbs_from_a_component_directory(self):
         # The reported case: `dev.py build .` inside a component directory.
         # The component is not an ESP-IDF project, so it cannot run the
-        # command; the nearest parent that can (`components/logic`, through
-        # its test project) builds instead.
-        component = dev.REPO_ROOT / "components" / "logic" / "liblogic"
+        # command; the nearest parent that can (the consolidated driver) builds
+        # instead.
+        component = (
+            dev.REPO_ROOT / "unit-tests" / "unit-tests-linux" / "main"
+        )
         self.assertTrue(component.is_dir())
         calls = []
 
@@ -1828,7 +1828,7 @@ class SubprojectBuildTests(unittest.TestCase):
             self.assertEqual(dev.cmd_build([str(component)]), 0)
         self.assertIn("No ESP-IDF projects", err.getvalue())
         self.assertIn("using its parent", err.getvalue())
-        suite = "components/logic/tests/test-logic"
+        suite = dev.UNIT_TESTS_LINUX_DIR
         self.assertEqual(
             calls,
             [
@@ -2073,7 +2073,7 @@ class PlatformLayerOrderTests(unittest.TestCase):
             self._path(relative)
             for relative in (
                 "mcgowan",
-                "components/logic/tests/test-logic",
+                "components/logic/tests",
                 "components/hal/tests/test-hal-stub",
                 "components/utility/tests",
                 "components/simulator/tests/test-simulator",
@@ -2096,7 +2096,7 @@ class PlatformLayerOrderTests(unittest.TestCase):
                 "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
                 "components/espidfcpp/tests",
-                "components/logic/tests/test-logic",
+                "components/logic/tests",
                 "components/simulator/tests/test-simulator",
                 "mcgowan",
                 "components/simulator/exe/donny",
@@ -2372,7 +2372,8 @@ class ProjectDiscoveryTests(unittest.TestCase):
         # The reported case: `build .` inside a component directory. The
         # component is not a project, so its parent (which holds one) runs.
         self._project(
-            "components/logic/tests/test-logic", "test-logic", "linux"
+            "components/logic/tests/standalone-test", "standalone-test",
+            "linux"
         )
         component = self._component("components/logic/liblogic")
         err = io.StringIO()
@@ -3882,7 +3883,6 @@ class CommandRegistryTests(unittest.TestCase):
                 "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
                 "components/hal/tests/esp_timer/stub",
-                "components/logic/tests/test-logic",
                 "components/simulator/tests/test-simulator",
                 dev.UNIT_TESTS_LINUX_DIR,
             ],
@@ -4089,7 +4089,6 @@ class HostTestCommandTests(unittest.TestCase):
             dev.HAL_COMMON_TEST_DIR,
             dev.HAL_STUB_TEST_DIR,
             dev.ESP_TIMER_STUB_DIR,
-            dev.LOGIC_TEST_DIR,
             dev.TEST_SIMULATOR_DIR,
             dev.UNIT_TESTS_LINUX_DIR,
         ):
@@ -4125,7 +4124,10 @@ class HostTestCommandTests(unittest.TestCase):
         self.assertEqual(dev.cmd_test_linux([hal_stub]), 0)
         self.assertEqual(
             self.calls,
-            self._suite_calls(dev.HAL_STUB_TEST_DIR, "esp32_sensors_hal_stub_tests.elf"),
+            self._suite_calls(
+                dev.HAL_STUB_TEST_DIR,
+                "esp32_sensors_hal_stub_tests.elf",
+            ),
         )
 
     def test_linux_starts_from_the_caller_directory(self):
@@ -4143,7 +4145,10 @@ class HostTestCommandTests(unittest.TestCase):
         )
         self.assertEqual(
             self.calls,
-            self._suite_calls(dev.HAL_STUB_TEST_DIR, "esp32_sensors_hal_stub_tests.elf"),
+            self._suite_calls(
+                dev.HAL_STUB_TEST_DIR,
+                "esp32_sensors_hal_stub_tests.elf",
+            ),
         )
 
     def test_linux_climbs_from_a_directory_without_suites(self):
@@ -4537,7 +4542,7 @@ class TidyConfigurationTests(unittest.TestCase):
         # Every discovered project is analyzable; a project that discovery
         # misses silently weakens the gate.
         self.assertEqual(
-            len(dev._discover_projects(dev.REPO_ROOT)), 10
+            len(dev._discover_projects(dev.REPO_ROOT)), 9
         )
 
     def test_every_discovered_project_has_a_target(self):
@@ -4553,7 +4558,8 @@ class TidyConfigurationTests(unittest.TestCase):
         for path in (
             f"{root}/mcgowan/src/include/battery_monitor.hpp",
             f"{root}/components/logic/liblogic/include/logic/payload.hpp",
-            f"{root}/components/logic/tests/test-logic/main/test_main.cpp",
+            f"{root}/components/logic/tests/liblogictestcases/"
+            "test_payload.cpp",
             f"{root}/components/espidfcpp/tests/libespidfcpptestcases/src/"
             "test_mutex.cpp",
             f"{root}/components/simulator/exe/donny/main/"

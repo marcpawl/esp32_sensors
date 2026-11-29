@@ -24,7 +24,7 @@ The hardware-abstraction layer (layers 1 and 2 below) is documented in
 | 1 | `hal_common` | `test-hal-common` |
 | 2 | `hal_board`, `hal_stub` | `test-hal-stub` |
 | 3 | `libespidfcpp` | `libespidfcpptestcases` |
-| 4 | `liblogic` | `test-logic` |
+| 4 | `liblogic` | `liblogictestcases` |
 | 5 | `libsimulator` | `test-simulator` |
 | 6 | — | `mcgowan`, `donny` |
 | 7 (highest) | — | `unit-tests-linux`, `unit-tests-esp32` |
@@ -68,7 +68,7 @@ registered cases in platform-layer order.
 | Target | May link | Must not link |
 |---|---|---|
 | ESP32-S3 (`mcgowan`, `test-esp_timer-board`, `unit-tests-esp32`) | `hal_board` | `hal_stub` |
-| `linux` (`test-hal-common`, `test-hal-stub`, `test-logic`, `test-simulator`, `donny`, `unit-tests-linux`) | `hal_stub` | `hal_board` |
+| `linux` (`test-hal-common`, `test-hal-stub`, `test-simulator`, `donny`, `unit-tests-linux`) | `hal_stub` | `hal_board` |
 | Platform-neutral components (`libutility`, `hal_common`, `libespidfcpp`, `liblogic`) | neither | both |
 
 `libespidfcpp` and `liblogic` build for both the chip and the host, so they
@@ -100,7 +100,7 @@ the lowest layer to the highest.
 2. `test-hal-common`
 3. `test-hal-stub`
 4. `libespidfcpptestcases`
-5. `test-logic`
+5. `liblogictestcases`
 6. `test-simulator`
 7. `unit-tests-linux`
 8. `unit-tests-esp32`
@@ -117,7 +117,7 @@ so sources are compiled, checked, and formatted from lowest to highest. For
 1. `test-hal-common`
 2. `test-hal-stub`
 3. the host `esp_timer` suite
-4. `test-logic`
+4. `liblogictestcases`
 5. `test-simulator`
 6. `unit-tests-linux`
 
@@ -141,7 +141,7 @@ test projects need an entry there so their place stays pinned.
 | `test-hal-common` | `hal_common`; privately `hal_stub` |
 | `test-hal-stub` | `hal_stub` |
 | `libespidfcpptestcases` | `libespidfcpp`, `unity`, `freertos`; `esp_driver_gpio` on chip, `hal_stub` on linux |
-| `test-logic` | `liblogic`; privately `libespidfcpp`, `hal_stub` |
+| `liblogictestcases` | `unity`, `libespidfcpp`, `liblogic`; privately `hal_stub` on linux only |
 | `test-simulator` | `libsimulator`; privately `unity` |
 | `unit-tests-linux` | every test-case library; privately `hal_stub` |
 | `unit-tests-esp32` | chip-safe test-case libraries |
@@ -149,9 +149,10 @@ test projects need an entry there so their place stays pinned.
 Test projects and case libraries may privately link `hal_stub` even when their
 component is platform-neutral: `test-hal-common` needs the concrete device
 types because the `hal_common` concepts name them, and
-`libespidfcpptestcases` uses the software GPIO model on the host. This is a
-test allowance, not a precedent for a component — `libespidfcpp` and `liblogic`
-themselves must never require either implementation.
+`libespidfcpptestcases` uses the software GPIO model on the host, and
+`liblogictestcases` instantiates the stub board. This is a test allowance, not
+a precedent for a component — `libespidfcpp` and `liblogic` themselves must
+never require either implementation.
 
 ## Where the rule is enforced
 

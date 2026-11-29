@@ -100,7 +100,7 @@ LAYER_ORDER: tuple[tuple[str, tuple[int, int]], ...] = (
     ("components/espidfcpp/tests", (3, 1)),
     ("components/espidfcpp", (3, 0)),
     ("components/logic/liblogic", (4, 0)),
-    ("components/logic/tests/test-logic", (4, 1)),
+    ("components/logic/tests", (4, 1)),
     ("components/simulator/libsimulator", (5, 0)),
     ("components/simulator/tests/test-simulator", (5, 1)),
     ("components/simulator", (5, 0)),
@@ -251,8 +251,6 @@ FORMAT_ARGS = ("--dry-run", "--Werror")
 #   components/hal/tests/test-hal-common/
 #             host tests for components/hal/hal_common (linux target)
 #                                            -> .../test-hal-common/build_linux
-#   components/logic/tests/test-logic/
-#             host unit tests (linux target)      -> .../test-logic/build_linux
 #   components/simulator/tests/test-simulator/
 #             host tests for components/simulator/libsimulator (linux target)
 #                                          -> .../test-simulator/build_linux
@@ -276,7 +274,6 @@ FORMAT_ARGS = ("--dry-run", "--Werror")
 # test projects live under `components/<layer>/tests/` and the two consolidated
 # drivers under `unit-tests/`.
 FIRMWARE_DIR = "mcgowan"
-LOGIC_TEST_DIR = "components/logic/tests/test-logic"
 HAL_STUB_TEST_DIR = "components/hal/tests/test-hal-stub"
 HAL_COMMON_TEST_DIR = "components/hal/tests/test-hal-common"
 TEST_SIMULATOR_DIR = "components/simulator/tests/test-simulator"
