@@ -20,7 +20,7 @@ The hardware-abstraction layer (layers 1 and 2 below) is documented in
 
 | Layer | Components | Test / application projects |
 |---|---|---|
-| 0 (lowest) | `libutility` | `test-utility` |
+| 0 (lowest) | `libutility` | `libutilitytestcases` |
 | 1 | `hal_common` | `test-hal-common` |
 | 2 | `hal_board`, `hal_stub` | `test-hal-stub` |
 | 3 | `libespidfcpp` | `test-espidf-cpp-linux`, `test-espidf-cpp-esp32` |
@@ -68,7 +68,7 @@ registered cases in platform-layer order.
 | Target | May link | Must not link |
 |---|---|---|
 | ESP32-S3 (`mcgowan`, `test-espidf-cpp-esp32`, `test-esp_timer-board`, `unit-tests-esp32`) | `hal_board` | `hal_stub` |
-| `linux` (`test-utility`, `test-hal-common`, `test-hal-stub`, `test-logic`, `test-espidf-cpp-linux`, `test-simulator`, `donny`, `unit-tests-linux`) | `hal_stub` | `hal_board` |
+| `linux` (`test-hal-common`, `test-hal-stub`, `test-logic`, `test-espidf-cpp-linux`, `test-simulator`, `donny`, `unit-tests-linux`) | `hal_stub` | `hal_board` |
 | Platform-neutral components (`libutility`, `hal_common`, `libespidfcpp`, `liblogic`) | neither | both |
 
 `libespidfcpp` and `liblogic` build for both the chip and the host, so they
@@ -96,7 +96,7 @@ the lowest layer to the highest.
 
 **Test projects:**
 
-1. `test-utility`
+1. `libutilitytestcases`
 2. `test-hal-common`
 3. `test-hal-stub`
 4. `test-espidf-cpp-linux`
@@ -115,8 +115,7 @@ the lowest layer to the highest.
 so sources are compiled, checked, and formatted from lowest to highest. For
 `test-linux` that means:
 
-1. `test-utility`
-2. `test-hal-common`
+1. `test-hal-common`
 3. `test-hal-stub`
 4. the host `esp_timer` suite
 5. `test-espidf-cpp-linux`
@@ -140,7 +139,7 @@ test projects need an entry there so their place stays pinned.
 | `libsimulator` | none yet |
 | `mcgowan` | `hal_board`, `liblogic`, `libespidfcpp`, `libutility` |
 | `donny` | `hal_stub`, `liblogic`, `libespidfcpp`, `libsimulator`, vendored `json` |
-| `test-utility` | `libutility` |
+| `libutilitytestcases` | `libutility` |
 | `test-hal-common` | `hal_common`; privately `hal_stub` |
 | `test-hal-stub` | `hal_stub` |
 | `test-espidf-cpp-lib` (component `test-espidf-cpp-lib`) | `libespidfcpp`, `unity`, `freertos`; `esp_driver_gpio` on chip, `hal_stub` on linux |

@@ -226,7 +226,7 @@ TEST_CASE("sequence_lock: works with a scalar model", "[sequence_lock]")
     TEST_ASSERT_TRUE(lock.write(snapshot) == ScalarLock::WriteResult::kStored);
 
     const auto value = lock.read();
-    TEST_ASSERT_EQUAL_UINT64(UINT64_C(0x1234567890ABCDEF), value.model);
+    TEST_ASSERT_TRUE(value.model == UINT64_C(0x1234567890ABCDEF));
 }
 
 // --- Single-writer form -----------------------------------------------------

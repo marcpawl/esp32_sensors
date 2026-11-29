@@ -1735,7 +1735,6 @@ class SubprojectBuildTests(unittest.TestCase):
             },
             {
                 ("mcgowan", "esp32s3"),
-                ("components/utility/tests/test-utility", "linux"),
                 ("components/hal/tests/test-hal-stub", "linux"),
                 ("components/hal/tests/test-hal-common", "linux"),
                 ("components/logic/tests/test-logic", "linux"),
@@ -1758,7 +1757,6 @@ class SubprojectBuildTests(unittest.TestCase):
         self.assertEqual(
             [dev._repo_relative(path) for path in projects],
             [
-                dev.UTILITY_TEST_DIR,
                 dev.HAL_COMMON_TEST_DIR,
                 dev.HAL_STUB_TEST_DIR,
                 "components/hal/tests/esp_timer/board",
@@ -2085,7 +2083,7 @@ class PlatformLayerOrderTests(unittest.TestCase):
                 "components/espidfcpp/tests/test-espidf-cpp-esp32",
                 "components/logic/tests/test-logic",
                 "components/hal/tests/test-hal-stub",
-                "components/utility/tests/test-utility",
+                "components/utility/tests",
                 "components/simulator/tests/test-simulator",
                 "components/espidfcpp/tests/test-espidf-cpp-linux",
                 "components/hal/tests/test-hal-common",
@@ -2101,7 +2099,7 @@ class PlatformLayerOrderTests(unittest.TestCase):
                 for path in dev._ordered_by_layer(paths)
             ],
             [
-                "components/utility/tests/test-utility",
+                "components/utility/tests",
                 "components/hal/hal_common",
                 "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
@@ -2126,10 +2124,10 @@ class PlatformLayerOrderTests(unittest.TestCase):
         )
 
     def test_a_tied_layer_keeps_the_input_order(self):
-        tests = self._path("components/utility/tests/test-utility")
-        library = self._path("components/utility/libutility")
+        tests = self._path("components/utility/tests/libutilitytestcases")
+        source = tests / "CMakeLists.txt"
         self.assertEqual(
-            dev._ordered_by_layer([tests, library]), [tests, library]
+            dev._ordered_by_layer([source, tests]), [source, tests]
         )
 
     def test_unlayered_scopes_sort_before_the_stack(self):
@@ -3906,7 +3904,6 @@ class CommandRegistryTests(unittest.TestCase):
                 for project in projects
             ],
             [
-                "components/utility/tests/test-utility",
                 "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
                 "components/hal/tests/esp_timer/stub",
@@ -4115,7 +4112,6 @@ class HostTestCommandTests(unittest.TestCase):
         self.assertEqual(dev.cmd_test_linux(), 0)
         expected = []
         for relative in (
-            dev.UTILITY_TEST_DIR,
             dev.HAL_COMMON_TEST_DIR,
             dev.HAL_STUB_TEST_DIR,
             dev.ESP_TIMER_STUB_DIR,
@@ -4138,39 +4134,43 @@ class HostTestCommandTests(unittest.TestCase):
         # `set-target` wipes ninja's dependency log; on a repeat run it must
         # not appear in the command sequence at all.
         dev._needs_set_target.return_value = False
-        utility = str(dev.REPO_ROOT / "components" / "utility")
-        self.assertEqual(dev.cmd_test_linux([utility]), 0)
+        hal_stub = str(dev.REPO_ROOT / "components" / "hal" / "tests"
+                       / "test-hal-stub")
+        self.assertEqual(dev.cmd_test_linux([hal_stub]), 0)
         self.assertEqual(
             self.calls,
             [
-                dev._idf(dev.UTILITY_TEST_DIR, dev.TEST_BUILD_DIR, "build"),
-                [f"./{dev.UTILITY_TEST_DIR}/{dev.TEST_BUILD_DIR}/"
-                 "test-utility.elf"],
+                dev._idf(dev.HAL_STUB_TEST_DIR, dev.TEST_BUILD_DIR, "build"),
+                [f"./{dev.HAL_STUB_TEST_DIR}/{dev.TEST_BUILD_DIR}/"
+                 "esp32_sensors_hal_stub_tests.elf"],
             ],
         )
 
     def test_linux_with_a_directory_runs_only_that_tree(self):
-        utility = str(dev.REPO_ROOT / "components" / "utility")
-        self.assertEqual(dev.cmd_test_linux([utility]), 0)
+        hal_stub = str(dev.REPO_ROOT / "components" / "hal" / "tests"
+                       / "test-hal-stub")
+        self.assertEqual(dev.cmd_test_linux([hal_stub]), 0)
         self.assertEqual(
             self.calls,
-            self._suite_calls(dev.UTILITY_TEST_DIR, "test-utility.elf"),
+            self._suite_calls(dev.HAL_STUB_TEST_DIR, "esp32_sensors_hal_stub_tests.elf"),
         )
 
     def test_linux_starts_from_the_caller_directory(self):
         # The hop runs in /project, so the caller's directory has to be
         # resolved before it (see `_start_directory`).
-        utility = dev.REPO_ROOT / "components" / "utility"
+        hal_stub = (dev.REPO_ROOT / "components" / "hal" / "tests"
+                    / "test-hal-stub")
         with mock.patch.object(
-            dev, "_start_directory", return_value=utility
+            dev, "_start_directory", return_value=hal_stub
         ):
             self.assertEqual(dev.cmd_test_linux(), 0)
         self.assertEqual(
-            self.hops, [["test-linux", "/project/components/utility"]]
+            self.hops, [["test-linux", "/project/components/hal/tests/"
+                         "test-hal-stub"]]
         )
         self.assertEqual(
             self.calls,
-            self._suite_calls(dev.UTILITY_TEST_DIR, "test-utility.elf"),
+            self._suite_calls(dev.HAL_STUB_TEST_DIR, "esp32_sensors_hal_stub_tests.elf"),
         )
 
     def test_linux_climbs_from_a_directory_without_suites(self):
@@ -4564,7 +4564,7 @@ class TidyConfigurationTests(unittest.TestCase):
         # Every discovered project is analyzable; a project that discovery
         # misses silently weakens the gate.
         self.assertEqual(
-            len(dev._discover_projects(dev.REPO_ROOT)), 13
+            len(dev._discover_projects(dev.REPO_ROOT)), 12
         )
 
     def test_every_discovered_project_has_a_target(self):

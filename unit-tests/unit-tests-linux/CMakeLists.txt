@@ -35,6 +35,7 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_LIST_DIR}/../../components"
     "${CMAKE_CURRENT_LIST_DIR}/../../components/utility"
+    "${CMAKE_CURRENT_LIST_DIR}/../../components/utility/tests"
     "${CMAKE_CURRENT_LIST_DIR}/../../components/hal"
     "${CMAKE_CURRENT_LIST_DIR}/../../components/espidfcpp"
     "${CMAKE_CURRENT_LIST_DIR}/../../components/logic"
@@ -44,7 +45,7 @@ set(EXTRA_COMPONENT_DIRS
 
 # The linux target must not try to build chip-only components such as
 # esp_driver_ana_cmpr, which have no linux implementation.
-set(COMPONENTS main hal_stub)
+set(COMPONENTS main hal_stub libutilitytestcases)
 set(EXCLUDE_COMPONENTS hal_board)
 
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/gcc-analyzer.cmake")

@@ -89,6 +89,7 @@ ROOTS = (
 UNLAYERED_ORDER = (-1, 0)
 LAYER_ORDER: tuple[tuple[str, tuple[int, int]], ...] = (
     ("components/utility", (0, 0)),
+    ("components/utility/tests", (0, 1)),
     ("components/hal/hal_common", (1, 0)),
     ("components/hal/tests/test-hal-common", (1, 1)),
     ("components/hal/hal_board", (2, 0)),
@@ -254,9 +255,6 @@ FORMAT_ARGS = ("--dry-run", "--Werror")
 #   components/hal/tests/test-hal-common/
 #             host tests for components/hal/hal_common (linux target)
 #                                            -> .../test-hal-common/build_linux
-#   components/utility/tests/test-utility/
-#             host tests for components/utility/libutility (linux target)
-#                                          -> .../test-utility/build_linux
 #   components/logic/tests/test-logic/
 #             host unit tests (linux target)      -> .../test-logic/build_linux
 #   components/espidfcpp/tests/test-espidf-cpp-linux/
@@ -289,7 +287,6 @@ FORMAT_ARGS = ("--dry-run", "--Werror")
 # test projects live under `components/<layer>/tests/` and the two consolidated
 # drivers under `unit-tests/`.
 FIRMWARE_DIR = "mcgowan"
-UTILITY_TEST_DIR = "components/utility/tests/test-utility"
 LOGIC_TEST_DIR = "components/logic/tests/test-logic"
 HAL_STUB_TEST_DIR = "components/hal/tests/test-hal-stub"
 HAL_COMMON_TEST_DIR = "components/hal/tests/test-hal-common"

@@ -1,6 +1,6 @@
 # The shared containers
 
-`components/utility/` holds `libutility` and its host test project. Root
+`components/utility/` holds `libutility` and its test-case library. Root
 guidance is in `../AGENTS.md`; layering rules are in the `platform_layers`
 skill.
 
@@ -55,13 +55,12 @@ allocate, take a mutex, or call a non-ISR-safe API.
 because neither compiler knows the attribute; do not use an unknown
 attribute for anything else.
 
-## The host tests
+## The test cases
 
-`tests/test-utility/` is the standalone ESP-IDF `linux` Unity suite for the
-containers and the sequence lock. Abort-path cases fork standalone programs
-whose names end in `_assert`, with case tables in matching
-`*_assert_cases.hpp` headers; keep that shape for new abort coverage.
-Read the sources for what each case pins.
+`tests/libutilitytestcases/` supplies the Unity cases for the containers and
+the sequence lock to both consolidated drivers. The fork-and-exec abort cases
+stay in `*_assert_host.cpp` sources and are linked only on `linux`; their case
+tables live in matching `*_assert_cases.hpp` headers and the standalone trigger
+programs end in `_assert`. Keep that shape for new abort coverage.
 
-Run it with
-`./scripts/dev.py test-linux components/utility/tests/test-utility`.
+Run them with `./scripts/dev.py test-linux unit-tests/unit-tests-linux`.

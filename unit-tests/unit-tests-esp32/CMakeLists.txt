@@ -31,13 +31,14 @@ include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 set(EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_LIST_DIR}/../../components"
     "${CMAKE_CURRENT_LIST_DIR}/../../components/utility"
+    "${CMAKE_CURRENT_LIST_DIR}/../../components/utility/tests"
     "${CMAKE_CURRENT_LIST_DIR}/../../components/hal"
     "${CMAKE_CURRENT_LIST_DIR}/../../components/espidfcpp"
     "${CMAKE_CURRENT_LIST_DIR}/../../components/logic"
 )
 
 # This project must use the GPIO-backed HAL; hal_stub cannot link on the chip.
-set(COMPONENTS main)
+set(COMPONENTS main libutilitytestcases)
 set(EXCLUDE_COMPONENTS hal_stub)
 
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/gcc-analyzer.cmake")

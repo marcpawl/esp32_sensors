@@ -11,6 +11,7 @@ idf_component_register(
         "${CMAKE_CURRENT_LIST_DIR}/../.."
     PRIV_REQUIRES
         unity
+        libutilitytestcases
 )
 
 # Attach the shared runner header to the target so CLion's file API sees it.
