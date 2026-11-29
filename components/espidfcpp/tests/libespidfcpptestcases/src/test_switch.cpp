@@ -7,7 +7,7 @@
 // that pin level, which `read()` observes on either target.
 
 #include <cstdint>
-#include <optional>
+#include <type_traits>
 
 #include "driver/gpio.h"
 #include "esp_err.h"
@@ -107,7 +107,7 @@ TEST_CASE("espidfcpp Switch: read reflects pin level", "[espidfcpp_switch]")
     using thermo::espidfcpp::Switch;
     using thermo::espidfcpp::SwitchState;
 
-    Switch underlying = Switch::create(Gpio{kTestGpio});
+    Switch underlying{Gpio{kTestGpio}};
     SoftSwitch sw{underlying};
     make_pin_drivable(kTestGpio);
 
@@ -138,8 +138,8 @@ TEST_CASE("espidfcpp Switch: two switches on different pins are independent",
     using thermo::espidfcpp::Switch;
     using thermo::espidfcpp::SwitchState;
 
-    Switch first_underlying = Switch::create(Gpio{kTestGpio});
-    Switch second_underlying = Switch::create(Gpio{kTestGpio2});
+    Switch first_underlying{Gpio{kTestGpio}};
+    Switch second_underlying{Gpio{kTestGpio2}};
     SoftSwitch first{first_underlying};
     SoftSwitch second{second_underlying};
     make_pin_drivable(kTestGpio);
@@ -180,7 +180,7 @@ TEST_CASE("espidfcpp Switch: two switches on different pins are independent",
     cleanup_pin(kTestGpio2);
 }
 
-TEST_CASE("espidfcpp Switch: move transfers the interrupt registration",
+TEST_CASE("espidfcpp Switch: remove_interrupt unregisters the callback",
           "[espidfcpp_switch]")
 {
     using thermo::espidfcpp::Gpio;
@@ -191,27 +191,27 @@ TEST_CASE("espidfcpp Switch: move transfers the interrupt registration",
     TEST_ASSERT_NOT_NULL(state.semaphore);
     install_switch_isr_service();
 
-    Switch source{Gpio{kTestGpio}};
+    Switch sw{Gpio{kTestGpio}};
     make_pin_drivable(kTestGpio);
     TEST_ASSERT_EQUAL(ESP_OK, gpio_set_level(kTestGpio, 1));
-    source.set_interrupt([&state]() noexcept { notify_switch_isr(&state); });
+    sw.set_interrupt([&state]() noexcept { notify_switch_isr(&state); });
     expect_switch_isr(state);
 
-    std::optional<Switch> destination;
-    destination.emplace(std::move(source));
-
-    // The moved-from source owns no registration: asking it to remove one must
-    // not tear down the destination's handler, and neither must its destructor.
-    // NOLINTNEXTLINE(bugprone-use-after-move)
-    source.remove_interrupt();
-    expect_switch_isr(state);
-
-    // Only the destination owns the registration, so destroying it removes the
-    // handler. Re-enable the pin interrupt so that is the only reason it stops.
-    destination.reset();
-    TEST_ASSERT_EQUAL(ESP_OK, gpio_intr_enable(kTestGpio));
+    sw.remove_interrupt();
     expect_no_switch_isr(state);
 
     cleanup_pin(kTestGpio);
     vSemaphoreDelete(state.semaphore);
+}
+
+TEST_CASE("espidfcpp Switch: is neither copyable nor movable",
+          "[espidfcpp_switch]")
+{
+    using thermo::espidfcpp::Switch;
+
+    static_assert(!std::is_copy_constructible_v<Switch>);
+    static_assert(!std::is_copy_assignable_v<Switch>);
+    static_assert(!std::is_move_constructible_v<Switch>);
+    static_assert(!std::is_move_assignable_v<Switch>);
+    TEST_PASS();
 }

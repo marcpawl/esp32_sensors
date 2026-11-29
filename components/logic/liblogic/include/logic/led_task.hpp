@@ -257,7 +257,7 @@ template<std::size_t N>
         // arrives, stop the cycle and hand the new state back.
         if (auto next = receive(step.duration_)) {
             if (*next != current_state_) {
-                return *next;
+                return next;
             }
         }
     }

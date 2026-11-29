@@ -49,9 +49,9 @@ void reset_pin(Gpio gpio) noexcept
 TEST_CASE("espidfcpp Led: construction configures the pin off",
           "[espidfcpp_led]")
 {
-    Led led = Led::create(kFirstPin);
-    expect_level(kFirstPin, 0U);
-    reset_pin(kFirstPin);
+    const Led led{kFirstPin};
+    expect_level(led.gpio(), 0U);
+    reset_pin(led.gpio());
 }
 
 TEST_CASE("espidfcpp Led: write drives the pin high and low", "[espidfcpp_led]")

@@ -3,7 +3,7 @@
 // linux and ESP32 targets.
 // Shared strong type for a GPIO pin number.
 //
-// Every HAL device that is wired to a pin names one (`Switch::create(gpio)`,
+// Every HAL device that is wired to a pin names one (`Switch{gpio}`,
 // `OneWire::create(gpio)`, `InterruptHandle`), and `BoardPins` describes a
 // wiring with them. Making the pin its own type keeps
 // a pin from being passed where some other number belongs (a temperature, an

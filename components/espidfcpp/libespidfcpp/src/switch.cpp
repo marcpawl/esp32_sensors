@@ -107,17 +107,6 @@ Switch::Switch(Gpio gpio) noexcept : gpio_(gpio)
     ESP_ERROR_CHECK(gpio_config(&cfg));
 }
 
-Switch::Switch(Switch&& other) noexcept : gpio_(other.gpio_)
-{
-    assert(gpio_.as_gpio_num_t() >= 0);
-    assert(gpio_.as_gpio_num_t() < GPIO_NUM_MAX);
-
-    // This handle starts idle, so swapping gives `other` an empty handle and
-    // leaves this switch as the sole owner of the ISR registration. The
-    // moved-from switch's destructor and remove_interrupt() then do nothing.
-    std::swap(interrupt_handle_, other.interrupt_handle_);
-}
-
 Switch::~Switch() noexcept
 {
     remove_interrupt();
@@ -159,8 +148,7 @@ void Switch::set_interrupt(SwitchCallback handler) noexcept
 
 void Switch::remove_interrupt() noexcept
 {
-    // A moved-from switch owns no registration and must not touch the slot:
-    // that slot now belongs to the moved-to switch.
+    // A switch with no registration must not touch this pin's slot.
     if (interrupt_handle_.engaged() == InterruptHandle::Engaged::kIdle) {
         return;
     }
