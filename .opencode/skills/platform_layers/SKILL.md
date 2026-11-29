@@ -26,7 +26,8 @@ The hardware-abstraction layer (layers 1 and 2 below) is documented in
 | 3 | `libespidfcpp` | `test-espidf-cpp-linux`, `test-espidf-cpp-esp32` |
 | 4 | `liblogic` | `test-logic` |
 | 5 | `libsimulator` | `test-simulator` |
-| 6 (highest) | — | `mcgowan`, `donny` |
+| 6 | — | `mcgowan`, `donny` |
+| 7 (highest) | — | `unit-tests-linux`, `unit-tests-esp32` |
 
 `libutility` is header-only. It owns the fixed-capacity containers
 (`static_vector`, `static_string`) and depends on no ESP-IDF driver.
@@ -49,6 +50,10 @@ today and must never be required by a chip-target project.
 
 `donny` is the `linux`-emulated application.
 
+The `unit-tests` layer holds only the two consolidated test executables. It is
+the highest layer because each driver links the test-case libraries from every
+layer below it.
+
 ## Dependency direction
 
 - Layer N may require layers `< N`, never `> N`.
@@ -61,8 +66,8 @@ today and must never be required by a chip-target project.
 
 | Target | May link | Must not link |
 |---|---|---|
-| ESP32-S3 (`mcgowan`, `test-espidf-cpp-esp32`, `test-esp_timer-board`) | `hal_board` | `hal_stub` |
-| `linux` (`test-utility`, `test-hal-common`, `test-hal-stub`, `test-logic`, `test-espidf-cpp-linux`, `test-simulator`, `donny`) | `hal_stub` | `hal_board` |
+| ESP32-S3 (`mcgowan`, `test-espidf-cpp-esp32`, `test-esp_timer-board`, `unit-tests-esp32`) | `hal_board` | `hal_stub` |
+| `linux` (`test-utility`, `test-hal-common`, `test-hal-stub`, `test-logic`, `test-espidf-cpp-linux`, `test-simulator`, `donny`, `unit-tests-linux`) | `hal_stub` | `hal_board` |
 | Platform-neutral components (`libutility`, `hal_common`, `libespidfcpp`, `liblogic`) | neither | both |
 
 `libespidfcpp` and `liblogic` build for both the chip and the host, so they
@@ -97,6 +102,8 @@ the lowest layer to the highest.
 5. `test-espidf-cpp-esp32`
 6. `test-logic`
 7. `test-simulator`
+8. `unit-tests-linux`
+9. `unit-tests-esp32`
 
 **Applications:**
 
@@ -114,6 +121,7 @@ so sources are compiled, checked, and formatted from lowest to highest. For
 5. `test-espidf-cpp-linux`
 6. `test-logic`
 7. `test-simulator`
+8. `unit-tests-linux`
 
 `LAYER_ORDER` in `scripts/dev.py` carries this sequence; new components or
 test projects need an entry there so their place stays pinned.
@@ -139,6 +147,8 @@ test projects need an entry there so their place stays pinned.
 | `test-espidf-cpp-esp32` | `test-espidf-cpp-lib`, `unity`, `esp_driver_gpio`, `freertos` |
 | `test-logic` | `liblogic`; privately `libespidfcpp`, `hal_stub` |
 | `test-simulator` | `libsimulator`; privately `unity` |
+| `unit-tests-linux` | every test-case library; privately `hal_stub` |
+| `unit-tests-esp32` | chip-safe test-case libraries |
 
 Test projects may privately link `hal_stub` even when their component is
 platform-neutral: `test-hal-common` needs the concrete device types because the

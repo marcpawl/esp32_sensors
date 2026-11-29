@@ -108,6 +108,9 @@ LAYER_ORDER: tuple[tuple[str, tuple[int, int]], ...] = (
     ("components/simulator", (5, 0)),
     ("mcgowan", (6, 0)),
     ("components/simulator/exe/donny", (6, 1)),
+    ("unit-tests/unit-tests-linux", (7, 1)),
+    ("unit-tests/unit-tests-esp32", (7, 2)),
+    ("unit-tests", (7, 0)),
 )
 
 _T = TypeVar("_T")
