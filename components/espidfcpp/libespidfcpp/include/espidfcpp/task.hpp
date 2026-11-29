@@ -19,10 +19,10 @@
 #include <cstdint>
 #include <cstdlib>
 
-#include "espidf_cpp/handle.hpp"
+#include "espidfcpp/handle.hpp"
 #include "utility/static_string.hpp"
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
 using thermo::utility::static_string;
 
@@ -55,7 +55,7 @@ class Task {
         static_assert(
             std::is_nothrow_invocable_r_v<void, decltype(&Runner::run),
                                           Runner*>,
-            "thermo::espidf_cpp::Task requires an accessible [[noreturn]] void "
+            "thermo::espidfcpp::Task requires an accessible [[noreturn]] void "
             "run() noexcept on Runner");
 
         // Copy the NUL-terminated name into our own inline storage so it
@@ -111,4 +111,4 @@ class Task {
 
 void vTaskDelay(std::chrono::milliseconds delay);
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

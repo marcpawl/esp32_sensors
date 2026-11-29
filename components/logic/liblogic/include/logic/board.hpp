@@ -6,7 +6,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
-#include "espidf_cpp/switch.hpp"
+#include "espidfcpp/switch.hpp"
 
 #include "hal/board_types.hpp"
 
@@ -33,8 +33,8 @@ class Board
   public:
     Board()
         // : BoardBase({}),
-        : config_switch_(espidf_cpp::Gpio{GPIO_NUM_1}),
-          run_switch_(espidf_cpp::Gpio{GPIO_NUM_2})
+        : config_switch_(espidfcpp::Gpio{GPIO_NUM_1}),
+          run_switch_(espidfcpp::Gpio{GPIO_NUM_2})
     {
         (void)gpio_install_isr_service(0);
     }
@@ -45,18 +45,18 @@ class Board
     Board& operator=(Board const&) = delete;
     Board& operator=(Board&&) = delete;
 
-    using Switch = espidf_cpp::Switch;
+    using Switch = espidfcpp::Switch;
 
     // The Configure-mode sense switch (one pole of the 3-position switch).
     [[nodiscard]] Switch& config_switch() noexcept { return config_switch_; }
 
-    [[nodiscard]] espidf_cpp::Switch const& config_switch() const noexcept
+    [[nodiscard]] espidfcpp::Switch const& config_switch() const noexcept
     {
         return config_switch_;
     }
 
     // The Run-mode sense switch (one pole of the 3-position switch).
-    [[nodiscard]] espidf_cpp::Switch& run_switch() noexcept
+    [[nodiscard]] espidfcpp::Switch& run_switch() noexcept
     {
         return run_switch_;
     }

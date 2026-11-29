@@ -1,4 +1,4 @@
-#include "espidf_cpp/nvs.hpp"
+#include "espidfcpp/nvs.hpp"
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
@@ -9,7 +9,7 @@
 #include <atomic>
 #include <mutex>
 
-namespace thermo::espidf_cpp::detail {
+namespace thermo::espidfcpp::detail {
 namespace {
 
 std::atomic<bool>& nvs_initialized()
@@ -57,4 +57,4 @@ void deinit_nvs_flash_once()
     nvs_initialized().store(false, std::memory_order_release);
 }
 
-}  // namespace thermo::espidf_cpp::detail
+}  // namespace thermo::espidfcpp::detail

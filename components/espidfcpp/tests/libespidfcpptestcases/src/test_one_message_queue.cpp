@@ -1,4 +1,4 @@
-// Tests for `espidf_cpp::OneMessageQueue<T>`.
+// Tests for `espidfcpp::OneMessageQueue<T>`.
 //
 // The queue is a thin C++ wrapper over the FreeRTOS queue API: one slot,
 // overwritten by every `send()`, received as a `std::optional`. These tests
@@ -29,12 +29,12 @@
 
 #include <cstdint>
 
-#include "espidf_cpp/one_message_queue.hpp"
+#include "espidfcpp/one_message_queue.hpp"
 #include "unity.h"
 
 namespace {
 
-using thermo::espidf_cpp::OneMessageQueue;
+using thermo::espidfcpp::OneMessageQueue;
 
 // A small, trivially copyable message.
 struct Reading {

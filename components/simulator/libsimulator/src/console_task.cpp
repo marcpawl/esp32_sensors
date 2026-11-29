@@ -58,7 +58,7 @@ void discard_through_newline()
         char discarded = '\0';
         const ssize_t count = ::read(STDIN_FILENO, &discarded, 1);
         if (count < 0 && errno == EINTR) {
-            espidf_cpp::vTaskDelay(std::chrono::seconds{1});
+            espidfcpp::vTaskDelay(std::chrono::seconds{1});
             continue;
         }
         if (count <= 0 || discarded == '\n') {
@@ -105,7 +105,7 @@ LineRead read_line(std::array<char, kLineCapacity>& buffer)
                 // runners). Use the chrono helper, which rounds up by one tick:
                 // with the default CONFIG_FREERTOS_HZ=100, pdMS_TO_TICKS(1) is
                 // zero, so a raw FreeRTOS delay would not yield at all.
-                espidf_cpp::vTaskDelay(std::chrono::seconds{1});
+                espidfcpp::vTaskDelay(std::chrono::seconds{1});
                 continue;
             }
             ESP_LOGE(kTag, "stdin read failed: %s", std::strerror(errno));
@@ -141,7 +141,7 @@ LineRead read_line(std::array<char, kLineCapacity>& buffer)
 
 ConsoleRunner::ConsoleRunner(BoardSimulator& board) noexcept : board_(board) {}
 
-// `[[noreturn]]`, as required by `espidf_cpp::Task<Runner>`.
+// `[[noreturn]]`, as required by `espidfcpp::Task<Runner>`.
 [[noreturn]] void ConsoleRunner::run() noexcept
 {
     std::array<char, kLineCapacity> buffer{};
@@ -173,9 +173,9 @@ ConsoleRunner::ConsoleRunner(BoardSimulator& board) noexcept : board_(board) {}
 }
 
 ConsoleTask::ConsoleTask(simulator::BoardSimulator& board)
-    : espidf_cpp::Task<ConsoleRunner>(
+    : espidfcpp::Task<ConsoleRunner>(
           ConsoleRunner(board),
-          espidf_cpp::TaskParams{.name = ConsoleTask::task_name})
+          espidfcpp::TaskParams{.name = ConsoleTask::task_name})
 {
 }
 

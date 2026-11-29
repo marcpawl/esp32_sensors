@@ -28,7 +28,7 @@
 #include "utility/isr_safe.hpp"
 #include "utility/static_string.hpp"
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
 using thermo::utility::static_string;
 
@@ -218,4 +218,4 @@ class Timer {
     bool periodic_ = false;
 };
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

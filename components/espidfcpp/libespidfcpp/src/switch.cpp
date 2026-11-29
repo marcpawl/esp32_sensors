@@ -22,11 +22,11 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "espidf_cpp/switch.hpp"
+#include "espidfcpp/switch.hpp"
 
-#include "espidf_cpp/gpio.hpp"
+#include "espidfcpp/gpio.hpp"
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 namespace {
 
 // Whether switch_isr() is currently inside the registered callback. Explicitly
@@ -57,7 +57,7 @@ static_assert(std::atomic<HandlerState>::is_always_lock_free,
 // Registered Interupt Service Routine handlers
 std::array<IsrSlot, static_cast<std::size_t>(GPIO_NUM_MAX)> g_slots{};
 
-gpio_config_t input_config(espidf_cpp::Gpio gpio)
+gpio_config_t input_config(espidfcpp::Gpio gpio)
 {
     gpio_config_t cfg = {};
     cfg.pin_bit_mask = 1ULL << gpio.as_gpio_num_t();
@@ -179,4 +179,4 @@ void Switch::remove_interrupt() noexcept
     slot.handler = {};
 }
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

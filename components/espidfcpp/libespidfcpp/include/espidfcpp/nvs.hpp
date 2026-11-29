@@ -19,7 +19,7 @@
 
 #include "utility/static_string.hpp"
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
 namespace detail {
 
@@ -191,4 +191,4 @@ class Nvs {
   private:
     nvs_handle_t handle_;
 };
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

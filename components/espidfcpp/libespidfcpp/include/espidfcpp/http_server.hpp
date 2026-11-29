@@ -65,10 +65,10 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "espidf_cpp/http_server_types.hpp"
+#include "espidfcpp/http_server_types.hpp"
 #include "utility/static_string.hpp"
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
 using thermo::utility::static_string;
 
@@ -218,4 +218,4 @@ class HttpServer {
     std::unique_ptr<RequestContext> context_{};
 };
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

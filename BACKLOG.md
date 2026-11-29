@@ -4,7 +4,7 @@ Is .dockerignore still needed?
 
 SoftSwitch should be in its own library
 
-Add test for espidf_cpp::Switch
+Add test for espidfcpp::Switch
 SoftSwitch should be used in Switch tests.
 
 Move Board to logic

@@ -1,4 +1,4 @@
-// Tests for `espidf_cpp::RingBuffer<ElementType>`.
+// Tests for `espidfcpp::RingBuffer<ElementType>`.
 //
 // The wrapper is a typed, no-split FreeRTOS ring buffer: it stores only
 // `ElementType`, keeps a configurable number of items, and receives into a
@@ -33,12 +33,12 @@
 
 #include <cstdint>
 
-#include "espidf_cpp/ring_buffer.hpp"
+#include "espidfcpp/ring_buffer.hpp"
 #include "unity.h"
 
 namespace {
 
-using thermo::espidf_cpp::RingBuffer;
+using thermo::espidfcpp::RingBuffer;
 
 // A small, trivially copyable message.
 struct Reading {

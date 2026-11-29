@@ -8,14 +8,14 @@
 #include <string>
 #include <string_view>
 
-#include "espidf_cpp/switch.hpp"
+#include "espidfcpp/switch.hpp"
 
 namespace thermo::simulator::detail {
 namespace {
 
-constexpr const char* to_text(espidf_cpp::SwitchState state) noexcept
+constexpr const char* to_text(espidfcpp::SwitchState state) noexcept
 {
-    return state == espidf_cpp::SwitchState::kOn ? "on" : "off";
+    return state == espidfcpp::SwitchState::kOn ? "on" : "off";
 }
 
 constexpr const char* to_text(BoardSimulator::Power state)

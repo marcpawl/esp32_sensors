@@ -1,4 +1,4 @@
-// Tests for `espidf_cpp::Mutex` and `espidf_cpp::Lock`.
+// Tests for `espidfcpp::Mutex` and `espidfcpp::Lock`.
 //
 // `Mutex` owns a FreeRTOS mutex and keeps acquisition and release private;
 // `Lock` is the only way to hold one, so a missing release is impossible.
@@ -23,13 +23,13 @@
 #include <type_traits>
 #include <utility>
 
-#include "espidf_cpp/mutex.hpp"
+#include "espidfcpp/mutex.hpp"
 #include "unity.h"
 
 namespace {
 
-using thermo::espidf_cpp::Lock;
-using thermo::espidf_cpp::Mutex;
+using thermo::espidfcpp::Lock;
+using thermo::espidfcpp::Mutex;
 
 }  // namespace
 

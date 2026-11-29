@@ -4717,7 +4717,7 @@ class TidyCommandTests(unittest.TestCase):
     def test_cmd_clang_tidy_analyzes_a_named_file(self):
         header = (
             dev.REPO_ROOT / "components" / "espidfcpp" / "libespidfcpp"
-            / "include" / "espidf_cpp" / "nvs.hpp"
+            / "include" / "espidfcpp" / "nvs.hpp"
         )
         unit = {"file": str(header)}
         databases = [
@@ -4771,7 +4771,7 @@ class TidyCommandTests(unittest.TestCase):
     def test_main_resolves_and_forwards_tidy_files(self):
         prog = str(dev.REPO_ROOT / "scripts" / "dev.py")
         relative = (
-            "components/espidfcpp/libespidfcpp/include/espidf_cpp/nvs.hpp"
+            "components/espidfcpp/libespidfcpp/include/espidfcpp/nvs.hpp"
         )
         header = dev.REPO_ROOT / relative
         with (
@@ -4806,11 +4806,11 @@ class TidyCommandTests(unittest.TestCase):
     def test_container_arguments_map_files_into_the_project_mount(self):
         header = (
             dev.REPO_ROOT / "components" / "espidfcpp" / "libespidfcpp"
-            / "include" / "espidf_cpp" / "nvs.hpp"
+            / "include" / "espidfcpp" / "nvs.hpp"
         )
         container_path = (
             "/project/components/espidfcpp/libespidfcpp/include/"
-            "espidf_cpp/nvs.hpp"
+            "espidfcpp/nvs.hpp"
         )
         self.assertEqual(
             dev._tidy_container_arguments([header], fix=True),
@@ -5498,7 +5498,7 @@ class FormatCommandTests(unittest.TestCase):
 
     def test_format_accepts_a_file_argument(self):
         relative = (
-            "components/espidfcpp/libespidfcpp/include/espidf_cpp/nvs.hpp"
+            "components/espidfcpp/libespidfcpp/include/espidfcpp/nvs.hpp"
         )
         source = dev.REPO_ROOT / relative
         with mock.patch.object(
@@ -5520,7 +5520,7 @@ class FormatCommandTests(unittest.TestCase):
     def test_format_check_accepts_mixed_directories_and_files(self):
         components = dev.REPO_ROOT / "components"
         relative = (
-            "components/espidfcpp/libespidfcpp/include/espidf_cpp/nvs.hpp"
+            "components/espidfcpp/libespidfcpp/include/espidfcpp/nvs.hpp"
         )
         source = dev.REPO_ROOT / relative
         with mock.patch.object(
@@ -5785,7 +5785,7 @@ class SourceFileDiscoveryTests(unittest.TestCase):
     def test_source_files_can_be_scoped_to_a_file(self):
         # A file scope is a git pathspec too, so `format x.hpp` selects only x.
         relative = (
-            "components/espidfcpp/libespidfcpp/include/espidf_cpp/nvs.hpp"
+            "components/espidfcpp/libespidfcpp/include/espidfcpp/nvs.hpp"
         )
         self.assertEqual(
             dev.source_files([dev.REPO_ROOT / relative]), [relative]

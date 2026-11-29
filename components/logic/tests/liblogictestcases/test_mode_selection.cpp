@@ -20,7 +20,7 @@
 
 namespace {
 
-using thermo::espidf_cpp::SwitchState;
+using thermo::espidfcpp::SwitchState;
 
 constexpr SwitchState kOn = SwitchState::kOn;
 constexpr SwitchState kOff = SwitchState::kOff;

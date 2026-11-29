@@ -101,7 +101,7 @@ extern "C" void app_main(void)
     while (board.power_.load() ==
            thermo::simulator::BoardSimulator::Power::Off) {
         ESP_LOGI(kTag, "Board is power OFF");
-        thermo::espidf_cpp::vTaskDelay(std::chrono::seconds{60});
+        thermo::espidfcpp::vTaskDelay(std::chrono::seconds{60});
     }
 
     ESP_LOGD(kTag, "Board is powered on");

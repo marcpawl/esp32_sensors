@@ -7,17 +7,17 @@ skill.
 ## Layout
 
 - `libespidfcpp/` — the component: public headers in
-  `libespidfcpp/include/espidf_cpp/`, sources in `libespidfcpp/src/`.
+  `libespidfcpp/include/espidfcpp/`, sources in `libespidfcpp/src/`.
 - `tests/libespidfcpptestcases/` — Unity cases linked WHOLE_ARCHIVE by both
   consolidated drivers. Chip-safe sources build for both targets; the
   socket-driven HTTP server, timer, and its fake are guarded to `linux`.
 
-Read the headers in `libespidfcpp/include/espidf_cpp/` for the API; no
+Read the headers in `libespidfcpp/include/espidfcpp/` for the API; no
 wrapper inventory is kept here.
 
 ## Rules
 
-- Includes always use the `espidf_cpp/` prefix; consumers never name the
+- Includes always use the `espidfcpp/` prefix; consumers never name the
   component directory.
 - New `.cpp` files must be added to `SRCS` in
   `libespidfcpp/CMakeLists.txt`.

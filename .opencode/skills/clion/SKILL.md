@@ -84,7 +84,7 @@ The CMake profiles do not provide a code model. For hover documentation,
    finish. With one, Toolbox reuses the local file; see `clion-archive` in
    `scripts/AGENTS.md`. This direct path was verified on 2026-11-20.
 4. In that project tree, double-click
-   `components/espidfcpp/libespidfcpp/include/espidf_cpp/timer.hpp` and hover
+   `components/espidfcpp/libespidfcpp/include/espidfcpp/timer.hpp` and hover
    `esp_timer_start_once`.
 5. The committed `.clion/.idea/misc.xml` maps the content root to `/project`,
    so no *Change Project Root* step is normally needed. Leave the toolchain as

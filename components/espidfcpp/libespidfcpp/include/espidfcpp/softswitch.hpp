@@ -6,9 +6,9 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
-#include "espidf_cpp/switch.hpp"
+#include "espidfcpp/switch.hpp"
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
 // A soft switch is not physically connected to the board: software sets it
 // on or off by driving the GPIO pin it is built for.
@@ -32,4 +32,4 @@ class SoftSwitch : public Switch {
     }
 };
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

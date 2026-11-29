@@ -25,8 +25,8 @@
 #include <cstdint>
 #include <cstdlib>
 
-#include "espidf_cpp/one_message_queue.hpp"
-#include "espidf_cpp/task.hpp"
+#include "espidfcpp/one_message_queue.hpp"
+#include "espidfcpp/task.hpp"
 #include "hal/board_types.hpp"
 
 namespace thermo::logic {
@@ -197,7 +197,7 @@ class LedRunner {
     void set_state(LedState new_state) noexcept { send(new_state); }
 
     // Task body: waits for state messages and applies them. `[[noreturn]]`,
-    // as required by `espidf_cpp::Task<Runner>`.
+    // as required by `espidfcpp::Task<Runner>`.
     [[noreturn]] void run() noexcept;
 
   private:
@@ -246,7 +246,7 @@ class LedRunner {
     std::shared_ptr<Board> board_;
 
     /** Queue that contains what the new state should be. */
-    espidf_cpp::OneMessageQueue<LedState> queue_;
+    espidfcpp::OneMessageQueue<LedState> queue_;
 };
 
 template<hal::BoardLike Board>
@@ -342,7 +342,7 @@ static_assert(has_cycle(LedState::kRun_upload_error));
  * @tparam Board A type satisfying `hal::BoardLike`.
  */
 template<hal::BoardLike Board>
-class LedTask : protected espidf_cpp::Task<ledtask::LedRunner<Board>> {
+class LedTask : protected espidfcpp::Task<ledtask::LedRunner<Board>> {
   public:
     // Shares `board` with the runner (the caller keeps its own reference) and
     // starts the LED task with it. `board` must not be null.
@@ -368,8 +368,8 @@ class LedTask : protected espidf_cpp::Task<ledtask::LedRunner<Board>> {
 
 template<hal::BoardLike Board>
 LedTask<Board>::LedTask(std::shared_ptr<Board> board)
-    : espidf_cpp::Task<ledtask::LedRunner<Board>>(
-          ledtask::LedRunner<Board>(std::move(board)), espidf_cpp::TaskParams())
+    : espidfcpp::Task<ledtask::LedRunner<Board>>(
+          ledtask::LedRunner<Board>(std::move(board)), espidfcpp::TaskParams())
 {
 }
 

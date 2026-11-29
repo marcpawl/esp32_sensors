@@ -2,8 +2,8 @@
 //
 // The header deliberately does not include the GPIO driver: the removal is the
 // only ESP-IDF call this class makes, so it stays in this file and the ESP-IDF
-// headers never leak to a consumer of `espidf_cpp/interrupt_handle.hpp`.
-#include "espidf_cpp/interrupt_handle.hpp"
+// headers never leak to a consumer of `espidfcpp/interrupt_handle.hpp`.
+#include "espidfcpp/interrupt_handle.hpp"
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
@@ -14,11 +14,9 @@
 
 #include <utility>
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
-InterruptHandle::InterruptHandle(espidf_cpp::Gpio gpio) noexcept : gpio_(gpio)
-{
-}
+InterruptHandle::InterruptHandle(espidfcpp::Gpio gpio) noexcept : gpio_(gpio) {}
 
 InterruptHandle::InterruptHandle(InterruptHandle&& other) noexcept
     : gpio_(std::exchange(other.gpio_, std::nullopt))
@@ -55,4 +53,4 @@ void InterruptHandle::release() noexcept
     gpio_.reset();
 }
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

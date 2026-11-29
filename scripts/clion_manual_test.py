@@ -86,7 +86,7 @@ STEPS = (
         title=TOOLTIP_TITLE,
         instructions=(
             "In the .clion project tree double-click "
-            "components/espidfcpp/libespidfcpp/include/espidf_cpp/timer.hpp.",
+            "components/espidfcpp/libespidfcpp/include/espidfcpp/timer.hpp.",
             "Wait for indexing to settle, then hover esp_timer_start_once.",
             'The tooltip should show "Start a one-shot timer" with the '
             "ESP-IDF @brief text.",

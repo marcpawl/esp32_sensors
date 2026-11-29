@@ -1,5 +1,5 @@
-// Tests for the `espidf_cpp::HttpServer` vocabulary
-// (espidf_cpp/http_server_types.hpp).
+// Tests for the `espidfcpp::HttpServer` vocabulary
+// (espidfcpp/http_server_types.hpp).
 //
 // These types carry no ESP-IDF dependency and no server state: the request
 // method, the fixed-capacity form fields, the response status, and the
@@ -18,12 +18,12 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "espidf_cpp/http_server_types.hpp"
+#include "espidfcpp/http_server_types.hpp"
 #include "unity.h"
 
 namespace {
 
-using namespace thermo::espidf_cpp;
+using namespace thermo::espidfcpp;
 
 // Normalizes `url` into `out` and returns the result as a string_view into it.
 std::optional<std::string_view> normalize(std::string_view url)

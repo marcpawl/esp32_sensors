@@ -1,4 +1,4 @@
-// On-target tests for `espidf_cpp::InterruptHandle`.
+// On-target tests for `espidfcpp::InterruptHandle`.
 //
 // These cases run only on the ESP32-S3. They install the real GPIO ISR
 // service, register a real handler, drive a GPIO from software, and wait on a
@@ -15,7 +15,7 @@
 
 #include "driver/gpio.h"
 #include "esp_err.h"
-#include "espidf_cpp/interrupt_handle.hpp"
+#include "espidfcpp/interrupt_handle.hpp"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "unity.h"
@@ -119,11 +119,11 @@ void cleanup(IsrState& state)
 
 }  // namespace
 
-TEST_CASE("espidf_cpp InterruptHandle: release removes the real ISR",
-          "[espidf_cpp_interrupt_handle]")
+TEST_CASE("espidfcpp InterruptHandle: release removes the real ISR",
+          "[espidfcpp_interrupt_handle]")
 {
-    using thermo::espidf_cpp::Gpio;
-    using thermo::espidf_cpp::InterruptHandle;
+    using thermo::espidfcpp::Gpio;
+    using thermo::espidfcpp::InterruptHandle;
 
     IsrState state{};
     configure_pin(state);
@@ -147,11 +147,11 @@ TEST_CASE("espidf_cpp InterruptHandle: release removes the real ISR",
     cleanup(state);
 }
 
-TEST_CASE("espidf_cpp InterruptHandle: destructor removes the real ISR",
-          "[espidf_cpp_interrupt_handle]")
+TEST_CASE("espidfcpp InterruptHandle: destructor removes the real ISR",
+          "[espidfcpp_interrupt_handle]")
 {
-    using thermo::espidf_cpp::Gpio;
-    using thermo::espidf_cpp::InterruptHandle;
+    using thermo::espidfcpp::Gpio;
+    using thermo::espidfcpp::InterruptHandle;
 
     IsrState state{};
     configure_pin(state);
@@ -166,11 +166,11 @@ TEST_CASE("espidf_cpp InterruptHandle: destructor removes the real ISR",
     cleanup(state);
 }
 
-TEST_CASE("espidf_cpp InterruptHandle: move keeps exactly one real ISR",
-          "[espidf_cpp_interrupt_handle]")
+TEST_CASE("espidfcpp InterruptHandle: move keeps exactly one real ISR",
+          "[espidfcpp_interrupt_handle]")
 {
-    using thermo::espidf_cpp::Gpio;
-    using thermo::espidf_cpp::InterruptHandle;
+    using thermo::espidfcpp::Gpio;
+    using thermo::espidfcpp::InterruptHandle;
 
     IsrState state{};
     configure_pin(state);
@@ -200,11 +200,11 @@ TEST_CASE("espidf_cpp InterruptHandle: move keeps exactly one real ISR",
 }
 
 TEST_CASE(
-    "espidf_cpp InterruptHandle: handles on different pins are independent",
-    "[espidf_cpp_interrupt_handle]")
+    "espidfcpp InterruptHandle: handles on different pins are independent",
+    "[espidfcpp_interrupt_handle]")
 {
-    using thermo::espidf_cpp::Gpio;
-    using thermo::espidf_cpp::InterruptHandle;
+    using thermo::espidfcpp::Gpio;
+    using thermo::espidfcpp::InterruptHandle;
 
     IsrState first{};
     IsrState second{};
