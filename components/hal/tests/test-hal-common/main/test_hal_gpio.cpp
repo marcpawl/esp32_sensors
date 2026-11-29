@@ -87,11 +87,6 @@ TEST_CASE("hal gpio: every pin-map constant is a Gpio", "[hal_gpio]")
     static_assert(
         std::same_as<std::remove_cv_t<decltype(thermo::pins::kWireBus)>, Gpio>);
     static_assert(
-        std::same_as<std::remove_cv_t<decltype(thermo::pins::kRedLed)>, Gpio>);
-    static_assert(
-        std::same_as<std::remove_cv_t<decltype(thermo::pins::kGreenLed)>,
-                     Gpio>);
-    static_assert(
         std::same_as<std::remove_cv_t<decltype(thermo::pins::kConfig)>, Gpio>);
     static_assert(
         std::same_as<std::remove_cv_t<decltype(thermo::pins::kRun)>, Gpio>);
@@ -110,8 +105,6 @@ TEST_CASE("hal gpio: the pin-map constants keep their §2.4 values",
     // The numbers themselves are the specification's; this pins them once,
     // next to the type change that made the map easy to read.
     TEST_ASSERT_EQUAL(4, thermo::pins::kWireBus.as_int());
-    TEST_ASSERT_EQUAL(16, thermo::pins::kRedLed.as_int());
-    TEST_ASSERT_EQUAL(17, thermo::pins::kGreenLed.as_int());
     TEST_ASSERT_EQUAL(1, thermo::pins::kConfig.as_int());
     TEST_ASSERT_EQUAL(2, thermo::pins::kRun.as_int());
     TEST_ASSERT_EQUAL(34, thermo::pins::kBatteryAdc.as_int());

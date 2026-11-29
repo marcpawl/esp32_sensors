@@ -20,11 +20,9 @@
 namespace thermo::pins {
 
 // §2.4 GPIO assignment.
-constexpr hal::Gpio kWireBus{4};    // 1-Wire bus (DS18B20 x3 + 4.7k pull-up)
-constexpr hal::Gpio kRedLed{16};    // Red LED
-constexpr hal::Gpio kGreenLed{17};  // Green LED
-constexpr hal::Gpio kConfig{1};     // Mode sense: Configure (HIGH == configure)
-constexpr hal::Gpio kRun{2};        // Mode sense: Run (HIGH == run)
+constexpr hal::Gpio kWireBus{4};  // 1-Wire bus (DS18B20 x3 + 4.7k pull-up)
+constexpr hal::Gpio kConfig{1};   // Mode sense: Configure (HIGH == configure)
+constexpr hal::Gpio kRun{2};      // Mode sense: Run (HIGH == run)
 constexpr hal::Gpio kBatteryAdc{34};   // Battery voltage ADC (via divider)
 constexpr hal::Gpio kDividerGate{25};  // Optional divider gate (P-MOSFET)
 
