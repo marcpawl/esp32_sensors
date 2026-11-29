@@ -81,6 +81,16 @@ error, or an unparseable GitHub remote), the hook blocks the push. Fix the
 reported issue and retry; in the dev container, pass `GH_TOKEN` as described
 above.
 
+## One commit per task step
+
+When a task is completed in several steps, create a **new commit for each
+step** as it is finished. Do not use `git commit --amend` to fold a later step
+into an earlier commit, even when the earlier commit has not been pushed.
+
+- Each commit should leave the tree in a working state.
+- The commit message should describe that step, not the whole task.
+- Amend only when the user explicitly asks for it.
+
 ## Commit Message
 
 **Never pass the commit message on the command line.** Write it to a temporary
