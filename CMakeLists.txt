@@ -14,21 +14,6 @@ cmake_minimum_required(VERSION 3.22)
 #   components/hal/tests/test-hal-common/
 #                    host tests for components/hal/hal_common, `linux`
 #                                            -> .../test-hal-common/build_linux/
-#   components/utility/tests/test-utility/
-#                    host tests for components/utility/libutility, `linux`
-#                                           -> .../test-utility/build_linux/
-#   components/logic/tests/test-logic/
-#                    host unit tests, `linux` target (hal_stub)
-#                                                -> .../test-logic/build_linux/
-#   components/espidfcpp/tests/test-espidf-cpp-linux/
-#                    host tests for components/espidfcpp/libespidfcpp, `linux`
-#                                        -> .../test-espidf-cpp-linux/build_linux/
-#   components/espidfcpp/tests/test-espidf-cpp-esp32/
-#                    on-target tests for the same wrappers, ESP32-S3
-#                                        -> .../test-espidf-cpp-esp32/build_esp32s3/
-#   components/simulator/tests/test-simulator/
-#                    host tests for components/simulator/libsimulator, `linux`
-#                                             -> .../test-simulator/build_linux/
 #   components/simulator/exe/donny/
 #                    linux-emulated application (hal_stub, `linux`)
 #                                              -> .../donny/build_linux/
@@ -38,6 +23,12 @@ cmake_minimum_required(VERSION 3.22)
 #   components/hal/tests/esp_timer/board/
 #                    esp_timer on-target tests, ESP32-S3
 #                                   -> .../esp_timer/board/build_esp32s3/
+#   unit-tests/unit-tests-linux/
+#                    consolidated host Unity runner, `linux`
+#                            -> unit-tests/unit-tests-linux/build_linux/
+#   unit-tests/unit-tests-esp32/
+#                    consolidated on-target Unity runner, ESP32-S3
+#                         -> unit-tests/unit-tests-esp32/build_esp32s3/
 #
 # This file only aggregates them, so ONE build covers all of them. It is plain
 # CMake (no repo-root sdkconfig): each target invokes `idf.py` for its
@@ -54,8 +45,9 @@ cmake_minimum_required(VERSION 3.22)
 #                                   && cmake --build build_root
 #
 # Every target in this file is prefixed with its subproject name (e.g.
-# mcgowan_build, test-hal-stub_build, test-hal-common_build, test-logic_build,
-# test-espidf-cpp-linux_build, test-simulator_build, donny_build) so it cannot collide
+# mcgowan_build, test-hal-stub_build, test-hal-common_build,
+# donny_build, unit-tests-linux_build,
+# unit-tests-esp32_build) so it cannot collide
 # with another target in this project,
 # with names CMake / ESP-IDF define for themselves (test, build_test, ...), or
 # with a subproject directory name.
@@ -98,14 +90,13 @@ project(esp32_sensors_subprojects NONE)
 
 # Which subprojects to build. Default: all of them.
 set(SUBPROJECTS
-    "mcgowan;test-utility;test-hal-stub;test-hal-common;test-logic;test-espidf-cpp-linux;test-espidf-cpp-esp32;test-simulator;donny;test-esp_timer-stub;test-esp_timer-board"
+    "mcgowan;test-hal-stub;test-hal-common;donny;test-esp_timer-stub;test-esp_timer-board;unit-tests-linux;unit-tests-esp32"
     CACHE STRING
-    "Subprojects to build: mcgowan, test-utility, test-hal-stub, test-hal-common, test-logic, test-espidf-cpp-linux, test-espidf-cpp-esp32, test-simulator, donny, test-esp_timer-stub, test-esp_timer-board")
+    "Subprojects to build: mcgowan, test-hal-stub, test-hal-common, donny, test-esp_timer-stub, test-esp_timer-board, unit-tests-linux, unit-tests-esp32")
 set_property(CACHE SUBPROJECTS PROPERTY STRINGS
-    mcgowan test-utility test-hal-stub test-hal-common test-logic
-    test-espidf-cpp-linux test-espidf-cpp-esp32 test-simulator donny
-    test-esp_timer-stub
-    test-esp_timer-board)
+    mcgowan test-hal-stub test-hal-common donny
+    test-esp_timer-stub test-esp_timer-board
+    unit-tests-linux unit-tests-esp32)
 
 # GCC static analyzer for the C++ subprojects. Off by default; pass
 # `-DTHERMO_GCC_ANALYZER=ON` to put the flags in the compile databases.
@@ -115,10 +106,9 @@ option(THERMO_GCC_ANALYZER
     "Enable GCC's static analyzer for the C++ subprojects" OFF)
 
 set(KNOWN_SUBPROJECTS
-    mcgowan test-utility test-hal-stub test-hal-common test-logic
-    test-espidf-cpp-linux test-espidf-cpp-esp32 test-simulator donny
-    test-esp_timer-stub
-    test-esp_timer-board)
+    mcgowan test-hal-stub test-hal-common donny
+    test-esp_timer-stub test-esp_timer-board
+    unit-tests-linux unit-tests-esp32)
 foreach(sub IN LISTS SUBPROJECTS)
     if(NOT sub IN_LIST KNOWN_SUBPROJECTS)
         message(FATAL_ERROR
@@ -198,16 +188,8 @@ if(mcgowan IN_LIST SUBPROJECTS)
     _idf_subproject(mcgowan mcgowan build_esp32s3 "build")
 endif()
 
-# --- test-utility: libutility container tests (linux) -> target *_build ---
-# Same `linux` target rules as `test-logic/`; built (not run) here, since
-# running is `scripts/dev.py test-utility`'s job (`test` runs every suite).
-if(test-utility IN_LIST SUBPROJECTS)
-    _idf_subproject(test-utility components/utility/tests/test-utility
-        build_linux "--preview|set-target|linux" "build")
-endif()
-
 # --- test-hal-stub: hal_stub device tests (linux) -> target *_build ------
-# Same `linux` target rules as `test-logic/`; built (not run) here, since running is
+# Same `linux` target rules as the host test projects; built (not run) here, since running is
 # `scripts/dev.py test-hal-stub`'s job (`test` runs every host suite).
 if(test-hal-stub IN_LIST SUBPROJECTS)
     _idf_subproject(test-hal-stub components/hal/tests/test-hal-stub build_linux
@@ -215,43 +197,11 @@ if(test-hal-stub IN_LIST SUBPROJECTS)
 endif()
 
 # --- test-hal-common: hal_common vocabulary tests (linux) -> *_build ------
-# Same `linux` target rules as `test-logic/`; built (not run) here, since running is
+# Same `linux` target rules as the host test projects; built (not run) here, since running is
 # `scripts/dev.py test-hal-common`'s job (`test` runs every host suite).
 if(test-hal-common IN_LIST SUBPROJECTS)
     _idf_subproject(test-hal-common components/hal/tests/test-hal-common build_linux
         "--preview|set-target|linux" "build")
-endif()
-
-# --- test-logic: host unit tests (linux target) -> target test-logic_build ---
-# Every `linux` project keeps a fresh build tree pointed at linux: the helper
-# runs `set-target` only until the tree's cache records that target.
-if(test-logic IN_LIST SUBPROJECTS)
-    _idf_subproject(test-logic components/logic/tests/test-logic
-        build_linux "--preview|set-target|linux" "build")
-endif()
-
-# --- test-espidf-cpp-linux: host tests for libespidfcpp (linux) -> *_build ------
-# Same `linux` target rules as `test-logic/`; built (not run) here, since running is
-# `scripts/dev.py test-linux components/espidfcpp/tests/test-espidf-cpp-linux`'s
-# job (`test-linux` with no directory runs every host suite).
-if(test-espidf-cpp-linux IN_LIST SUBPROJECTS)
-    _idf_subproject(test-espidf-cpp-linux components/espidfcpp/tests/test-espidf-cpp-linux
-        build_linux "--preview|set-target|linux" "build")
-endif()
-
-# --- test-espidf-cpp-esp32: shared wrapper cases on ESP32-S3 -> *_build ----
-if(test-espidf-cpp-esp32 IN_LIST SUBPROJECTS)
-    _idf_subproject(test-espidf-cpp-esp32
-        components/espidfcpp/tests/test-espidf-cpp-esp32
-        build_esp32s3 "build")
-endif()
-
-# --- test-simulator: simulator component tests (linux) -> *_build ---------
-# Same `linux` target rules as `test-logic/`; built (not run) here, since
-# running is `scripts/dev.py test-simulator`'s job (`test` runs every suite).
-if(test-simulator IN_LIST SUBPROJECTS)
-    _idf_subproject(test-simulator components/simulator/tests/test-simulator
-        build_linux "--preview|set-target|linux" "build")
 endif()
 
 # --- donny: linux-emulated application (linux) -> target donny_build -------
@@ -274,5 +224,17 @@ endif()
 # without one.
 if(test-esp_timer-board IN_LIST SUBPROJECTS)
     _idf_subproject(test-esp_timer-board components/hal/tests/esp_timer/board
+        build_esp32s3 "build")
+endif()
+
+# --- unit-tests-linux: consolidated host Unity runner -> *_build ----------
+if(unit-tests-linux IN_LIST SUBPROJECTS)
+    _idf_subproject(unit-tests-linux unit-tests/unit-tests-linux build_linux
+        "--preview|set-target|linux" "build")
+endif()
+
+# --- unit-tests-esp32: consolidated on-target Unity runner -> *_build ----
+if(unit-tests-esp32 IN_LIST SUBPROJECTS)
+    _idf_subproject(unit-tests-esp32 unit-tests/unit-tests-esp32
         build_esp32s3 "build")
 endif()

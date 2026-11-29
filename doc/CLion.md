@@ -83,8 +83,8 @@ one.
 ### Run and debug Linux executables
 
 - Select a **... (linux ELF, container)** configuration (for example
-  **donny (linux ELF, container)** or a host test ELF such as
-  **test-logic (linux ELF, container)**).
+  **donny (linux ELF, container)** or **unit-tests-linux (linux ELF,
+  container)**).
 - **Run > Run '...’** (`Shift+F10`): build (before launch) and run the ELF in
   the container.
 - **Run > Debug '...’** (`Shift+F9`): build (before launch) and debug with

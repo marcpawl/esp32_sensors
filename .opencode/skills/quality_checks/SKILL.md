@@ -76,7 +76,7 @@ sources changed, so `format-check` verifies rather than reports.
   `components/logic/liblogic` (headers under `include/logic/`, `.cpp` files in
   its `SRCS`); firmware-only sources must be added to both
   `mcgowan/main/CMakeLists.txt` and
-  `components/logic/tests/test-logic/main/CMakeLists.txt`.
+  `components/logic/tests/liblogictestcases/CMakeLists.txt`.
 - **`third_party/` is off limits:** it is outside the formatted roots and
   excluded from clang-tidy, so vendored code stays byte-identical to upstream.
 

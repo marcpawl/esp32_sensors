@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Run/debug the unit-tests-linux Linux ELF inside the dev container.
+
+  The before-launch step builds it with the root aggregator's
+  `unit-tests-linux_build` target (`idf.py build` in
+  unit-tests/unit-tests-linux). RUN_PATH names the ELF explicitly:
+  the root CMake project is `project(... NONE)` and exposes only UTILITY
+  targets, so no executable can be selected as TARGET_NAME. Selecting this
+  configuration also activates the matching .idea/cmake.xml profile.
+
+  Host binaries carry -gdwarf-4 -ggdb; the simulator app and consolidated
+  driver use -O0 while the other host tests use -Og. The CLion backend runs in
+  the same container as the ELF, so Debug works with breakpoints.
+-->
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="unit-tests-linux (linux ELF, container)" type="CMakeRunConfiguration" factoryName="Application" REDIRECT_INPUT="false" ELEVATE="false" USE_EXTERNAL_CONSOLE="false" EMULATE_TERMINAL="false" PASS_PARENT_ENVS_2="true" PROJECT_NAME="esp32_sensors_subprojects" TARGET_NAME="unit-tests-linux_build" CONFIG_NAME="Host tests (unit-tests-linux)" RUN_PATH="$PROJECT_DIR$/unit-tests/unit-tests-linux/build_linux/unit-tests-linux.elf">
+    <method v="2">
+      <option name="com.jetbrains.cidr.execution.CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask" enabled="true" />
+    </method>
+  </configuration>
+</component>

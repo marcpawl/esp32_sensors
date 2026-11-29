@@ -35,8 +35,9 @@ Behaviour the help text does not explain:
   inside vendored trees, and default to the current directory.
 - `build` and the test commands discover ESP-IDF projects on disk: a
   project is a directory whose `CMakeLists.txt` includes ESP-IDF's
-  `project.cmake`. `test-linux` picks `linux` projects under `tests/`;
-  `test-esp32` runs the others through their `test.py` driver.
+  `project.cmake`. `test-linux` picks `linux` projects under `tests/` or
+  `unit-tests/`; `test-esp32` runs the other test projects through their
+  `test.py` driver.
 - Named paths are processed from the lowest platform layer to the highest
   (`LAYER_ORDER` comes from the `platform_layers` skill).
 - `build`, `build --analyzer`, and the linux tests call `set-target` only

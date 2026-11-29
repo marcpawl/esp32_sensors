@@ -10,8 +10,6 @@
 #
 # Usage:
 #   scripts/dev.py [pull|image|up|down|submodules|clean|build|\
-#                   build-test-espidf-cpp-linux|\
-#                   build-test-espidf-cpp-esp32|\
 #                   flash|monitor|menuconfig|test-linux|test-esp32|self-check|\
 #                   format|format-check|format-check-staged|pycodestyle|\
 #                   clang-tidy|install-hooks|shell|ssh|clion-archive|\
@@ -77,6 +75,7 @@ ROOTS = (
     "mcgowan",
     "components",
     "scripts",
+    "unit-tests",
 )
 
 # Platform layers from `.opencode/skills/platform_layers/SKILL.md`, lowest
@@ -88,6 +87,7 @@ ROOTS = (
 UNLAYERED_ORDER = (-1, 0)
 LAYER_ORDER: tuple[tuple[str, tuple[int, int]], ...] = (
     ("components/utility", (0, 0)),
+    ("components/utility/tests", (0, 1)),
     ("components/hal/hal_common", (1, 0)),
     ("components/hal/tests/test-hal-common", (1, 1)),
     ("components/hal/hal_board", (2, 0)),
@@ -97,17 +97,18 @@ LAYER_ORDER: tuple[tuple[str, tuple[int, int]], ...] = (
     ("components/hal/tests", (2, 2)),
     ("components/hal", (2, 0)),
     ("components/espidfcpp/libespidfcpp", (3, 0)),
-    ("components/espidfcpp/tests/test-espidf-cpp-lib", (3, 1)),
-    ("components/espidfcpp/tests/test-espidf-cpp-linux", (3, 2)),
-    ("components/espidfcpp/tests/test-espidf-cpp-esp32", (3, 3)),
+    ("components/espidfcpp/tests", (3, 1)),
     ("components/espidfcpp", (3, 0)),
     ("components/logic/liblogic", (4, 0)),
-    ("components/logic/tests/test-logic", (4, 1)),
+    ("components/logic/tests", (4, 1)),
     ("components/simulator/libsimulator", (5, 0)),
-    ("components/simulator/tests/test-simulator", (5, 1)),
+    ("components/simulator/tests", (5, 1)),
     ("components/simulator", (5, 0)),
     ("mcgowan", (6, 0)),
     ("components/simulator/exe/donny", (6, 1)),
+    ("unit-tests/unit-tests-linux", (7, 1)),
+    ("unit-tests/unit-tests-esp32", (7, 2)),
+    ("unit-tests", (7, 0)),
 )
 
 _T = TypeVar("_T")
@@ -250,24 +251,15 @@ FORMAT_ARGS = ("--dry-run", "--Werror")
 #   components/hal/tests/test-hal-common/
 #             host tests for components/hal/hal_common (linux target)
 #                                            -> .../test-hal-common/build_linux
-#   components/utility/tests/test-utility/
-#             host tests for components/utility/libutility (linux target)
-#                                          -> .../test-utility/build_linux
-#   components/logic/tests/test-logic/
-#             host unit tests (linux target)      -> .../test-logic/build_linux
-#   components/espidfcpp/tests/test-espidf-cpp-linux/
-#             host unit tests for components/espidfcpp/libespidfcpp
-#                                     -> .../test-espidf-cpp-linux/build_linux
-#   components/espidfcpp/tests/test-espidf-cpp-esp32/
-#             on-target unit tests for the same wrappers (esp32s3)
-#                                     -> .../test-espidf-cpp-esp32/
-#                                        build_esp32s3
-#   components/simulator/tests/test-simulator/
-#             host tests for components/simulator/libsimulator (linux target)
-#                                          -> .../test-simulator/build_linux
 #   components/simulator/exe/donny/
 #             linux-emulated application (hal_stub, linux target)
 #                                              -> .../donny/build_linux
+#   unit-tests/unit-tests-linux/
+#             consolidated host Unity runner (`linux`)
+#                            -> unit-tests/unit-tests-linux/build_linux
+#   unit-tests/unit-tests-esp32/
+#             consolidated on-target Unity runner (esp32s3)
+#                         -> unit-tests/unit-tests-esp32/build_esp32s3
 #
 # Build directories are named after the ESP-IDF target so the esp32s3 and
 # linux builds stay separate.
@@ -275,18 +267,17 @@ FORMAT_ARGS = ("--dry-run", "--Werror")
 # operate on directly lives. Only the firmware sits at the repository root; the
 # test projects live under `components/<layer>/tests/` and the simulator
 # application under `components/simulator/exe/`. The set of subprojects is not
-# this list: it is discovered on disk (see `_discover_projects`).
+# this list: it is discovered on disk (see `_discover_projects`). The per-layer
+# test projects live under `components/<layer>/tests/` and the two consolidated
+# drivers under `unit-tests/`.
 FIRMWARE_DIR = "mcgowan"
-UTILITY_TEST_DIR = "components/utility/tests/test-utility"
-LOGIC_TEST_DIR = "components/logic/tests/test-logic"
 HAL_STUB_TEST_DIR = "components/hal/tests/test-hal-stub"
 HAL_COMMON_TEST_DIR = "components/hal/tests/test-hal-common"
-ESPIDF_CPP_LINUX_TEST_DIR = "components/espidfcpp/tests/test-espidf-cpp-linux"
-ESPIDF_CPP_ESP32_TEST_DIR = "components/espidfcpp/tests/test-espidf-cpp-esp32"
-TEST_SIMULATOR_DIR = "components/simulator/tests/test-simulator"
 DONNY_DIR = "components/simulator/exe/donny"
 ESP_TIMER_STUB_DIR = "components/hal/tests/esp_timer/stub"
 ESP_TIMER_BOARD_DIR = "components/hal/tests/esp_timer/board"
+UNIT_TESTS_LINUX_DIR = "unit-tests/unit-tests-linux"
+UNIT_TESTS_ESP32_DIR = "unit-tests/unit-tests-esp32"
 
 
 class Project(NamedTuple):
@@ -307,11 +298,11 @@ class Project(NamedTuple):
 # tells the projects apart from the component libraries they build.
 ESPIDF_PROJECT_MARKER = "tools/cmake/project.cmake"
 
-# A discovered `linux` project is a host test suite only when it sits under a
-# directory with this name. That excludes host *applications* such as `donny`,
-# which target `linux` but are not tests, and the on-target test projects,
-# which target the chip.
-TEST_PROJECT_DIRECTORY = "tests"
+# A discovered project is a test suite only when it sits under one of these
+# directories. `tests/` holds the per-component suites; `unit-tests/` holds the
+# consolidated drivers. Host *applications* such as `donny` target `linux` but
+# are not tests, and the on-target test projects are selected by target.
+TEST_PROJECT_DIRS = frozenset({"tests", "unit-tests"})
 
 # Target assumed for a project whose committed defaults do not name one.
 DEFAULT_TARGET = "esp32s3"
@@ -326,16 +317,13 @@ ROOT_BUILD_DIR = "build_root"
 # checkout cannot keep naming removed projects and abort the build.
 ROOT_SUBPROJECTS = (
     "mcgowan",
-    "test-utility",
     "test-hal-stub",
     "test-hal-common",
-    "test-logic",
-    "test-espidf-cpp-linux",
-    "test-espidf-cpp-esp32",
-    "test-simulator",
     "donny",
     "test-esp_timer-stub",
     "test-esp_timer-board",
+    "unit-tests-linux",
+    "unit-tests-esp32",
 )
 
 # CLion's compilation-database project is kept in its own directory: CLion
@@ -481,7 +469,7 @@ def _is_host_test_project(project: Project, root: Path = REPO_ROOT) -> bool:
         relative = project.directory.resolve().relative_to(root.resolve())
     except ValueError:
         return False
-    return TEST_PROJECT_DIRECTORY in relative.parts
+    return bool(TEST_PROJECT_DIRS.intersection(relative.parts))
 
 
 def _host_test_projects_under(
@@ -1686,24 +1674,6 @@ def cmd_build(arguments: list[str], analyzer: bool = False) -> int:
     return _build_project_directories(projects)
 
 
-def cmd_build_test_espidf_cpp_linux() -> int:
-    """Build the libespidfcpp unit tests for the ESP-IDF `linux` target."""
-    change_to_container()
-    rc = _ensure_submodules()
-    if rc != 0:
-        return rc
-    return _build_project(ESPIDF_CPP_LINUX_TEST_DIR)
-
-
-def cmd_build_test_espidf_cpp_esp32() -> int:
-    """Build the libespidfcpp unit tests for the ESP32-S3 target."""
-    change_to_container()
-    rc = _ensure_submodules()
-    if rc != 0:
-        return rc
-    return _build_project(ESPIDF_CPP_ESP32_TEST_DIR)
-
-
 def cmd_flash() -> int:
     """Flash then attach the serial monitor; exit it with Ctrl+]."""
     change_to_container()
@@ -1845,7 +1815,7 @@ def _on_target_test_projects_under(
             relative = project.directory.resolve().relative_to(root.resolve())
         except ValueError:
             continue
-        if TEST_PROJECT_DIRECTORY in relative.parts:
+        if TEST_PROJECT_DIRS.intersection(relative.parts):
             projects.append(project)
     return _ordered_by_layer(
         projects, root, lambda project: project.directory
@@ -3580,21 +3550,14 @@ def _render_linux_run_configuration(descriptor: dict[str, str]) -> str:
             f"  configuration also activates the matching .idea/cmake.xml "
             f"profile.\n"
         )
-        if aggregate_id == "test-simulator":
-            debug_comment = (
-                "  The simulator tests compile with -gdwarf-4 -ggdb -O0. "
-                "The\n"
-                "  CLion backend runs in the same container as the ELF, so "
-                "Debug\n"
-                "  works with breakpoints.\n"
-            )
-        else:
-            debug_comment = (
-                "  Host tests compile with -gdwarf-4 -ggdb -Og and the CLion "
-                "backend runs in\n"
-                "  the same container as the ELF, so Debug works with "
-                "breakpoints.\n"
-            )
+        debug_comment = (
+            "  Host binaries carry -gdwarf-4 -ggdb; the simulator app and "
+            "consolidated\n"
+            "  driver use -O0 while the other host tests use -Og. The CLion "
+            "backend runs in\n"
+            "  the same container as the ELF, so Debug works with "
+            "breakpoints.\n"
+        )
     return (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         "<!--\n"
@@ -3921,8 +3884,6 @@ COMMANDS = {
     "submodules": cmd_submodules,
     "clean": cmd_clean,
     "build": cmd_build,
-    "build-test-espidf-cpp-linux": cmd_build_test_espidf_cpp_linux,
-    "build-test-espidf-cpp-esp32": cmd_build_test_espidf_cpp_esp32,
     "flash": cmd_flash,
     "monitor": cmd_monitor,
     "menuconfig": cmd_menuconfig,

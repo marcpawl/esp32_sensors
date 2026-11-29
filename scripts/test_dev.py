@@ -547,31 +547,31 @@ class ClionRunConfigTests(unittest.TestCase):
 
     def test_render_run_configuration_contains_expected_metadata(self):
         descriptor = {
-            "aggregate_id": "test-logic",
-            "project_name": "test-logic",
-            "rel_dir": "components/logic/tests/test-logic",
+            "aggregate_id": "unit-tests-linux",
+            "project_name": "unit-tests-linux",
+            "rel_dir": dev.UNIT_TESTS_LINUX_DIR,
             "elf_path": (
-                "components/logic/tests/test-logic/build_linux/"
-                "test-logic.elf"
+                "unit-tests/unit-tests-linux/build_linux/"
+                "unit-tests-linux.elf"
             ),
-            "target_name": "test-logic_build",
-            "profile_name": "Host tests (test-logic)",
-            "config_name": "Host tests (test-logic)",
-            "display_name": "test-logic (linux ELF, container)",
-            "slug": "test_logic",
+            "target_name": "unit-tests-linux_build",
+            "profile_name": "Host tests (unit-tests-linux)",
+            "config_name": "Host tests (unit-tests-linux)",
+            "display_name": "unit-tests-linux (linux ELF, container)",
+            "slug": "unit_tests_linux",
             "generation_dir": (
-                "$PROJECT_DIR$/components/logic/tests/test-logic/"
-                "cmake-build-linux-test-logic"
+                "$PROJECT_DIR$/unit-tests/unit-tests-linux/"
+                "cmake-build-linux-unit-tests-linux"
             ),
             "kind": "test",
         }
         xml = dev._render_linux_run_configuration(descriptor)
-        self.assertIn('name="test-logic (linux ELF, container)"', xml)
-        self.assertIn('TARGET_NAME="test-logic_build"', xml)
-        self.assertIn('CONFIG_NAME="Host tests (test-logic)"', xml)
+        self.assertIn('name="unit-tests-linux (linux ELF, container)"', xml)
+        self.assertIn('TARGET_NAME="unit-tests-linux_build"', xml)
+        self.assertIn('CONFIG_NAME="Host tests (unit-tests-linux)"', xml)
         self.assertIn(
-            'RUN_PATH="$PROJECT_DIR$/components/logic/tests/test-logic/'
-            'build_linux/test-logic.elf"',
+            'RUN_PATH="$PROJECT_DIR$/unit-tests/unit-tests-linux/'
+            'build_linux/unit-tests-linux.elf"',
             xml,
         )
         self.assertIn("CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask", xml)
@@ -1031,7 +1031,7 @@ class ClionManualWizardTests(unittest.TestCase):
         )
         self.assertEqual(
             clion_manual_test.STEPS[-1].prompt,
-            "Did test-espidf-cpp-linux / Run execute in the dev container?",
+            "Did unit-tests-linux / Run execute in the dev container?",
         )
 
     def test_run_step_gives_the_requested_menu_instructions(self):
@@ -1039,7 +1039,7 @@ class ClionManualWizardTests(unittest.TestCase):
         self.assertIn("Run / Run ...", instructions)
         self.assertIn("In Run/Debug configurations select choose",
                       instructions)
-        self.assertIn("test-espidf-cpp-linux / Run", instructions)
+        self.assertIn("unit-tests-linux / Run", instructions)
         self.assertIn("Verify the project executed in the dev container",
                       instructions)
         self.assertFalse(any("Use Run to execute it" in line
@@ -1735,19 +1735,13 @@ class SubprojectBuildTests(unittest.TestCase):
             },
             {
                 ("mcgowan", "esp32s3"),
-                ("components/utility/tests/test-utility", "linux"),
                 ("components/hal/tests/test-hal-stub", "linux"),
                 ("components/hal/tests/test-hal-common", "linux"),
-                ("components/logic/tests/test-logic", "linux"),
-                ("components/espidfcpp/tests/test-espidf-cpp-linux", "linux"),
-                (
-                    "components/espidfcpp/tests/test-espidf-cpp-esp32",
-                    "esp32s3",
-                ),
-                ("components/simulator/tests/test-simulator", "linux"),
                 ("components/simulator/exe/donny", "linux"),
                 ("components/hal/tests/esp_timer/stub", "linux"),
                 ("components/hal/tests/esp_timer/board", "esp32s3"),
+                (dev.UNIT_TESTS_LINUX_DIR, "linux"),
+                (dev.UNIT_TESTS_ESP32_DIR, "esp32s3"),
             },
         )
 
@@ -1756,17 +1750,14 @@ class SubprojectBuildTests(unittest.TestCase):
         self.assertEqual(
             [dev._repo_relative(path) for path in projects],
             [
-                dev.UTILITY_TEST_DIR,
                 dev.HAL_COMMON_TEST_DIR,
                 dev.HAL_STUB_TEST_DIR,
                 "components/hal/tests/esp_timer/board",
                 dev.ESP_TIMER_STUB_DIR,
-                dev.ESPIDF_CPP_LINUX_TEST_DIR,
-                dev.ESPIDF_CPP_ESP32_TEST_DIR,
-                dev.LOGIC_TEST_DIR,
-                dev.TEST_SIMULATOR_DIR,
                 dev.FIRMWARE_DIR,
                 dev.DONNY_DIR,
+                dev.UNIT_TESTS_LINUX_DIR,
+                dev.UNIT_TESTS_ESP32_DIR,
             ],
         )
 
@@ -1812,9 +1803,11 @@ class SubprojectBuildTests(unittest.TestCase):
     def test_build_climbs_from_a_component_directory(self):
         # The reported case: `dev.py build .` inside a component directory.
         # The component is not an ESP-IDF project, so it cannot run the
-        # command; the nearest parent that can (`components/logic`, through
-        # its test project) builds instead.
-        component = dev.REPO_ROOT / "components" / "logic" / "liblogic"
+        # command; the nearest parent that can (the consolidated driver) builds
+        # instead.
+        component = (
+            dev.REPO_ROOT / "unit-tests" / "unit-tests-linux" / "main"
+        )
         self.assertTrue(component.is_dir())
         calls = []
 
@@ -1833,7 +1826,7 @@ class SubprojectBuildTests(unittest.TestCase):
             self.assertEqual(dev.cmd_build([str(component)]), 0)
         self.assertIn("No ESP-IDF projects", err.getvalue())
         self.assertIn("using its parent", err.getvalue())
-        suite = "components/logic/tests/test-logic"
+        suite = dev.UNIT_TESTS_LINUX_DIR
         self.assertEqual(
             calls,
             [
@@ -2078,15 +2071,16 @@ class PlatformLayerOrderTests(unittest.TestCase):
             self._path(relative)
             for relative in (
                 "mcgowan",
-                "components/espidfcpp/tests/test-espidf-cpp-esp32",
-                "components/logic/tests/test-logic",
+                "components/logic/tests",
                 "components/hal/tests/test-hal-stub",
-                "components/utility/tests/test-utility",
-                "components/simulator/tests/test-simulator",
-                "components/espidfcpp/tests/test-espidf-cpp-linux",
+                "components/utility/tests",
+                "components/simulator/tests",
+                "components/espidfcpp/tests",
                 "components/hal/tests/test-hal-common",
                 "components/hal/hal_common",
                 "components/simulator/exe/donny",
+                dev.UNIT_TESTS_ESP32_DIR,
+                dev.UNIT_TESTS_LINUX_DIR,
             )
         ]
         self.assertEqual(
@@ -2095,16 +2089,17 @@ class PlatformLayerOrderTests(unittest.TestCase):
                 for path in dev._ordered_by_layer(paths)
             ],
             [
-                "components/utility/tests/test-utility",
+                "components/utility/tests",
                 "components/hal/hal_common",
                 "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
-                "components/espidfcpp/tests/test-espidf-cpp-linux",
-                "components/espidfcpp/tests/test-espidf-cpp-esp32",
-                "components/logic/tests/test-logic",
-                "components/simulator/tests/test-simulator",
+                "components/espidfcpp/tests",
+                "components/logic/tests",
+                "components/simulator/tests",
                 "mcgowan",
                 "components/simulator/exe/donny",
+                dev.UNIT_TESTS_LINUX_DIR,
+                dev.UNIT_TESTS_ESP32_DIR,
             ],
         )
 
@@ -2118,10 +2113,10 @@ class PlatformLayerOrderTests(unittest.TestCase):
         )
 
     def test_a_tied_layer_keeps_the_input_order(self):
-        tests = self._path("components/utility/tests/test-utility")
-        library = self._path("components/utility/libutility")
+        tests = self._path("components/utility/tests/libutilitytestcases")
+        source = tests / "CMakeLists.txt"
         self.assertEqual(
-            dev._ordered_by_layer([tests, library]), [tests, library]
+            dev._ordered_by_layer([source, tests]), [source, tests]
         )
 
     def test_unlayered_scopes_sort_before_the_stack(self):
@@ -2375,7 +2370,8 @@ class ProjectDiscoveryTests(unittest.TestCase):
         # The reported case: `build .` inside a component directory. The
         # component is not a project, so its parent (which holds one) runs.
         self._project(
-            "components/logic/tests/test-logic", "test-logic", "linux"
+            "components/logic/tests/standalone-test", "standalone-test",
+            "linux"
         )
         component = self._component("components/logic/liblogic")
         err = io.StringIO()
@@ -2622,8 +2618,6 @@ class SubmoduleTests(unittest.TestCase):
         # so each entry point checks first.
         for name in (
             "cmd_build",
-            "cmd_build_test_espidf_cpp_linux",
-            "cmd_build_test_espidf_cpp_esp32",
             "_run_suites",
             "cmd_clang_tidy",
         ):
@@ -3874,20 +3868,6 @@ class CommandRegistryTests(unittest.TestCase):
         self.assertIn("self-check", dev.COMMANDS)
         self.assertIs(dev.COMMANDS["self-check"], dev.cmd_self_check)
 
-    def test_build_test_espidf_cpp_linux_is_registered(self):
-        self.assertIn("build-test-espidf-cpp-linux", dev.COMMANDS)
-        self.assertIs(
-            dev.COMMANDS["build-test-espidf-cpp-linux"],
-            dev.cmd_build_test_espidf_cpp_linux,
-        )
-
-    def test_build_test_espidf_cpp_esp32_is_registered(self):
-        self.assertIn("build-test-espidf-cpp-esp32", dev.COMMANDS)
-        self.assertIs(
-            dev.COMMANDS["build-test-espidf-cpp-esp32"],
-            dev.cmd_build_test_espidf_cpp_esp32,
-        )
-
     def test_discovery_finds_every_host_suite_in_layer_order(self):
         # Discovery, not a table, decides which suites exist; the esp_timer
         # host suite used to be built but never run by `test`.
@@ -3898,21 +3878,19 @@ class CommandRegistryTests(unittest.TestCase):
                 for project in projects
             ],
             [
-                "components/utility/tests/test-utility",
                 "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
                 "components/hal/tests/esp_timer/stub",
-                "components/espidfcpp/tests/test-espidf-cpp-linux",
-                "components/logic/tests/test-logic",
-                "components/simulator/tests/test-simulator",
+                dev.UNIT_TESTS_LINUX_DIR,
             ],
         )
         for project in projects:
             with self.subTest(project=project.directory):
                 self.assertEqual(project.target, "linux")
-                self.assertIn(
-                    dev.TEST_PROJECT_DIRECTORY,
-                    project.directory.relative_to(dev.REPO_ROOT).parts,
+                self.assertTrue(
+                    dev.TEST_PROJECT_DIRS.intersection(
+                        project.directory.relative_to(dev.REPO_ROOT).parts
+                    )
                 )
 
     def test_complete_skips_itself(self):
@@ -4105,13 +4083,10 @@ class HostTestCommandTests(unittest.TestCase):
         self.assertEqual(dev.cmd_test_linux(), 0)
         expected = []
         for relative in (
-            dev.UTILITY_TEST_DIR,
             dev.HAL_COMMON_TEST_DIR,
             dev.HAL_STUB_TEST_DIR,
             dev.ESP_TIMER_STUB_DIR,
-            dev.ESPIDF_CPP_LINUX_TEST_DIR,
-            dev.LOGIC_TEST_DIR,
-            dev.TEST_SIMULATOR_DIR,
+            dev.UNIT_TESTS_LINUX_DIR,
         ):
             project = dev._project_at(dev.REPO_ROOT / relative)
             self.assertIsNotNone(project, relative)
@@ -4127,39 +4102,49 @@ class HostTestCommandTests(unittest.TestCase):
         # `set-target` wipes ninja's dependency log; on a repeat run it must
         # not appear in the command sequence at all.
         dev._needs_set_target.return_value = False
-        utility = str(dev.REPO_ROOT / "components" / "utility")
-        self.assertEqual(dev.cmd_test_linux([utility]), 0)
+        hal_stub = str(dev.REPO_ROOT / "components" / "hal" / "tests"
+                       / "test-hal-stub")
+        self.assertEqual(dev.cmd_test_linux([hal_stub]), 0)
         self.assertEqual(
             self.calls,
             [
-                dev._idf(dev.UTILITY_TEST_DIR, dev.TEST_BUILD_DIR, "build"),
-                [f"./{dev.UTILITY_TEST_DIR}/{dev.TEST_BUILD_DIR}/"
-                 "test-utility.elf"],
+                dev._idf(dev.HAL_STUB_TEST_DIR, dev.TEST_BUILD_DIR, "build"),
+                [f"./{dev.HAL_STUB_TEST_DIR}/{dev.TEST_BUILD_DIR}/"
+                 "esp32_sensors_hal_stub_tests.elf"],
             ],
         )
 
     def test_linux_with_a_directory_runs_only_that_tree(self):
-        utility = str(dev.REPO_ROOT / "components" / "utility")
-        self.assertEqual(dev.cmd_test_linux([utility]), 0)
+        hal_stub = str(dev.REPO_ROOT / "components" / "hal" / "tests"
+                       / "test-hal-stub")
+        self.assertEqual(dev.cmd_test_linux([hal_stub]), 0)
         self.assertEqual(
             self.calls,
-            self._suite_calls(dev.UTILITY_TEST_DIR, "test-utility.elf"),
+            self._suite_calls(
+                dev.HAL_STUB_TEST_DIR,
+                "esp32_sensors_hal_stub_tests.elf",
+            ),
         )
 
     def test_linux_starts_from_the_caller_directory(self):
         # The hop runs in /project, so the caller's directory has to be
         # resolved before it (see `_start_directory`).
-        utility = dev.REPO_ROOT / "components" / "utility"
+        hal_stub = (dev.REPO_ROOT / "components" / "hal" / "tests"
+                    / "test-hal-stub")
         with mock.patch.object(
-            dev, "_start_directory", return_value=utility
+            dev, "_start_directory", return_value=hal_stub
         ):
             self.assertEqual(dev.cmd_test_linux(), 0)
         self.assertEqual(
-            self.hops, [["test-linux", "/project/components/utility"]]
+            self.hops, [["test-linux", "/project/components/hal/tests/"
+                         "test-hal-stub"]]
         )
         self.assertEqual(
             self.calls,
-            self._suite_calls(dev.UTILITY_TEST_DIR, "test-utility.elf"),
+            self._suite_calls(
+                dev.HAL_STUB_TEST_DIR,
+                "esp32_sensors_hal_stub_tests.elf",
+            ),
         )
 
     def test_linux_climbs_from_a_directory_without_suites(self):
@@ -4211,13 +4196,14 @@ class HostTestCommandTests(unittest.TestCase):
         }
         self.assertNotIn(dev.REPO_ROOT / dev.DONNY_DIR, directories)
 
-    def test_every_discovered_suite_is_a_linux_project_under_tests(self):
+    def test_every_discovered_suite_is_a_linux_test_project(self):
         for project in dev._host_test_projects_under(dev.REPO_ROOT):
             with self.subTest(project=project.directory):
                 self.assertEqual(project.target, "linux")
-                self.assertIn(
-                    dev.TEST_PROJECT_DIRECTORY,
-                    project.directory.relative_to(dev.REPO_ROOT).parts,
+                self.assertTrue(
+                    dev.TEST_PROJECT_DIRS.intersection(
+                        project.directory.relative_to(dev.REPO_ROOT).parts
+                    )
                 )
 
 
@@ -4552,7 +4538,7 @@ class TidyConfigurationTests(unittest.TestCase):
         # Every discovered project is analyzable; a project that discovery
         # misses silently weakens the gate.
         self.assertEqual(
-            len(dev._discover_projects(dev.REPO_ROOT)), 11
+            len(dev._discover_projects(dev.REPO_ROOT)), 8
         )
 
     def test_every_discovered_project_has_a_target(self):
@@ -4568,9 +4554,10 @@ class TidyConfigurationTests(unittest.TestCase):
         for path in (
             f"{root}/mcgowan/src/include/battery_monitor.hpp",
             f"{root}/components/logic/liblogic/include/logic/payload.hpp",
-            f"{root}/components/logic/tests/test-logic/main/test_main.cpp",
-            f"{root}/components/espidfcpp/tests/test-espidf-cpp-linux/main/"
-            "test_main.cpp",
+            f"{root}/components/logic/tests/liblogictestcases/"
+            "test_payload.cpp",
+            f"{root}/components/espidfcpp/tests/libespidfcpptestcases/src/"
+            "test_mutex.cpp",
             f"{root}/components/simulator/exe/donny/main/"
             "console_task.hpp",
         ):
@@ -6153,7 +6140,6 @@ class PythonSourceDiscoveryTests(unittest.TestCase):
             dev.python_sources(),
             [
                 ".githooks/pre-push",
-                "components/espidfcpp/tests/test-espidf-cpp-esp32/test.py",
                 "components/hal/tests/esp_timer/board/test.py",
                 "scripts/clion_manual_test.py",
                 "scripts/dev.py",
@@ -6163,6 +6149,7 @@ class PythonSourceDiscoveryTests(unittest.TestCase):
                 "scripts/test_dev.py",
                 "scripts/test_donny.py",
                 "scripts/test_pre_push_hook.py",
+                "unit-tests/unit-tests-esp32/test.py",
             ],
         )
 

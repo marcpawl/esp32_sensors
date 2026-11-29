@@ -1,17 +1,16 @@
 # The application logic
 
-`components/logic/` holds `liblogic` and its host test project. Root
-guidance is in `../AGENTS.md`; layering rules are in the `platform_layers`
-skill.
+`components/logic/` holds `liblogic` and its test-case library. Root guidance is
+in `../AGENTS.md`; layering rules are in the `platform_layers` skill.
 
 ## Layout
 
 - `liblogic/` — the component: public headers in `liblogic/include/logic/`,
   sources in `liblogic/src/`.
-- `tests/test-logic/` — a standalone `linux` Unity suite. It builds the
-  component's sources and the driver-free firmware sources under
-  `mcgowan/src` (`app_config.cpp`, `config_page.cpp`, `power_source.cpp`)
-  so the tests exercise real code rather than copies.
+- `tests/liblogictestcases/` — Unity cases linked WHOLE_ARCHIVE by both
+  consolidated drivers. It also compiles the driver-free firmware sources under
+  `mcgowan/src` (`app_config.cpp`, `config_page.cpp`, `power_source.cpp`) so the
+  cases exercise real code rather than copies.
 
 Read the headers in `liblogic/include/logic/` for the vocabulary and
 functions; no API inventory is kept here.
@@ -34,10 +33,13 @@ functions; no API inventory is kept here.
   live here.
 - New `.cpp` files must be added to `SRCS` in `liblogic/CMakeLists.txt`;
   consumers already name the component and need no change.
-- Keep chip-specific ESP-IDF calls behind these pure sources: the `linux`
-  suite compiles them directly.
+- Keep chip-specific ESP-IDF calls behind these pure sources: both
+  consolidated drivers compile them directly.
 
 ## Tests
 
-Run the suite with
-`./scripts/dev.py test-linux components/logic/tests/test-logic`.
+The consolidated drivers run the cases:
+
+- `./scripts/dev.py test-linux unit-tests/unit-tests-linux`
+- `./scripts/dev.py build unit-tests/unit-tests-esp32`, then
+  `./scripts/dev.py test-esp32 unit-tests/unit-tests-esp32`

@@ -1,7 +1,7 @@
 # The simulator
 
 `components/simulator/` holds the host-side simulator component, the
-`donny` emulated application, and the simulator's host test project. Root
+`donny` emulated application, and the simulator's test-case library. Root
 guidance is in `../AGENTS.md`; layering rules are in the `platform_layers`
 skill.
 
@@ -12,8 +12,8 @@ skill.
   name the component, so nothing else changes.
 - `exe/donny/` — the `linux`-emulated application (`project(donny)`,
   `donny.elf`).
-- `tests/test-simulator/` — the standalone `linux` Unity suite; it links
-  `libsimulator` and covers the switch-restore path.
+- `tests/libsimulatortestcases/` — host-only Unity cases linked WHOLE_ARCHIVE
+  by `unit-tests-linux`.
 
 `libsimulator` targets `linux` only: the firmware never puts
 `components/simulator` on its component search path, and the component
@@ -32,10 +32,10 @@ constants; values are stored as bool/uint8 0/1. See
 
 ## Debugging
 
-Both simulator projects — `exe/donny/` and `tests/test-simulator/` — select
-`CONFIG_COMPILER_OPTIMIZATION_NONE=y`, so they build at `-O0` instead of
-ESP-IDF's `-Og` debug default. Debug info stays on, which keeps source-level
-stepping predictable.
+`exe/donny/` selects `CONFIG_COMPILER_OPTIMIZATION_NONE=y`, as do both
+consolidated test drivers, so those binaries build at `-O0` instead of
+ESP-IDF's `-Og` debug default. Debug info stays on, which keeps
+source-level stepping predictable.
 
 `app_main` also calls `prctl(PR_SET_PTRACER, PR_SET_PTRACER_ANY)`: with the
 host's usual `ptrace_scope=1`, Yama otherwise rejects `PTRACE_ATTACH` from
@@ -70,12 +70,14 @@ Non-obvious constraints:
 
 ## Host tests
 
-`tests/test-simulator/` privately requires `libespidfcpp`, `liblogic`,
-`hal_stub`, and `unity`. `test_restore_hardware.cpp` writes pole positions
-through `Nvs`, runs `restore_hardware()`, and reads the resulting pin
-levels; the pin numbers come from `logic/pin_map.hpp`, as the component's
-do. Add cases in new `main/*.cpp` sources and list them in
-`main/CMakeLists.txt` (`WHOLE_ARCHIVE` keeps registrations linked).
+`tests/libsimulatortestcases/` publicly requires `libsimulator` and
+privately requires `libespidfcpp`, `liblogic`, `hal_stub`, and `unity`.
+`test_restore_hardware.cpp` writes pole positions through `Nvs`, runs
+`restore_hardware()`, and reads the resulting pin levels; the pin numbers
+come from `logic/pin_map.hpp`, as the component's do. Add cases in new
+sources and list them in `CMakeLists.txt`; `WHOLE_ARCHIVE` keeps
+registrations linked.
 
-Run it with
-`./scripts/dev.py test-linux components/simulator/tests/test-simulator`.
+The chip driver must not add `components/simulator/tests` to its component
+search path. Run the cases through
+`./scripts/dev.py test-linux unit-tests/unit-tests-linux`.
