@@ -21,11 +21,10 @@ namespace thermo::logic::pins {
 
 // §2.4 GPIO assignment.
 constexpr espidfcpp::Gpio kWireBus{GPIO_NUM_4};       // 1-Wire bus + pull-up
-constexpr espidfcpp::Gpio kRedLed{GPIO_NUM_16};       // Red LED
-constexpr espidfcpp::Gpio kGreenLed{GPIO_NUM_17};     // Green LED
+constexpr espidfcpp::Gpio kLedRed{GPIO_NUM_16};       // Red LED
+constexpr espidfcpp::Gpio kLedGreen{GPIO_NUM_17};     // Green LED
 constexpr espidfcpp::Gpio kSwitchConfig{GPIO_NUM_1};  // Mode sense: Configure
 constexpr espidfcpp::Gpio kSwitchRun{GPIO_NUM_2};     // Mode sense: Run
 constexpr espidfcpp::Gpio kBatteryAdc{GPIO_NUM_34};   // Battery voltage ADC
-constexpr espidfcpp::Gpio kDividerGate{GPIO_NUM_25};  // Optional divider gate
 
 }  // namespace thermo::logic::pins

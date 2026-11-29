@@ -1,11 +1,10 @@
 // Software model of a GPIO-backed LED output. It observes a referenced `Led`
-// and delegates initialization, writes, and pin lookup to that object.
+// and delegates writes and pin lookup to that object.
 #pragma once
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #include "driver/gpio.h"
-#include "esp_err.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
 
@@ -14,14 +13,11 @@
 namespace thermo::espidfcpp {
 
 // An LED whose level can be read back from software, like `SoftSwitch` reads
-// the pin a switch is wired to. The referenced `Led` owns the pin and must
-// outlive this observer. Initialization and writes are delegated to it.
+// the pin a switch is wired to. The referenced `Led` owns and configures the
+// pin and must outlive this observer. Writes are delegated to it.
 class SoftLed {
   public:
     explicit SoftLed(Led& led) noexcept : led_(led) {}
-
-    // Configures the referenced LED's pin as an output and drives it off.
-    esp_err_t init() noexcept { return led_.init(); }
 
     // Drives the referenced LED to the requested state.
     void write(LedState state) noexcept { led_.write(state); }

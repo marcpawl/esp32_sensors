@@ -2,7 +2,7 @@
 # even though neither runner names a case symbol.
 #
 # The reboot case relies on the linux shutdown handler to escape esp_restart(),
-# and the LED-runner case instantiates the pin-free hal_stub board. Both are
+# and the LED-runner case needs the pin-free GPIO model from hal_stub. Both are
 # appended only for the host target; the remaining cases build for chip and
 # host alike.
 #

@@ -21,8 +21,8 @@ Application::Application(Board& board) : board_(board) {}
 void Application::update_mode()
 {
     // Read the mode switches.
-    espidfcpp::SwitchState switch_config_state = board_.config_switch().read();
-    espidfcpp::SwitchState switch_run_state = board_.run_switch().read();
+    espidfcpp::SwitchState switch_config_state = board_.switch_config().read();
+    espidfcpp::SwitchState switch_run_state = board_.switch_run().read();
     mode_ = mode_from_switches(switch_config_state, switch_run_state);
 }
 

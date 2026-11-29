@@ -1,12 +1,7 @@
-// Single GPIO-backed LED output. `write()` drives the pin high for `kOn` and
-// low for `kOff`; the output is off until `write()` says otherwise.
+// Single GPIO-backed LED output. Construction configures the pin as an output
+// and drives it off; `write()` then drives it high for `kOn` and low for
+// `kOff`.
 #pragma once
-
-// NOLINTBEGIN
-#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
-#include "esp_err.h"
-#pragma GCC diagnostic pop
-// NOLINTEND
 
 #include <cstdint>
 
@@ -34,10 +29,6 @@ class Led {
 
     [[nodiscard]] static Led create(Gpio gpio) noexcept { return Led(gpio); }
 
-    // Configures the pin as an output and drives it off. Must be called before
-    // write().
-    esp_err_t init() noexcept;
-
     // Drives the LED to the requested state.
     void write(LedState state) noexcept;
 
@@ -45,6 +36,10 @@ class Led {
     [[nodiscard]] Gpio gpio() const noexcept { return gpio_; }
 
   private:
+    // Configures the pin as an output and drives it off. Called once by the
+    // constructor; a driver failure aborts through ESP_ERROR_CHECK.
+    void init() noexcept;
+
     Gpio const gpio_;
 };
 

@@ -18,6 +18,11 @@ constexpr const char* to_text(espidfcpp::SwitchState state) noexcept
     return state == espidfcpp::SwitchState::kOn ? "on" : "off";
 }
 
+constexpr const char* to_text(espidfcpp::LedState state) noexcept
+{
+    return state == espidfcpp::LedState::kOn ? "on" : "off";
+}
+
 constexpr const char* to_text(BoardSimulator::Power state)
 {
     return state == BoardSimulator::Power::On ? "on" : "off";
@@ -50,14 +55,55 @@ std::string_view error_text(ParseError error) noexcept
     return {};
 }
 
+void append_dict_value(ConsoleDocument& out, std::string_view const& key, std::string_view const& value)
+{
+    append_quoted(out, key);
+    out.push_back(':');
+    append_quoted(out, value);
+}
+
+void append_snapshot_power(ConsoleDocument& out, BoardSimulator::Power power)
+{
+    auto const power_text = to_text(power);
+    append_dict_value(out, "power", power_text);
+}
+
+void append_snapshot_switch(ConsoleDocument& out, espidfcpp::Switch const& a_switch, std::string_view const& name)
+{
+    auto const value = a_switch.read();
+    auto const value_text = to_text(value);
+    append_dict_value(out, name, value_text);
+}
+
+void append_snapshot_switches(ConsoleDocument& out, BoardSimulator const& board)
+{
+    append_snapshot_switch(out, board.switch_config(), "switch_config");
+    out.append(",");
+    append_snapshot_switch(out, board.switch_run(), "switch_run");
+}
+
+void append_snapshot_led(ConsoleDocument& out, espidfcpp::SoftLed const& led, std::string_view const& name)
+{
+    auto const value = led.read();
+    auto const value_text = to_text(value);
+    append_dict_value(out, name, value_text);
+}
+
+void append_snapshot_leds(ConsoleDocument& out, BoardSimulator const& board)
+{
+    append_snapshot_led(out, board.soft_led_red, "led_red");
+    out.append(",");
+    append_snapshot_led(out, board.soft_led_green, "led_green");
+}
+
 void append_snapshot(ConsoleDocument& out, const BoardSimulator& board)
 {
-    out.append("{\"power\":");
-    append_quoted(out, to_text(board.power_));
-    out.append(",\"switch_config\":");
-    append_quoted(out, to_text(board.config_switch().read()));
-    out.append(",\"switch_run\":");
-    append_quoted(out, to_text(board.run_switch().read()));
+    out.append("{");
+    append_snapshot_power(out, board.power_.load());
+    out.append(",");
+    append_snapshot_switches(out, board);
+    out.append(",");
+    append_snapshot_leds(out, board);
     out.push_back('}');
 }
 
@@ -72,9 +118,10 @@ ConsoleDocument snapshot_document(const BoardSimulator& board)
 
 ConsoleDocument error_document(ParseError error)
 {
+    std::string_view text = error_text(error);
     ConsoleDocument result;
-    result.append("{\"error\":");
-    append_quoted(result, error_text(error));
+    result.push_back('{');
+    append_dict_value(result, "error", text);
     result.push_back('}');
     return result;
 }

@@ -1,10 +1,10 @@
 // On-target and host tests for `espidfcpp::Led` and `SoftLed`.
 //
-// The LED wrapper drives a GPIO output on both targets: the chip uses the real
-// driver, `linux` uses the GPIO mock in `hal_stub`. `SoftLed` wraps an existing
-// `Led` and adds a software read-back of its pin, so a case can observe what
-// `Led::write()` did. Two independently wired LEDs are used to show that a
-// write to one pin leaves the other alone.
+// The LED wrapper configures and drives a GPIO output on both targets: the chip
+// uses the real driver, `linux` uses the GPIO mock in `hal_stub`. `SoftLed`
+// wraps an existing `Led` and adds a software read-back of its pin, so a case
+// can observe what `Led::write()` did. Two independently wired LEDs are used
+// to show that a write to one pin leaves the other alone.
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
@@ -46,10 +46,10 @@ void reset_pin(Gpio gpio) noexcept
 
 }  // namespace
 
-TEST_CASE("espidfcpp Led: init configures the pin off", "[espidfcpp_led]")
+TEST_CASE("espidfcpp Led: construction configures the pin off",
+          "[espidfcpp_led]")
 {
     Led led = Led::create(kFirstPin);
-    TEST_ASSERT_EQUAL(ESP_OK, led.init());
     expect_level(kFirstPin, 0U);
     reset_pin(kFirstPin);
 }
@@ -57,8 +57,6 @@ TEST_CASE("espidfcpp Led: init configures the pin off", "[espidfcpp_led]")
 TEST_CASE("espidfcpp Led: write drives the pin high and low", "[espidfcpp_led]")
 {
     Led led = Led::create(kFirstPin);
-    TEST_ASSERT_EQUAL(ESP_OK, led.init());
-
     led.write(LedState::kOn);
     expect_level(kFirstPin, 1U);
 
@@ -70,8 +68,6 @@ TEST_CASE("espidfcpp Led: write drives the pin high and low", "[espidfcpp_led]")
 TEST_CASE("espidfcpp Led: last write wins", "[espidfcpp_led]")
 {
     Led led = Led::create(kFirstPin);
-    TEST_ASSERT_EQUAL(ESP_OK, led.init());
-
     led.write(LedState::kOn);
     led.write(LedState::kOff);
     led.write(LedState::kOn);
@@ -84,7 +80,6 @@ TEST_CASE("espidfcpp SoftLed: delegates to its Led", "[espidfcpp_led]")
     Led led = Led::create(kFirstPin);
     SoftLed soft_led{led};
     TEST_ASSERT_TRUE(soft_led.gpio() == led.gpio());
-    TEST_ASSERT_EQUAL(ESP_OK, soft_led.init());
     expect_level(kFirstPin, 0U);
 
     soft_led.write(LedState::kOn);
@@ -101,8 +96,6 @@ TEST_CASE("espidfcpp Led: two LEDs do not interfere", "[espidfcpp_led]")
 {
     Led first = Led::create(kFirstPin);
     Led second = Led::create(kSecondPin);
-    TEST_ASSERT_EQUAL(ESP_OK, first.init());
-    TEST_ASSERT_EQUAL(ESP_OK, second.init());
     expect_level(kFirstPin, 0U);
     expect_level(kSecondPin, 0U);
 

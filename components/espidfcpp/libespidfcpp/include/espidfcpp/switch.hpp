@@ -6,13 +6,8 @@
 // timing) is the caller's job.
 #pragma once
 
+#include <cstdint>
 #include <functional>
-
-// NOLINTBEGIN
-#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
-#include "esp_err.h"
-#pragma GCC diagnostic pop
-// NOLINTEND
 
 #include "espidfcpp/gpio.hpp"
 #include "espidfcpp/interrupt_handle.hpp"
@@ -64,9 +59,6 @@ class Switch {
     {
         return Switch(gpio);
     }
-
-    // Configures the input pin. Must be called before read().
-    esp_err_t init() noexcept;
 
     // Samples the pin and returns the switch's current position:
     // `SwitchState::kOn` when closed, `SwitchState::kOff` when open.

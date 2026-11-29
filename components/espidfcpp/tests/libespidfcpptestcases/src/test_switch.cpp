@@ -104,11 +104,14 @@ TEST_CASE("espidfcpp Switch: read reflects pin level", "[espidfcpp_switch]")
 {
     using thermo::espidfcpp::Gpio;
     using thermo::espidfcpp::SoftSwitch;
+    using thermo::espidfcpp::Switch;
     using thermo::espidfcpp::SwitchState;
 
-    SoftSwitch sw{Gpio{kTestGpio}};
+    Switch underlying = Switch::create(Gpio{kTestGpio});
+    SoftSwitch sw{underlying};
     make_pin_drivable(kTestGpio);
 
+    TEST_ASSERT_TRUE(sw.gpio() == underlying.gpio());
     TEST_ASSERT_EQUAL_INT(static_cast<int>(kTestGpio),
                           static_cast<int>(sw.gpio().as_gpio_num_t()));
 
@@ -132,10 +135,13 @@ TEST_CASE("espidfcpp Switch: two switches on different pins are independent",
 {
     using thermo::espidfcpp::Gpio;
     using thermo::espidfcpp::SoftSwitch;
+    using thermo::espidfcpp::Switch;
     using thermo::espidfcpp::SwitchState;
 
-    SoftSwitch first{Gpio{kTestGpio}};
-    SoftSwitch second{Gpio{kTestGpio2}};
+    Switch first_underlying = Switch::create(Gpio{kTestGpio});
+    Switch second_underlying = Switch::create(Gpio{kTestGpio2});
+    SoftSwitch first{first_underlying};
+    SoftSwitch second{second_underlying};
     make_pin_drivable(kTestGpio);
     make_pin_drivable(kTestGpio2);
 

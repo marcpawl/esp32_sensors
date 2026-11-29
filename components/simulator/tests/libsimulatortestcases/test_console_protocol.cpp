@@ -9,12 +9,14 @@
 #include <string>
 #include <string_view>
 
+#include "espidfcpp/led.hpp"
 #include "espidfcpp/nvs.hpp"
 #include "simulator/board_simulator.hpp"
 #include "simulator/console_protocol.hpp"
 
 namespace {
 
+using thermo::espidfcpp::LedState;
 using thermo::espidfcpp::Nvs;
 using thermo::espidfcpp::NvsMode;
 using thermo::simulator::apply_line;
@@ -22,10 +24,15 @@ using thermo::simulator::BoardSimulator;
 using thermo::simulator::ConsoleResponse;
 using thermo::simulator::RebootRequest;
 
+// LED fields are rendered from the board's GPIO levels, not echoed from input.
+// They are ignored on input, so these input snapshots keep both LEDs off; cases
+// that need an on LED drive the board through its SoftLed view.
 constexpr std::string_view kOffSnapshot =
-    "{\"power\":\"off\",\"switch_config\":\"off\",\"switch_run\":\"off\"}";
+    "{\"power\":\"off\",\"switch_config\":\"off\",\"switch_run\":\"off\","
+    "\"led_red\":\"off\",\"led_green\":\"off\"}";
 constexpr std::string_view kOnSnapshot =
-    "{\"power\":\"on\",\"switch_config\":\"on\",\"switch_run\":\"on\"}";
+    "{\"power\":\"on\",\"switch_config\":\"on\",\"switch_run\":\"on\","
+    "\"led_red\":\"off\",\"led_green\":\"off\"}";
 
 void init_nvs()
 {
@@ -74,7 +81,52 @@ TEST_CASE("console_protocol: a partial line leaves other fields alone",
         apply_line("{\"switch_config\":\"on\"}", board);
     expect_document(response,
                     "{\"power\":\"off\",\"switch_config\":\"on\","
-                    "\"switch_run\":\"off\"}");
+                    "\"switch_run\":\"off\",\"led_red\":\"off\","
+                    "\"led_green\":\"off\"}");
+}
+
+TEST_CASE("console_protocol: snapshots render both LED outputs",
+          "[console_protocol]")
+{
+    init_nvs();
+    BoardSimulator board;
+    normalize(board);
+
+    board.soft_led_red.write(LedState::kOn);
+    expect_document(apply_line("{}", board),
+                    "{\"power\":\"off\",\"switch_config\":\"off\","
+                    "\"switch_run\":\"off\",\"led_red\":\"on\","
+                    "\"led_green\":\"off\"}");
+
+    board.soft_led_green.write(LedState::kOn);
+    expect_document(apply_line("{}", board),
+                    "{\"power\":\"off\",\"switch_config\":\"off\","
+                    "\"switch_run\":\"off\",\"led_red\":\"on\","
+                    "\"led_green\":\"on\"}");
+
+    board.soft_led_red.write(LedState::kOff);
+    expect_document(apply_line("{}", board),
+                    "{\"power\":\"off\",\"switch_config\":\"off\","
+                    "\"switch_run\":\"off\",\"led_red\":\"off\","
+                    "\"led_green\":\"on\"}");
+}
+
+TEST_CASE("console_protocol: LED fields are report-only on input",
+          "[console_protocol]")
+{
+    init_nvs();
+    BoardSimulator board;
+    normalize(board);
+
+    expect_document(
+        apply_line("{\"led_red\":\"on\",\"led_green\":\"on\"}", board),
+        kOffSnapshot);
+
+    board.soft_led_red.write(LedState::kOn);
+    expect_document(apply_line("{\"led_red\":\"off\"}", board),
+                    "{\"power\":\"off\",\"switch_config\":\"off\","
+                    "\"switch_run\":\"off\",\"led_red\":\"on\","
+                    "\"led_green\":\"off\"}");
 }
 
 TEST_CASE("console_protocol: a bad power value reports the state",
@@ -88,7 +140,8 @@ TEST_CASE("console_protocol: a bad power value reports the state",
     expect_document(response,
                     "{\"error\":\"power must be \\\"on\\\" or \\\"off\\\"\","
                     "\"state\":{\"power\":\"off\",\"switch_config\":\"off\","
-                    "\"switch_run\":\"off\"}}");
+                    "\"switch_run\":\"off\",\"led_red\":\"off\","
+                    "\"led_green\":\"off\"}}");
 }
 
 TEST_CASE("console_protocol: malformed and non-object inputs",
@@ -105,7 +158,8 @@ TEST_CASE("console_protocol: malformed and non-object inputs",
     expect_document(apply_line("42", board),
                     "{\"error\":\"document must be a JSON object\","
                     "\"state\":{\"power\":\"off\",\"switch_config\":\"off\","
-                    "\"switch_run\":\"off\"}}");
+                    "\"switch_run\":\"off\",\"led_red\":\"off\","
+                    "\"led_green\":\"off\"}}");
 }
 
 TEST_CASE("console_protocol: power off reboots before switches change",
@@ -118,7 +172,8 @@ TEST_CASE("console_protocol: power off reboots before switches change",
     const ConsoleResponse response =
         apply_line("{\"power\":\"off\",\"switch_config\":\"off\"}", board);
     TEST_ASSERT_EQUAL_STRING(
-        "{\"power\":\"off\",\"switch_config\":\"on\",\"switch_run\":\"on\"}",
+        "{\"power\":\"off\",\"switch_config\":\"on\",\"switch_run\":\"on\","
+        "\"led_red\":\"off\",\"led_green\":\"off\"}",
         response.document.c_str());
     TEST_ASSERT_TRUE(response.reboot == RebootRequest::kYes);
 }
