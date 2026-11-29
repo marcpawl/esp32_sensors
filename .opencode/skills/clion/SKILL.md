@@ -113,11 +113,9 @@ commands; the rest are native CLion **CMake** run configurations.
 
 One configuration exists per `linux` project:
 
-- `test-utility (linux ELF, container)`
 - `test-hal-stub (linux ELF, container)`
 - `test-hal-common (linux ELF, container)`
 - `test-logic (linux ELF, container)`
-- `test-espidf-cpp-linux (linux ELF, container)`
 - `test-simulator (linux ELF, container)`
 - `test-esp_timer-stub (linux ELF, container)`
 - `donny (linux ELF, container)`
@@ -128,8 +126,8 @@ the generated ELF from `build_linux`. `RUN_PATH`, not `TARGET_NAME`, carries
 the executable path: the root is `project(... NONE)` and defines only
 `UTILITY` wrappers around `idf.py`, so naming an ELF in `TARGET_NAME` makes
 CLion report "cannot find target". Host binaries carry `-gdwarf-4 -ggdb` and
-debug at `-Og`, except the two simulator projects, which build at `-O0` for
-predictable stepping. The CLion backend runs inside the same container, so
+debug at `-Og`, except the two simulator projects and the two consolidated
+test drivers, which build at `-O0` for predictable stepping. The CLion backend runs inside the same container, so
 **Debug** works with breakpoints. `PROJECT_NAME` in every CMake configuration
 must be the root `project()` name, `esp32_sensors_subprojects`.
 `ClionRunConfigurationTests` pins one ELF configuration per linux project and

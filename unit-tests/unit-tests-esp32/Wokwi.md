@@ -1,4 +1,4 @@
-# Simulating the ESP32-S3 test project in Wokwi
+# Simulating the consolidated test driver in Wokwi
 
 Wokwi can run the firmware built by this project. Use a full merged image so
 these all match the build:
@@ -13,7 +13,7 @@ these all match the build:
 From the repository root:
 
 ```bash
-./scripts/dev.py build components/espidfcpp/tests/test-espidf-cpp-esp32
+./scripts/dev.py build unit-tests/unit-tests-esp32
 ```
 
 The build writes its images under `build_esp32s3/`, next to this file.
@@ -32,7 +32,7 @@ The build directory contains `flash_args`. It already lists:
 Merge from inside that directory:
 
 ```bash
-./scripts/dev.py shell -C components/espidfcpp/tests/test-espidf-cpp-esp32/build_esp32s3 \
+./scripts/dev.py shell -C unit-tests/unit-tests-esp32/build_esp32s3 \
     esptool --chip esp32s3 merge-bin -o wokwi-merged.bin @flash_args
 ```
 
@@ -47,7 +47,7 @@ esptool --chip esp32s3 merge-bin \
     --flash-mode dio --flash-freq 80m --flash-size 2MB \
     0x0 build_esp32s3/bootloader/bootloader.bin \
     0x8000 build_esp32s3/partition_table/partition-table.bin \
-    0x10000 build_esp32s3/test-espidf-cpp-esp32.bin
+    0x10000 build_esp32s3/unit-tests-esp32.bin
 ```
 
 ## Upload to Wokwi
@@ -63,7 +63,7 @@ The Windows file picker cannot browse WSL directly. Either paste this into the
 address bar:
 
 ```text
-\\wsl$\Ubuntu\home\marcpawl\github\esp32_sensors\components\espidfcpp\tests\test-espidf-cpp-esp32\build_esp32s3\wokwi-merged.bin
+\\wsl$\Ubuntu\home\marcpawl\github\esp32_sensors\unit-tests\unit-tests-esp32\build_esp32s3\wokwi-merged.bin
 ```
 
 or copy the file first:
@@ -128,9 +128,9 @@ the board `attrs` and delete the two `$serialMonitor` connections.
 
 The runner prints one of these sentinels:
 
-- `ESPIDF_CPP_ESP32_TESTS: PASS`
-- `ESPIDF_CPP_ESP32_TESTS: FAIL`
+- `UNIT_TESTS_ESP32: PASS`
+- `UNIT_TESTS_ESP32: FAIL`
 
-You can also upload `build_esp32s3/test-espidf-cpp-esp32.elf` directly, but
+You can also upload `build_esp32s3/unit-tests-esp32.elf` directly, but
 Wokwi then supplies its own bootloader and partition table. The merged image
 above is the exact flash layout.

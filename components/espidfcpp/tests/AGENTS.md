@@ -1,8 +1,14 @@
-# Test projects
+# Test cases
 
-All test cases reside in `test-espidf-cpp-lib`, a library of test cases.
+All cases live in `libespidfcpptestcases`, a WHOLE_ARCHIVE component linked by
+both consolidated drivers. The target-neutral sources build for `linux` and
+ESP32-S3; `test_http_server.cpp`, `test_timer.cpp`, and `fake_esp_timer.cpp`
+are appended only when `IDF_TARGET` is `linux`.
 
-Two projects execute those cases:
+Add a case to the matching source in `src/` and keep it chip-safe unless it
+needs POSIX APIs or the timer fake. The GPIO ISR cases use `hal_stub` on the
+host and the real GPIO driver on the chip; that choice is a build dependency,
+not a source guard.
 
-- `test-espidf-cpp-linux` — the host executor.
-- `test-espidf-cpp-esp32` — the on-target executor.
+Run the cases through `unit-tests/unit-tests-linux` or
+`unit-tests/unit-tests-esp32`.

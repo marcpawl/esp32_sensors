@@ -1031,7 +1031,7 @@ class ClionManualWizardTests(unittest.TestCase):
         )
         self.assertEqual(
             clion_manual_test.STEPS[-1].prompt,
-            "Did test-espidf-cpp-linux / Run execute in the dev container?",
+            "Did unit-tests-linux / Run execute in the dev container?",
         )
 
     def test_run_step_gives_the_requested_menu_instructions(self):
@@ -1039,7 +1039,7 @@ class ClionManualWizardTests(unittest.TestCase):
         self.assertIn("Run / Run ...", instructions)
         self.assertIn("In Run/Debug configurations select choose",
                       instructions)
-        self.assertIn("test-espidf-cpp-linux / Run", instructions)
+        self.assertIn("unit-tests-linux / Run", instructions)
         self.assertIn("Verify the project executed in the dev container",
                       instructions)
         self.assertFalse(any("Use Run to execute it" in line
@@ -1738,11 +1738,6 @@ class SubprojectBuildTests(unittest.TestCase):
                 ("components/hal/tests/test-hal-stub", "linux"),
                 ("components/hal/tests/test-hal-common", "linux"),
                 ("components/logic/tests/test-logic", "linux"),
-                ("components/espidfcpp/tests/test-espidf-cpp-linux", "linux"),
-                (
-                    "components/espidfcpp/tests/test-espidf-cpp-esp32",
-                    "esp32s3",
-                ),
                 ("components/simulator/tests/test-simulator", "linux"),
                 ("components/simulator/exe/donny", "linux"),
                 ("components/hal/tests/esp_timer/stub", "linux"),
@@ -1761,8 +1756,6 @@ class SubprojectBuildTests(unittest.TestCase):
                 dev.HAL_STUB_TEST_DIR,
                 "components/hal/tests/esp_timer/board",
                 dev.ESP_TIMER_STUB_DIR,
-                dev.ESPIDF_CPP_LINUX_TEST_DIR,
-                dev.ESPIDF_CPP_ESP32_TEST_DIR,
                 dev.LOGIC_TEST_DIR,
                 dev.TEST_SIMULATOR_DIR,
                 dev.FIRMWARE_DIR,
@@ -2080,12 +2073,11 @@ class PlatformLayerOrderTests(unittest.TestCase):
             self._path(relative)
             for relative in (
                 "mcgowan",
-                "components/espidfcpp/tests/test-espidf-cpp-esp32",
                 "components/logic/tests/test-logic",
                 "components/hal/tests/test-hal-stub",
                 "components/utility/tests",
                 "components/simulator/tests/test-simulator",
-                "components/espidfcpp/tests/test-espidf-cpp-linux",
+                "components/espidfcpp/tests",
                 "components/hal/tests/test-hal-common",
                 "components/hal/hal_common",
                 "components/simulator/exe/donny",
@@ -2103,8 +2095,7 @@ class PlatformLayerOrderTests(unittest.TestCase):
                 "components/hal/hal_common",
                 "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
-                "components/espidfcpp/tests/test-espidf-cpp-linux",
-                "components/espidfcpp/tests/test-espidf-cpp-esp32",
+                "components/espidfcpp/tests",
                 "components/logic/tests/test-logic",
                 "components/simulator/tests/test-simulator",
                 "mcgowan",
@@ -2628,8 +2619,6 @@ class SubmoduleTests(unittest.TestCase):
         # so each entry point checks first.
         for name in (
             "cmd_build",
-            "cmd_build_test_espidf_cpp_linux",
-            "cmd_build_test_espidf_cpp_esp32",
             "_run_suites",
             "cmd_clang_tidy",
         ):
@@ -3880,20 +3869,6 @@ class CommandRegistryTests(unittest.TestCase):
         self.assertIn("self-check", dev.COMMANDS)
         self.assertIs(dev.COMMANDS["self-check"], dev.cmd_self_check)
 
-    def test_build_test_espidf_cpp_linux_is_registered(self):
-        self.assertIn("build-test-espidf-cpp-linux", dev.COMMANDS)
-        self.assertIs(
-            dev.COMMANDS["build-test-espidf-cpp-linux"],
-            dev.cmd_build_test_espidf_cpp_linux,
-        )
-
-    def test_build_test_espidf_cpp_esp32_is_registered(self):
-        self.assertIn("build-test-espidf-cpp-esp32", dev.COMMANDS)
-        self.assertIs(
-            dev.COMMANDS["build-test-espidf-cpp-esp32"],
-            dev.cmd_build_test_espidf_cpp_esp32,
-        )
-
     def test_discovery_finds_every_host_suite_in_layer_order(self):
         # Discovery, not a table, decides which suites exist; the esp_timer
         # host suite used to be built but never run by `test`.
@@ -3907,7 +3882,6 @@ class CommandRegistryTests(unittest.TestCase):
                 "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
                 "components/hal/tests/esp_timer/stub",
-                "components/espidfcpp/tests/test-espidf-cpp-linux",
                 "components/logic/tests/test-logic",
                 "components/simulator/tests/test-simulator",
                 dev.UNIT_TESTS_LINUX_DIR,
@@ -4115,7 +4089,6 @@ class HostTestCommandTests(unittest.TestCase):
             dev.HAL_COMMON_TEST_DIR,
             dev.HAL_STUB_TEST_DIR,
             dev.ESP_TIMER_STUB_DIR,
-            dev.ESPIDF_CPP_LINUX_TEST_DIR,
             dev.LOGIC_TEST_DIR,
             dev.TEST_SIMULATOR_DIR,
             dev.UNIT_TESTS_LINUX_DIR,
@@ -4564,7 +4537,7 @@ class TidyConfigurationTests(unittest.TestCase):
         # Every discovered project is analyzable; a project that discovery
         # misses silently weakens the gate.
         self.assertEqual(
-            len(dev._discover_projects(dev.REPO_ROOT)), 12
+            len(dev._discover_projects(dev.REPO_ROOT)), 10
         )
 
     def test_every_discovered_project_has_a_target(self):
@@ -4581,8 +4554,8 @@ class TidyConfigurationTests(unittest.TestCase):
             f"{root}/mcgowan/src/include/battery_monitor.hpp",
             f"{root}/components/logic/liblogic/include/logic/payload.hpp",
             f"{root}/components/logic/tests/test-logic/main/test_main.cpp",
-            f"{root}/components/espidfcpp/tests/test-espidf-cpp-linux/main/"
-            "test_main.cpp",
+            f"{root}/components/espidfcpp/tests/libespidfcpptestcases/src/"
+            "test_mutex.cpp",
             f"{root}/components/simulator/exe/donny/main/"
             "console_task.hpp",
         ):
@@ -6165,7 +6138,6 @@ class PythonSourceDiscoveryTests(unittest.TestCase):
             dev.python_sources(),
             [
                 ".githooks/pre-push",
-                "components/espidfcpp/tests/test-espidf-cpp-esp32/test.py",
                 "components/hal/tests/esp_timer/board/test.py",
                 "scripts/clion_manual_test.py",
                 "scripts/dev.py",

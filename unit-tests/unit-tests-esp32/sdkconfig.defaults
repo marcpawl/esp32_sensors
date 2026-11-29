@@ -4,3 +4,7 @@ CONFIG_IDF_TARGET_ESP32S3=y
 
 # Keep logging quiet during test runs; Unity prints the results we care about.
 CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+
+# ESP-IDF's debug default is -Og. The consolidated driver and its cases build at
+# -O0 so source-level stepping is predictable.
+CONFIG_COMPILER_OPTIMIZATION_NONE=y

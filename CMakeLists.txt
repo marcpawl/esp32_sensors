@@ -17,12 +17,6 @@ cmake_minimum_required(VERSION 3.22)
 #   components/logic/tests/test-logic/
 #                    host unit tests, `linux` target (hal_stub)
 #                                                -> .../test-logic/build_linux/
-#   components/espidfcpp/tests/test-espidf-cpp-linux/
-#                    host tests for components/espidfcpp/libespidfcpp, `linux`
-#                                        -> .../test-espidf-cpp-linux/build_linux/
-#   components/espidfcpp/tests/test-espidf-cpp-esp32/
-#                    on-target tests for the same wrappers, ESP32-S3
-#                                        -> .../test-espidf-cpp-esp32/build_esp32s3/
 #   components/simulator/tests/test-simulator/
 #                    host tests for components/simulator/libsimulator, `linux`
 #                                             -> .../test-simulator/build_linux/
@@ -58,8 +52,8 @@ cmake_minimum_required(VERSION 3.22)
 #
 # Every target in this file is prefixed with its subproject name (e.g.
 # mcgowan_build, test-hal-stub_build, test-hal-common_build, test-logic_build,
-# test-espidf-cpp-linux_build, test-simulator_build, donny_build,
-# unit-tests-linux_build, unit-tests-esp32_build) so it cannot collide
+# test-simulator_build, donny_build, unit-tests-linux_build,
+# unit-tests-esp32_build) so it cannot collide
 # with another target in this project,
 # with names CMake / ESP-IDF define for themselves (test, build_test, ...), or
 # with a subproject directory name.
@@ -102,12 +96,11 @@ project(esp32_sensors_subprojects NONE)
 
 # Which subprojects to build. Default: all of them.
 set(SUBPROJECTS
-    "mcgowan;test-hal-stub;test-hal-common;test-logic;test-espidf-cpp-linux;test-espidf-cpp-esp32;test-simulator;donny;test-esp_timer-stub;test-esp_timer-board;unit-tests-linux;unit-tests-esp32"
+    "mcgowan;test-hal-stub;test-hal-common;test-logic;test-simulator;donny;test-esp_timer-stub;test-esp_timer-board;unit-tests-linux;unit-tests-esp32"
     CACHE STRING
-    "Subprojects to build: mcgowan, test-hal-stub, test-hal-common, test-logic, test-espidf-cpp-linux, test-espidf-cpp-esp32, test-simulator, donny, test-esp_timer-stub, test-esp_timer-board, unit-tests-linux, unit-tests-esp32")
+    "Subprojects to build: mcgowan, test-hal-stub, test-hal-common, test-logic, test-simulator, donny, test-esp_timer-stub, test-esp_timer-board, unit-tests-linux, unit-tests-esp32")
 set_property(CACHE SUBPROJECTS PROPERTY STRINGS
-    mcgowan test-hal-stub test-hal-common test-logic
-    test-espidf-cpp-linux test-espidf-cpp-esp32 test-simulator donny
+    mcgowan test-hal-stub test-hal-common test-logic test-simulator donny
     test-esp_timer-stub test-esp_timer-board
     unit-tests-linux unit-tests-esp32)
 
@@ -119,8 +112,7 @@ option(THERMO_GCC_ANALYZER
     "Enable GCC's static analyzer for the C++ subprojects" OFF)
 
 set(KNOWN_SUBPROJECTS
-    mcgowan test-hal-stub test-hal-common test-logic
-    test-espidf-cpp-linux test-espidf-cpp-esp32 test-simulator donny
+    mcgowan test-hal-stub test-hal-common test-logic test-simulator donny
     test-esp_timer-stub test-esp_timer-board
     unit-tests-linux unit-tests-esp32)
 foreach(sub IN LISTS SUBPROJECTS)
@@ -224,22 +216,6 @@ endif()
 if(test-logic IN_LIST SUBPROJECTS)
     _idf_subproject(test-logic components/logic/tests/test-logic
         build_linux "--preview|set-target|linux" "build")
-endif()
-
-# --- test-espidf-cpp-linux: host tests for libespidfcpp (linux) -> *_build ------
-# Same `linux` target rules as `test-logic/`; built (not run) here, since running is
-# `scripts/dev.py test-linux components/espidfcpp/tests/test-espidf-cpp-linux`'s
-# job (`test-linux` with no directory runs every host suite).
-if(test-espidf-cpp-linux IN_LIST SUBPROJECTS)
-    _idf_subproject(test-espidf-cpp-linux components/espidfcpp/tests/test-espidf-cpp-linux
-        build_linux "--preview|set-target|linux" "build")
-endif()
-
-# --- test-espidf-cpp-esp32: shared wrapper cases on ESP32-S3 -> *_build ----
-if(test-espidf-cpp-esp32 IN_LIST SUBPROJECTS)
-    _idf_subproject(test-espidf-cpp-esp32
-        components/espidfcpp/tests/test-espidf-cpp-esp32
-        build_esp32s3 "build")
 endif()
 
 # --- test-simulator: simulator component tests (linux) -> *_build ---------

@@ -10,8 +10,6 @@
 #
 # Usage:
 #   scripts/dev.py [pull|image|up|down|submodules|clean|build|\
-#                   build-test-espidf-cpp-linux|\
-#                   build-test-espidf-cpp-esp32|\
 #                   flash|monitor|menuconfig|test-linux|test-esp32|self-check|\
 #                   format|format-check|format-check-staged|pycodestyle|\
 #                   clang-tidy|install-hooks|shell|ssh|clion-archive|\
@@ -99,9 +97,7 @@ LAYER_ORDER: tuple[tuple[str, tuple[int, int]], ...] = (
     ("components/hal/tests", (2, 2)),
     ("components/hal", (2, 0)),
     ("components/espidfcpp/libespidfcpp", (3, 0)),
-    ("components/espidfcpp/tests/test-espidf-cpp-lib", (3, 1)),
-    ("components/espidfcpp/tests/test-espidf-cpp-linux", (3, 2)),
-    ("components/espidfcpp/tests/test-espidf-cpp-esp32", (3, 3)),
+    ("components/espidfcpp/tests", (3, 1)),
     ("components/espidfcpp", (3, 0)),
     ("components/logic/liblogic", (4, 0)),
     ("components/logic/tests/test-logic", (4, 1)),
@@ -257,13 +253,6 @@ FORMAT_ARGS = ("--dry-run", "--Werror")
 #                                            -> .../test-hal-common/build_linux
 #   components/logic/tests/test-logic/
 #             host unit tests (linux target)      -> .../test-logic/build_linux
-#   components/espidfcpp/tests/test-espidf-cpp-linux/
-#             host unit tests for components/espidfcpp/libespidfcpp
-#                                     -> .../test-espidf-cpp-linux/build_linux
-#   components/espidfcpp/tests/test-espidf-cpp-esp32/
-#             on-target unit tests for the same wrappers (esp32s3)
-#                                     -> .../test-espidf-cpp-esp32/
-#                                        build_esp32s3
 #   components/simulator/tests/test-simulator/
 #             host tests for components/simulator/libsimulator (linux target)
 #                                          -> .../test-simulator/build_linux
@@ -290,8 +279,6 @@ FIRMWARE_DIR = "mcgowan"
 LOGIC_TEST_DIR = "components/logic/tests/test-logic"
 HAL_STUB_TEST_DIR = "components/hal/tests/test-hal-stub"
 HAL_COMMON_TEST_DIR = "components/hal/tests/test-hal-common"
-ESPIDF_CPP_LINUX_TEST_DIR = "components/espidfcpp/tests/test-espidf-cpp-linux"
-ESPIDF_CPP_ESP32_TEST_DIR = "components/espidfcpp/tests/test-espidf-cpp-esp32"
 TEST_SIMULATOR_DIR = "components/simulator/tests/test-simulator"
 DONNY_DIR = "components/simulator/exe/donny"
 ESP_TIMER_STUB_DIR = "components/hal/tests/esp_timer/stub"
@@ -1695,24 +1682,6 @@ def cmd_build(arguments: list[str], analyzer: bool = False) -> int:
         # root aggregator.
         return _build_all()
     return _build_project_directories(projects)
-
-
-def cmd_build_test_espidf_cpp_linux() -> int:
-    """Build the libespidfcpp unit tests for the ESP-IDF `linux` target."""
-    change_to_container()
-    rc = _ensure_submodules()
-    if rc != 0:
-        return rc
-    return _build_project(ESPIDF_CPP_LINUX_TEST_DIR)
-
-
-def cmd_build_test_espidf_cpp_esp32() -> int:
-    """Build the libespidfcpp unit tests for the ESP32-S3 target."""
-    change_to_container()
-    rc = _ensure_submodules()
-    if rc != 0:
-        return rc
-    return _build_project(ESPIDF_CPP_ESP32_TEST_DIR)
 
 
 def cmd_flash() -> int:
@@ -3932,8 +3901,6 @@ COMMANDS = {
     "submodules": cmd_submodules,
     "clean": cmd_clean,
     "build": cmd_build,
-    "build-test-espidf-cpp-linux": cmd_build_test_espidf_cpp_linux,
-    "build-test-espidf-cpp-esp32": cmd_build_test_espidf_cpp_esp32,
     "flash": cmd_flash,
     "monitor": cmd_monitor,
     "menuconfig": cmd_menuconfig,
