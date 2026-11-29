@@ -1,4 +1,4 @@
-// Tests for `espidf_cpp::Task` and the `espidf_cpp::vTaskDelay` wrapper.
+// Tests for `espidfcpp::Task` and the `espidfcpp::vTaskDelay` wrapper.
 //
 // The wrapper converts a `std::chrono::milliseconds` duration to FreeRTOS
 // ticks and forwards it to FreeRTOS's `vTaskDelay()`. On both targets this
@@ -20,27 +20,26 @@
 #include <cstdio>
 #include <cstdlib>
 
-#include "espidf_cpp/task.hpp"
+#include "espidfcpp/task.hpp"
 
-TEST_CASE("espidf_cpp task: vTaskDelay accepts a zero delay",
-          "[espidf_cpp_task]")
+TEST_CASE("espidfcpp task: vTaskDelay accepts a zero delay", "[espidfcpp_task]")
 {
-    thermo::espidf_cpp::vTaskDelay(std::chrono::milliseconds{0});
+    thermo::espidfcpp::vTaskDelay(std::chrono::milliseconds{0});
     TEST_ASSERT_TRUE(true);
 }
 
-TEST_CASE("espidf_cpp task: vTaskDelay accepts a non-zero delay",
-          "[espidf_cpp_task]")
+TEST_CASE("espidfcpp task: vTaskDelay accepts a non-zero delay",
+          "[espidfcpp_task]")
 {
-    thermo::espidf_cpp::vTaskDelay(std::chrono::milliseconds{1});
+    thermo::espidfcpp::vTaskDelay(std::chrono::milliseconds{1});
     TEST_ASSERT_TRUE(true);
 }
 
-TEST_CASE("espidf_cpp task: vTaskDelay delays", "[espidf_cpp_task]")
+TEST_CASE("espidfcpp task: vTaskDelay delays", "[espidfcpp_task]")
 {
     constexpr auto delay = std::chrono::milliseconds{500};
     auto const before = std::chrono::steady_clock::now();
-    thermo::espidf_cpp::vTaskDelay(delay);
+    thermo::espidfcpp::vTaskDelay(delay);
     auto const after = std::chrono::steady_clock::now();
     auto const actual_ms =
         std::chrono::duration_cast<std::chrono::milliseconds>(after - before)
@@ -76,7 +75,7 @@ class BlockedRunner {
     [[noreturn]] void run() noexcept
     {
         while (true) {
-            thermo::espidf_cpp::vTaskDelay(std::chrono::seconds{60});
+            thermo::espidfcpp::vTaskDelay(std::chrono::seconds{60});
         }
     }
 };
@@ -97,18 +96,18 @@ class ConstructorWatchdogRunner {
             std::abort();
         }
         while (true) {
-            thermo::espidf_cpp::vTaskDelay(std::chrono::seconds{60});
+            thermo::espidfcpp::vTaskDelay(std::chrono::seconds{60});
         }
     }
 };
 
 }  // namespace
 
-TEST_CASE("espidf_cpp task: constructor returns while the runner blocks",
-          "[espidf_cpp_task]")
+TEST_CASE("espidfcpp task: constructor returns while the runner blocks",
+          "[espidfcpp_task]")
 {
-    using thermo::espidf_cpp::Task;
-    using thermo::espidf_cpp::TaskParams;
+    using thermo::espidfcpp::Task;
+    using thermo::espidfcpp::TaskParams;
 
     std::chrono::milliseconds construction_time{0};
     TaskHandle_t created_handle = nullptr;
@@ -140,7 +139,7 @@ TEST_CASE("espidf_cpp task: constructor returns while the runner blocks",
                         break;
                     }
                 }
-                thermo::espidf_cpp::vTaskDelay(kPollInterval);
+                thermo::espidfcpp::vTaskDelay(kPollInterval);
             } while (std::chrono::steady_clock::now() < deadline);
         }
         // Cancel before any assertion: a failed Unity assertion longjmps and

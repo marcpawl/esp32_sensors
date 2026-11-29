@@ -1,4 +1,4 @@
-// Tests for `espidf_cpp::Nvs`.
+// Tests for `espidfcpp::Nvs`.
 //
 // These cases run on both the host (`linux`) and the ESP32-S3 executor. NVS is
 // initialized once, and the test namespace is cleared before every case so the
@@ -16,7 +16,7 @@
 //     for both modes;
 //   * the compile-time contract that `Nvs<NvsMode::Read>` has no writes.
 
-#include "espidf_cpp/nvs.hpp"
+#include "espidfcpp/nvs.hpp"
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
@@ -33,8 +33,8 @@
 
 namespace {
 
-using thermo::espidf_cpp::Nvs;
-using thermo::espidf_cpp::NvsMode;
+using thermo::espidfcpp::Nvs;
+using thermo::espidfcpp::NvsMode;
 using thermo::utility::static_string;
 
 constexpr char kNamespace[] = "nvs_cpp_test";

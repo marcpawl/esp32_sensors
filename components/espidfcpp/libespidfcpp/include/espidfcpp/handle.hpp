@@ -19,7 +19,7 @@
 
 #include <memory>
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
 template<typename Handle_t, auto CleanupFn>
 struct HandleDeleter {
@@ -55,4 +55,4 @@ using UniqueRingbufHandle =
     std::unique_ptr<std::remove_pointer_t<RingbufHandle_t>,
                     HandleDeleter<RingbufHandle_t, vRingbufferDelete>>;
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

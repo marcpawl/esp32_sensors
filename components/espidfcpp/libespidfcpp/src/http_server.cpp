@@ -24,9 +24,9 @@
 
 #include <cstring>
 
-#include "espidf_cpp/http_server.hpp"
+#include "espidfcpp/http_server.hpp"
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 namespace {
 
 constexpr const char* kTag = "http_server";
@@ -605,4 +605,4 @@ esp_err_t HttpServer<BodyCapacity>::serve(httpd_req_t* req) noexcept
 template class HttpServer<kHttpSmallBody>;
 template class HttpServer<kHttpBodyBytes>;
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

@@ -1,4 +1,4 @@
-// Recording fake for the `esp_timer` C API used by the `espidf_cpp::Timer`
+// Recording fake for the `esp_timer` C API used by the `espidfcpp::Timer`
 // tests.
 //
 // ESP-IDF registers only the `esp_timer` headers for the `linux` target, so the

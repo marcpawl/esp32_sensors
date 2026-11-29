@@ -8,7 +8,7 @@
 #
 # `liblogic` is public because `simulator/board_simulator.hpp` derives from
 # `logic::Board`. `libespidfcpp` is public because
-# `simulator/console_task.hpp` derives from `espidf_cpp::Task`. `libutility` is
+# `simulator/console_task.hpp` derives from `espidfcpp::Task`. `libutility` is
 # public because `simulator/console_protocol.hpp` exposes its fixed-capacity
 # string. The `hal_common` vocabulary is a private implementation detail.
 if(NOT IDF_TARGET STREQUAL "linux")

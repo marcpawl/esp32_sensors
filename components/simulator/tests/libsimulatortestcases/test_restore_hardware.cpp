@@ -1,6 +1,6 @@
 // Host tests for `simulator::restore_hardware()`.
 //
-// The NVS side is real: values are written with `espidf_cpp::Nvs`, then the
+// The NVS side is real: values are written with `espidfcpp::Nvs`, then the
 // restore function reads them back and drives the two mode-sense pins. One case
 // writes bools the way the console does, so the save format and the restore
 // side stay in step. `hal_stub` models the GPIO levels, so the effect is
@@ -17,16 +17,16 @@
 
 #include <cstdint>
 
-#include "espidf_cpp/nvs.hpp"
-#include "espidf_cpp/switch.hpp"
+#include "espidfcpp/nvs.hpp"
+#include "espidfcpp/switch.hpp"
 #include "logic/pin_map.hpp"
 #include "simulator/restore_hardware.hpp"
 
 namespace {
 
-using thermo::espidf_cpp::Nvs;
-using thermo::espidf_cpp::NvsMode;
-using thermo::espidf_cpp::SwitchState;
+using thermo::espidfcpp::Nvs;
+using thermo::espidfcpp::NvsMode;
+using thermo::espidfcpp::SwitchState;
 using thermo::logic::pins::kSwitchConfig;
 using thermo::logic::pins::kSwitchRun;
 using thermo::simulator::kConfigSwitchKey;

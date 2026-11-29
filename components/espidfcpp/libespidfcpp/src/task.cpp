@@ -1,4 +1,4 @@
-#include "espidf_cpp/task.hpp"
+#include "espidfcpp/task.hpp"
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
@@ -11,7 +11,7 @@
 
 #include <cstdint>
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
 void vTaskDelay(std::chrono::milliseconds delay)
 {
@@ -19,4 +19,4 @@ void vTaskDelay(std::chrono::milliseconds delay)
     ::vTaskDelay(pdMS_TO_TICKS(static_cast<std::uint32_t>(delay.count())) + 1U);
 }
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

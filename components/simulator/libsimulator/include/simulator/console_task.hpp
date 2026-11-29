@@ -28,7 +28,7 @@
 
 #include <memory>
 
-#include "espidf_cpp/task.hpp"
+#include "espidfcpp/task.hpp"
 #include "logic/board.hpp"
 #include "simulator/board_simulator.hpp"
 
@@ -65,7 +65,7 @@ class ConsoleRunner {
  * Started before the `Application` is constructed, so a driver can already
  * change the board while the application boots.
  */
-class ConsoleTask : public espidf_cpp::Task<ConsoleRunner> {
+class ConsoleTask : public espidfcpp::Task<ConsoleRunner> {
   public:
     // FreeRTOS task name; also the key used to look the task up in tests.
     static constexpr char const* task_name = "console";

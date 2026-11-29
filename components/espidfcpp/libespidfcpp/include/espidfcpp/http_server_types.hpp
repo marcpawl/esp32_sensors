@@ -1,4 +1,4 @@
-// Shared, implementation-free types for `espidf_cpp::HttpServer`.
+// Shared, implementation-free types for `espidfcpp::HttpServer`.
 //
 // This header holds the *vocabulary* the server and its handlers use — the
 // request method, the fixed-size form-field containers, the response status,
@@ -35,7 +35,7 @@
 #include "utility/static_string.hpp"
 #include "utility/static_vector.hpp"
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
 using thermo::utility::static_string;
 using thermo::utility::static_vector;
@@ -319,4 +319,4 @@ template<typename Int>
     return length;
 }
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

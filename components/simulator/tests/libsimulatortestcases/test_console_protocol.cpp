@@ -9,14 +9,14 @@
 #include <string>
 #include <string_view>
 
-#include "espidf_cpp/nvs.hpp"
+#include "espidfcpp/nvs.hpp"
 #include "simulator/board_simulator.hpp"
 #include "simulator/console_protocol.hpp"
 
 namespace {
 
-using thermo::espidf_cpp::Nvs;
-using thermo::espidf_cpp::NvsMode;
+using thermo::espidfcpp::Nvs;
+using thermo::espidfcpp::NvsMode;
 using thermo::simulator::apply_line;
 using thermo::simulator::BoardSimulator;
 using thermo::simulator::ConsoleResponse;

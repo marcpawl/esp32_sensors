@@ -14,11 +14,11 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
-#include "espidf_cpp/gpio.hpp"
-#include "espidf_cpp/interrupt_handle.hpp"
+#include "espidfcpp/gpio.hpp"
+#include "espidfcpp/interrupt_handle.hpp"
 #include "utility/isr_safe.hpp"
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
 // State of a switch. `kOff` is open, `kOn` is closed.
 enum class SwitchState : std::uint8_t {
@@ -101,4 +101,4 @@ class Switch {
     InterruptHandle interrupt_handle_;
 };
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

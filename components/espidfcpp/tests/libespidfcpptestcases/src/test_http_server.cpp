@@ -1,4 +1,4 @@
-// Tests for `espidf_cpp::HttpServer<BodyCapacity>` over a real socket.
+// Tests for `espidfcpp::HttpServer<BodyCapacity>` over a real socket.
 //
 // The server runs on the ESP-IDF `linux` target exactly as it does on the
 // chip: a real `esp_http_server` instance, a real TCP listener on the loopback
@@ -38,10 +38,10 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#include "espidf_cpp/http_server.hpp"
+#include "espidfcpp/http_server.hpp"
 #include "unity.h"
 
-using namespace thermo::espidf_cpp;
+using namespace thermo::espidfcpp;
 
 namespace {
 

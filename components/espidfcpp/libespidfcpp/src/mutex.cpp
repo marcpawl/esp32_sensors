@@ -1,4 +1,4 @@
-#include "espidf_cpp/mutex.hpp"
+#include "espidfcpp/mutex.hpp"
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
@@ -11,7 +11,7 @@
 #include <cassert>
 #include <cstdlib>
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
 Mutex::Mutex(Kind kind) : recursive_{kind == Kind::recursive}
 {
@@ -37,4 +37,4 @@ void Mutex::unlock() noexcept
     }
 }
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

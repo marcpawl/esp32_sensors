@@ -10,7 +10,7 @@
 #include <chrono>
 #include <utility>
 
-#include "espidf_cpp/task.hpp"
+#include "espidfcpp/task.hpp"
 #include "logic/mode_selection.hpp"
 #include "logic/reboot.hpp"
 
@@ -21,8 +21,8 @@ Application::Application(Board& board) : board_(board) {}
 void Application::update_mode()
 {
     // Read the mode switches.
-    espidf_cpp::SwitchState switch_config_state = board_.config_switch().read();
-    espidf_cpp::SwitchState switch_run_state = board_.run_switch().read();
+    espidfcpp::SwitchState switch_config_state = board_.config_switch().read();
+    espidfcpp::SwitchState switch_run_state = board_.run_switch().read();
     mode_ = mode_from_switches(switch_config_state, switch_run_state);
 }
 
@@ -38,7 +38,7 @@ void Application::initialize_state()
         std::chrono::milliseconds more_delay =
             std::chrono::duration_cast<std::chrono::milliseconds>(
                 debounce_delay - duration);
-        espidf_cpp::vTaskDelay(more_delay);
+        espidfcpp::vTaskDelay(more_delay);
     }
 
     update_mode();
@@ -48,7 +48,7 @@ void Application::initialize_state()
 {
     ESP_LOGI(kTag, "Configure_state");
     do {
-        espidf_cpp::vTaskDelay(std::chrono::seconds{5});
+        espidfcpp::vTaskDelay(std::chrono::seconds{5});
     } while (false);
     logic::reboot();
 }
@@ -57,7 +57,7 @@ void Application::initialize_state()
 {
     ESP_LOGI(kTag, "run_state");
     do {
-        espidf_cpp::vTaskDelay(std::chrono::seconds{5});
+        espidfcpp::vTaskDelay(std::chrono::seconds{5});
     } while (false);
     logic::reboot();
 }

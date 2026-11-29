@@ -32,9 +32,9 @@
 #include <cstdint>
 #include <cstdlib>
 
-#include "espidf_cpp/handle.hpp"
+#include "espidfcpp/handle.hpp"
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
 // Queue that holds only one message. Sending another message overwrites the
 // current one.
@@ -116,4 +116,4 @@ class OneMessageQueue {
     UniqueQueueHandle queue_;
 };
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

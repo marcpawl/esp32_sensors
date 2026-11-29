@@ -15,7 +15,7 @@
 
 // NOLINTEND
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
 // A GPIO pin number. Cheap to copy, constexpr throughout, and explicit in both
 // directions: `Gpio{4}` builds one, `as_gpio_num_t()` reads it back.
@@ -47,4 +47,4 @@ class Gpio {
     gpio_num_t gpio_ = GPIO_NUM_0;
 };
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

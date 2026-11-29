@@ -1,4 +1,4 @@
-// On-target and host tests for `espidf_cpp::Switch`.
+// On-target and host tests for `espidfcpp::Switch`.
 //
 // The switch is an ESP-IDF GPIO wrapper: it reads an active-low pin
 // (level 0 == closed/on, level != 0 == open/off). On the chip the GPIO driver
@@ -11,9 +11,9 @@
 
 #include "driver/gpio.h"
 #include "esp_err.h"
-#include "espidf_cpp/gpio.hpp"
-#include "espidf_cpp/softswitch.hpp"
-#include "espidf_cpp/switch.hpp"
+#include "espidfcpp/gpio.hpp"
+#include "espidfcpp/softswitch.hpp"
+#include "espidfcpp/switch.hpp"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
 #include "unity.h"
@@ -100,11 +100,11 @@ void expect_no_switch_isr(SwitchIsrState& state)
 
 }  // namespace
 
-TEST_CASE("espidf_cpp Switch: read reflects pin level", "[espidf_cpp_switch]")
+TEST_CASE("espidfcpp Switch: read reflects pin level", "[espidfcpp_switch]")
 {
-    using thermo::espidf_cpp::Gpio;
-    using thermo::espidf_cpp::SoftSwitch;
-    using thermo::espidf_cpp::SwitchState;
+    using thermo::espidfcpp::Gpio;
+    using thermo::espidfcpp::SoftSwitch;
+    using thermo::espidfcpp::SwitchState;
 
     SoftSwitch sw{Gpio{kTestGpio}};
     make_pin_drivable(kTestGpio);
@@ -127,12 +127,12 @@ TEST_CASE("espidf_cpp Switch: read reflects pin level", "[espidf_cpp_switch]")
     cleanup_pin(kTestGpio);
 }
 
-TEST_CASE("espidf_cpp Switch: two switches on different pins are independent",
-          "[espidf_cpp_switch]")
+TEST_CASE("espidfcpp Switch: two switches on different pins are independent",
+          "[espidfcpp_switch]")
 {
-    using thermo::espidf_cpp::Gpio;
-    using thermo::espidf_cpp::SoftSwitch;
-    using thermo::espidf_cpp::SwitchState;
+    using thermo::espidfcpp::Gpio;
+    using thermo::espidfcpp::SoftSwitch;
+    using thermo::espidfcpp::SwitchState;
 
     SoftSwitch first{Gpio{kTestGpio}};
     SoftSwitch second{Gpio{kTestGpio2}};
@@ -174,11 +174,11 @@ TEST_CASE("espidf_cpp Switch: two switches on different pins are independent",
     cleanup_pin(kTestGpio2);
 }
 
-TEST_CASE("espidf_cpp Switch: move transfers the interrupt registration",
-          "[espidf_cpp_switch]")
+TEST_CASE("espidfcpp Switch: move transfers the interrupt registration",
+          "[espidfcpp_switch]")
 {
-    using thermo::espidf_cpp::Gpio;
-    using thermo::espidf_cpp::Switch;
+    using thermo::espidfcpp::Gpio;
+    using thermo::espidfcpp::Switch;
 
     SwitchIsrState state{};
     state.semaphore = xSemaphoreCreateBinary();

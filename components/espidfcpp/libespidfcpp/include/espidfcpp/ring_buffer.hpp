@@ -42,9 +42,9 @@
 #include <cstdlib>
 #include <cstring>
 
-#include "espidf_cpp/handle.hpp"
+#include "espidfcpp/handle.hpp"
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
 // Ring buffer holding up to `capacity` items of `ElementType`.
 template<typename ElementType>
@@ -192,4 +192,4 @@ class RingBuffer {
     UniqueRingbufHandle buffer_;
 };
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

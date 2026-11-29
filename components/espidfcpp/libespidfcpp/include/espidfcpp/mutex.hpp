@@ -32,9 +32,9 @@
 #include <cstdint>
 #include <cstdlib>
 
-#include "espidf_cpp/handle.hpp"
+#include "espidfcpp/handle.hpp"
 
-namespace thermo::espidf_cpp {
+namespace thermo::espidfcpp {
 
 // A FreeRTOS mutex. `Kind::normal` is a plain mutex: a second take by the task
 // that already holds it blocks (or fails, for the non-blocking forms).
@@ -203,4 +203,4 @@ class Lock {
     Mutex* mutex_{nullptr};
 };
 
-}  // namespace thermo::espidf_cpp
+}  // namespace thermo::espidfcpp

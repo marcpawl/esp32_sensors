@@ -22,14 +22,14 @@
 
 #include <unistd.h>
 
-#include "espidf_cpp/task.hpp"
+#include "espidfcpp/task.hpp"
 #include "simulator/board_simulator.hpp"
 #include "simulator/console_task.hpp"
 
 namespace {
 
-using thermo::espidf_cpp::Task;
-using thermo::espidf_cpp::TaskParams;
+using thermo::espidfcpp::Task;
+using thermo::espidfcpp::TaskParams;
 using thermo::simulator::BoardSimulator;
 using thermo::simulator::ConsoleTask;
 
@@ -116,7 +116,7 @@ class ConstructorWatchdogRunner {
             std::abort();
         }
         while (true) {
-            thermo::espidf_cpp::vTaskDelay(std::chrono::seconds{60});
+            thermo::espidfcpp::vTaskDelay(std::chrono::seconds{60});
         }
     }
 };
