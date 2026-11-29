@@ -29,7 +29,6 @@
 #include "hal/sleep_types.hpp"
 #include "hal_stub/board_stub.hpp"
 #include "hal_stub/chip_temperature.hpp"
-#include "hal_stub/led.hpp"
 #include "hal_stub/onewire.hpp"
 #include "hal_stub/wifi.hpp"
 #include "unity.h"
@@ -41,23 +40,17 @@ using thermo::hal::AccessPointConfig;
 using thermo::hal::BoardPins;
 using thermo::hal::copy_text;
 using thermo::hal::Gpio;
-using thermo::hal::LedState;
 using thermo::hal::StationConfig;
 using thermo::hal::wake_cause_bit;
 using thermo::hal::WakeCause;
 using thermo::hal::WakeCauses;
 using thermo::hal::woke_from;
 using thermo::hal::stub::BoardStub;
-using thermo::hal::stub::Led;
 
 // Pin numbers are irrelevant to the stub, but every device takes them for
 // interface parity with the GPIO-backed implementation.
 constexpr BoardPins kPins{
     .one_wire = Gpio{4},
-    .green_led = Gpio{17},
-    .red_led = Gpio{16},
-    .green_name = "Green",
-    .red_name = "Red",
     .user_switch = Gpio{0},
 };
 
@@ -130,30 +123,6 @@ TEST_CASE("hal board: one_wire() is a live stub device", "[hal_board]")
     b.one_wire().set_sensors(readings);
     TEST_ASSERT_EQUAL(1, b.one_wire().discover_sensors().size());
     TEST_ASSERT_EQUAL(1, b.one_wire().read().size());
-}
-
-TEST_CASE("hal board: green() and red() are distinct, live stub devices",
-          "[hal_board]")
-{
-    BoardStub b = make_board();
-    TEST_ASSERT_EQUAL(static_cast<int>(LedState::kOff),
-                      static_cast<int>(b.green().state()));
-    TEST_ASSERT_EQUAL(static_cast<int>(LedState::kOff),
-                      static_cast<int>(b.red().state()));
-
-    b.green().write(LedState::kOn);
-    // Writing the green LED must not affect the red one.
-    TEST_ASSERT_EQUAL(static_cast<int>(LedState::kOn),
-                      static_cast<int>(b.green().state()));
-    TEST_ASSERT_EQUAL(static_cast<int>(LedState::kOff),
-                      static_cast<int>(b.red().state()));
-
-    b.red().write(LedState::kOn);
-    b.green().write(LedState::kOff);
-    TEST_ASSERT_EQUAL(static_cast<int>(LedState::kOn),
-                      static_cast<int>(b.red().state()));
-    TEST_ASSERT_EQUAL(static_cast<int>(LedState::kOff),
-                      static_cast<int>(b.green().state()));
 }
 
 TEST_CASE("hal board: wifi() is a live stub device", "[hal_board]")
@@ -271,10 +240,6 @@ TEST_CASE("hal board: const accessors yield const device references",
     TEST_ASSERT_EQUAL(2500, b.chip_temperature().read());
     // The 1-Wire stub defaults to the three example sensors from §5.1.3.
     TEST_ASSERT_EQUAL(3, b.one_wire().read().size());
-    TEST_ASSERT_EQUAL(static_cast<int>(LedState::kOff),
-                      static_cast<int>(b.green().state()));
-    TEST_ASSERT_EQUAL(static_cast<int>(LedState::kOff),
-                      static_cast<int>(b.red().state()));
     // The radio was inited by init_all(); neither interface is running, so the
     // const observation accessors are meaningful.
     TEST_ASSERT_TRUE(b.wifi().initialized());
@@ -289,8 +254,6 @@ TEST_CASE("hal board: stub BoardStub models BoardLike", "[hal_board]")
     static_assert(thermo::hal::BoardLike<BoardStub>);
     // create() must return the same concrete type (part of the concept).
     static_assert(std::same_as<decltype(BoardStub::create(kPins)), BoardStub>);
-    // The nested aliases name the concrete device types the board owns.
-    static_assert(std::same_as<BoardStub::LedType, Led>);
     // Deep sleep is part of the contract, so the concept covers it. The stub
     // returns from it while the hardware board does not, which is why the
     // concept only requires that the call is well-formed.

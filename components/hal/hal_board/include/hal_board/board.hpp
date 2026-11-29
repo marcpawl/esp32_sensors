@@ -8,10 +8,9 @@
 // pin-free stubs, so a project can link either one and include its own
 // aggregate-board header (`hal_board/board.hpp` or `hal_stub/board_stub.hpp`).
 //
-// The board owns one instance of each HAL device (chip temperature, 1-Wire bus,
-// green/red LEDs, user switch, mode-sense switch poles) and exposes them. It
-// carries no behaviour of its own beyond delegating `init_all()` to the
-// devices, plus deep sleep (§3.8), which belongs to the board rather than to a
+// The board owns the HAL devices it exposes (chip temperature, 1-Wire bus,
+// WiFi) and carries no behaviour of its own beyond delegating `init_all()` to
+// them, plus deep sleep (§3.8), which belongs to the board rather than to a
 // peripheral because it powers the whole board down.
 #pragma once
 
@@ -26,7 +25,6 @@
 #include "hal/board_types.hpp"
 #include "hal/sleep_types.hpp"
 #include "hal_board/chip_temperature.hpp"
-#include "hal_board/led.hpp"
 #include "hal_board/onewire.hpp"
 #include "hal_board/wifi.hpp"
 
@@ -35,10 +33,6 @@ namespace thermo::hal::board {
 // Owns every HAL device on the board.
 class Board {
   public:
-    // The concrete device types a template derives from the board
-    // (`BoardLike` requires both).
-    using LedType = Led;
-
     // `pins` describes the wiring; see `BoardPins`. Constructs the devices but
     // does not touch any hardware — call init_all() for that.
     explicit Board(BoardPins pins) noexcept;
@@ -78,16 +72,6 @@ class Board {
 
     [[nodiscard]] OneWire const& one_wire() const noexcept { return one_wire_; }
 
-    // The green status LED.
-    [[nodiscard]] Led& green() noexcept { return green_; }
-
-    [[nodiscard]] Led const& green() const noexcept { return green_; }
-
-    // The red status LED.
-    [[nodiscard]] Led& red() noexcept { return red_; }
-
-    [[nodiscard]] Led const& red() const noexcept { return red_; }
-
     // The WiFi radio (§3.2, §3.9). Initialized by init_all(), but neither
     // interface is started: the caller decides when to bring the AP (§3.2) or
     // the station (§3.9) up.
@@ -112,8 +96,6 @@ class Board {
   private:
     ChipTemperature chip_temperature_;
     OneWire one_wire_;
-    Led green_;
-    Led red_;
     WifiRadio wifi_;
 };
 

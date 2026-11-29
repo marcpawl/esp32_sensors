@@ -12,9 +12,8 @@
 // two HAL implementations are mutually exclusive, so giving the stub its own
 // name lets a project name the implementation it actually linked instead of
 // relying on which aggregate-board header happened to be on the include path.
-// Code
-// that must work with either keeps taking the `hal::BoardLike` template
-// parameter (`logic/led_task.hpp`).
+// Code that must work with either takes the `hal::BoardLike` template
+// parameter.
 //
 // Because every device is a `hal_stub` device, their `set_*()` controls and
 // observation accessors are reachable through the board's accessors (e.g.
@@ -41,7 +40,6 @@
 #include "hal/board_types.hpp"
 #include "hal/sleep_types.hpp"
 #include "hal_stub/chip_temperature.hpp"
-#include "hal_stub/led.hpp"
 #include "hal_stub/onewire.hpp"
 #include "hal_stub/wifi.hpp"
 
@@ -50,15 +48,11 @@ namespace thermo::hal::stub {
 // Owns every stub HAL device on the board.
 class BoardStub {
   public:
-    // The concrete device types a template derives from the board
-    // (`BoardLike` requires both).
-    using LedType = Led;
-
     enum class Power : std::uint8_t { Off = 0, On };
 
     // `pins` describes the wiring; see `BoardPins`. The stub ignores the pin
-    // numbers but keeps the LED labels for logging. Constructs the devices but
-    // does not touch any hardware — call init_all() for that.
+    // numbers. Constructs the devices but does not touch any hardware — call
+    // init_all() for that.
     explicit BoardStub(BoardPins pins) noexcept;
 
     BoardStub(BoardStub const&) = delete;
@@ -104,16 +98,6 @@ class BoardStub {
     [[nodiscard]] OneWire& one_wire() noexcept { return one_wire_; }
 
     [[nodiscard]] OneWire const& one_wire() const noexcept { return one_wire_; }
-
-    // The green status LED (stub; state via write()).
-    [[nodiscard]] Led& green() noexcept { return green_; }
-
-    [[nodiscard]] Led const& green() const noexcept { return green_; }
-
-    // The red status LED (stub; state via write()).
-    [[nodiscard]] Led& red() noexcept { return red_; }
-
-    [[nodiscard]] Led const& red() const noexcept { return red_; }
 
     // The WiFi radio (stub; state via ap_running() / station_running(),
     // configuration via ap_config() / station_config()).
@@ -161,8 +145,6 @@ class BoardStub {
   private:
     ChipTemperature chip_temperature_;
     OneWire one_wire_;
-    Led green_;
-    Led red_;
     WifiRadio wifi_;
     // Wake causes reported by `sleep_get_wakeup_causes()`. A fresh stub
     // models a cold boot, which is what the real board reports while running

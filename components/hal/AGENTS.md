@@ -42,6 +42,8 @@ excludes the other with `EXCLUDE_COMPONENTS` (set before `project()`).
   absent; the cast lives in `hal_board` next to the driver call.
 - **The HAL is semantics-free.** `SwitchState::kOn` means the pole is
   closed; edge detection, debouncing, and hold timing belong to callers.
+- **LEDs are not HAL devices.** Their vocabulary and GPIO wrapper live in
+  `libespidfcpp`; `logic::Board` owns the two LEDs and `LedTask` drives them.
 - **The mode switch is two switches.** ESP-IDF has no DPDT notion, so
   `config_switch()` and `run_switch()` are independent `Switch`es and the
   pole mapping lives in `logic/mode_selection.hpp`: both on is invalid,
@@ -56,10 +58,9 @@ excludes the other with `EXCLUDE_COMPONENTS` (set before `project()`).
 - **Boards name their concrete types differently on purpose.**
   `hal_board::Board` and `hal_stub::BoardStub` never guess what is on the
   include path; code that must work with either takes `hal::BoardLike`.
-  `BoardLike` also requires nested `LedType` / `SwitchType` aliases, so
-  board-independent templates derive device types without naming an
-  implementation.
-- **The aggregate board owns one of every device,** WiFi included.
+  The concept checks board-wide operations and device accessors, but no
+  longer requires nested device-type aliases.
+- **The aggregate board owns its HAL devices,** WiFi included.
   `init_all()` initializes the radio last and never starts the AP or the
   station; the caller decides.
 - **Deep sleep is a board operation, not a device.** The vocabulary in

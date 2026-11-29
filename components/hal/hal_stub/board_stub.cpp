@@ -26,8 +26,6 @@ namespace thermo::hal::stub {
 BoardStub::BoardStub(BoardPins pins) noexcept
     : chip_temperature_(),
       one_wire_(OneWire::create(pins.one_wire)),
-      green_(Led::create(pins.green_led, pins.green_name)),
-      red_(Led::create(pins.red_led, pins.red_name)),
       wifi_(WifiRadio::create())
 {
     // Match the hardware board: switch handlers need the GPIO ISR service, so
@@ -41,12 +39,6 @@ esp_err_t BoardStub::init_all() noexcept
         return err;
     }
     if (esp_err_t err = one_wire_.init(); err != ESP_OK) {
-        return err;
-    }
-    if (esp_err_t err = green_.init(); err != ESP_OK) {
-        return err;
-    }
-    if (esp_err_t err = red_.init(); err != ESP_OK) {
         return err;
     }
     return wifi_.init();
