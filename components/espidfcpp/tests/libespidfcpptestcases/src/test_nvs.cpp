@@ -14,7 +14,9 @@
 //   * two handles open at the same time, including two writers;
 //   * the static `init_nvs_flash()` and `deinit_nvs_flash()` entry points
 //     for both modes;
-//   * the compile-time contract that `Nvs<NvsMode::Read>` has no writes.
+//   * `commit()` persisting staged writes across a fresh initialization;
+//   * the compile-time contract that `Nvs<NvsMode::Read>` has no writes or
+//     commit.
 
 #include "espidfcpp/nvs.hpp"
 
@@ -48,13 +50,18 @@ concept HasStringWrite =
         nvs.write("key", value);
     };
 
+template<NvsMode mode>
+concept HasCommit = requires(Nvs<mode>& nvs) { nvs.commit(); };
+
 static_assert(!HasNumericWrite<NvsMode::Read, std::uint8_t>);
 static_assert(!HasNumericWrite<NvsMode::Read, float>);
 static_assert(!HasStringWrite<NvsMode::Read, 8>);
+static_assert(!HasCommit<NvsMode::Read>);
 static_assert(HasNumericWrite<NvsMode::ReadWrite, std::uint8_t>);
 static_assert(HasNumericWrite<NvsMode::ReadWrite, bool>);
 static_assert(HasNumericWrite<NvsMode::ReadWrite, float>);
 static_assert(HasStringWrite<NvsMode::ReadWrite, 8>);
+static_assert(HasCommit<NvsMode::ReadWrite>);
 
 void clear_namespace()
 {
@@ -90,6 +97,31 @@ TEST_CASE("nvs: deinit_nvs_flash allows a fresh init", "[nvs]")
     Nvs<NvsMode::ReadWrite> nvs{kNamespace};
     nvs.write("after_deinit", std::uint8_t{0x5AU});
     TEST_ASSERT_EQUAL_HEX8(0x5AU, nvs.read("after_deinit", std::uint8_t{0}));
+}
+
+// --- Commit ------------------------------------------------------------------
+
+TEST_CASE("nvs: commit persists writes across a fresh initialization", "[nvs]")
+{
+    clear_namespace();
+
+    {
+        // The writer must be closed before deinitializing flash.
+        Nvs<NvsMode::ReadWrite> writer{kNamespace};
+        writer.write("committed_u32", std::uint32_t{0x1234ABCDU});
+        writer.write("committed_str", static_string<8>{"persist"});
+        writer.commit();
+    }
+
+    // Simulate a fresh boot: the committed values must survive it.
+    Nvs<NvsMode::Read>::deinit_nvs_flash();
+    Nvs<NvsMode::Read>::init_nvs_flash();
+
+    Nvs<NvsMode::Read> reader{kNamespace};
+    TEST_ASSERT_EQUAL_HEX32(0x1234ABCDU,
+                            reader.read("committed_u32", std::uint32_t{0}));
+    TEST_ASSERT_EQUAL_STRING(
+        "persist", reader.read<8>("committed_str", "fallback").c_str());
 }
 
 // --- Boolean ----------------------------------------------------------------

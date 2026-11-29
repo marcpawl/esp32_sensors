@@ -54,7 +54,13 @@ class Nvs {
     Nvs(const Nvs&) = delete;
     Nvs(Nvs&&) = delete;
 
-    ~Nvs() { nvs_close(handle_); }
+    ~Nvs()
+    {
+        if constexpr (mode == NvsMode::ReadWrite) {
+            commit();
+        }
+        nvs_close(handle_);
+    }
 
     Nvs& operator=(const Nvs&) = delete;
     Nvs& operator=(Nvs&&) = delete;
@@ -186,6 +192,15 @@ class Nvs {
         // Store the float as a blob.
         esp_err_t error = nvs_set_blob(handle_, key, &value, sizeof(value));
         ESP_ERROR_CHECK(error);
+    }
+
+    // Flush staged writes to non-volatile storage before the handle closes.
+    // The destructor commits ReadWrite handles automatically; this is for
+    // callers that need an earlier flush.
+    void commit()
+        requires(mode == NvsMode::ReadWrite)
+    {
+        ESP_ERROR_CHECK(nvs_commit(handle_));
     }
 
   private:
