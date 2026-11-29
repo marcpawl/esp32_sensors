@@ -194,6 +194,14 @@ class LedRunner {
     // has no entry (a programming error: every `LedState` must be covered).
     [[nodiscard]] Cycle const& lookup_cycle(LedState state) const noexcept;
 
+    // Execute one round of the light cycle.
+    // cycle: Description on how the LEDs will behave.
+    // returns: New state that should be executed.  std::nullopt indicates that
+    // we should remain in the current state.
+    template<std::size_t N>
+    [[nodiscard]] std::optional<LedState> execute_1_cycle(
+        const CycleSteps<N>& cycle) noexcept;
+
     // Execute until a new message comes in the cycle.
     // cycle: Description on how the LEDs will behave.
     // returns: New state that should be executed.
@@ -235,20 +243,35 @@ class LedRunner {
 };
 
 template<std::size_t N>
+[[nodiscard]] std::optional<LedState> LedRunner::execute_1_cycle(
+    const CycleSteps<N>& cycle) noexcept
+{
+    // An explicit index keeps the bound visible to -fanalyzer. A
+    // range-for over std::array is reported as -Wanalyzer-infinite-loop
+    // when this cycle is instantiated in led_task.cpp.
+    for (std::size_t index = 0; index < N; ++index) {
+        Step const& step = cycle.steps_[index];
+        change_leds(step);
+
+        // Wait for a state change for this step's duration; if one
+        // arrives, stop the cycle and hand the new state back.
+        if (auto next = receive(step.duration_)) {
+            if (*next != current_state_) {
+                return *next;
+            }
+        }
+    }
+    return std::nullopt;
+}
+
+template<std::size_t N>
 [[nodiscard]] LedState LedRunner::execute_cycle(
     const CycleSteps<N>& cycle) noexcept
 {
     while (true) {
-        for (Step const& step : cycle.steps_) {
-            change_leds(step);
-
-            // Wait for a state change for this step's duration; if one
-            // arrives, stop the cycle and hand the new state back.
-            if (auto next = receive(step.duration_)) {
-                if (*next != current_state_) {
-                    return *next;
-                }
-            }
+        std::optional<LedState> state = execute_1_cycle(cycle);
+        if (state.has_value()) {
+            return state.value();
         }
     }
     // Unreachable: the loop above never exits normally.
