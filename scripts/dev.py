@@ -321,6 +321,23 @@ FW_BUILD_DIR = "build_esp32s3"
 TEST_BUILD_DIR = "build_linux"
 ROOT_BUILD_DIR = "build_root"
 
+# The root aggregator rejects subproject names that no longer exist. Pass the
+# current list on every configure so a `build_root` cache from an older
+# checkout cannot keep naming removed projects and abort the build.
+ROOT_SUBPROJECTS = (
+    "mcgowan",
+    "test-utility",
+    "test-hal-stub",
+    "test-hal-common",
+    "test-logic",
+    "test-espidf-cpp-linux",
+    "test-espidf-cpp-esp32",
+    "test-simulator",
+    "donny",
+    "test-esp_timer-stub",
+    "test-esp_timer-board",
+)
+
 # CLion's compilation-database project is kept in its own directory: CLion
 # writes a `.idea/` next to the compile_commands.json it imports, and doing
 # that in the repo root would overwrite the tracked CMake project's config.
@@ -1491,17 +1508,20 @@ def _analyzer_command(build_dir: Path) -> list[str]:
 def _root_build_commands() -> list[list[str]]:
     """Configure and build the root aggregator project. Pure (testable).
 
-    The root project is plain CMake (not ESP-IDF); its `SUBPROJECTS` cache
-    variable defaults to every aggregate target, so `dev.py` passes no list
-    and keeps no copy of one. `THERMO_GCC_ANALYZER` is always passed as OFF:
-    `build --analyzer` is a static check driven by `gcc_analyzer.py`, not a
-    build. Returns the configure command followed by the build command.
+    The root project is plain CMake (not ESP-IDF). `SUBPROJECTS` is passed
+    explicitly on every configure: its cached value can name subprojects that
+    have since been removed, which the root CMakeLists rejects. Keeping the
+    list here also makes the generated root build independent of an older
+    cache. `THERMO_GCC_ANALYZER` is always passed as OFF: `build --analyzer`
+    is a static check driven by `gcc_analyzer.py`, not a build. Returns the
+    configure command followed by the build command.
     """
     return [
         [
             "cmake",
             "-S", ".",
             "-B", ROOT_BUILD_DIR,
+            f"-DSUBPROJECTS={';'.join(ROOT_SUBPROJECTS)}",
             _analyzer_define(False),
         ],
         ["cmake", "--build", ROOT_BUILD_DIR],
