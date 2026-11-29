@@ -18,6 +18,7 @@
 // NOLINTEND
 
 #include "logic/board.hpp"
+#include "logic/configuration_data.hpp"
 #include "logic/mode.hpp"
 
 namespace thermo::logic {
@@ -51,6 +52,7 @@ class Application {
 
     Board& board_;
     Mode mode_{Mode::kInvalid};
+    ConfigurationData configuration_data_;
 };
 
 }  // namespace thermo::logic

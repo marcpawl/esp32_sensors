@@ -14,6 +14,7 @@ set(test_srcs
     "test_payload.cpp"
     "test_config_validation.cpp"
     "test_config_page.cpp"
+    "test_configuration_data.cpp"
     "test_rom_id.cpp"
     "test_rtc_buffer.cpp"
     "test_mode_selection.cpp"

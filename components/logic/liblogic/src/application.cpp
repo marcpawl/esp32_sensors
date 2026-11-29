@@ -32,6 +32,9 @@ void Application::initialize_state()
     std::chrono::milliseconds debounce_delay{500};
 
     auto before = std::chrono::steady_clock::now();
+
+    configuration_data_ = read_configuration_data();
+
     auto after = std::chrono::steady_clock::now();
     auto duration = after - before;
     if (duration < debounce_delay) {
