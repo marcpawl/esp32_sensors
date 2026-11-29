@@ -7,22 +7,18 @@
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
-#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
 
-#include <algorithm>
 #include <array>
 #include <chrono>
-#include <memory>
 #include <optional>
 #include <utility>
 #include <variant>
 
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 
 #include "espidfcpp/one_message_queue.hpp"
 #include "espidfcpp/task.hpp"
@@ -169,10 +165,7 @@ using Cycles = std::array<Cycle, 9>;
 class LedRunner {
   public:
     // Drives `board`; the board must outlive the runner.
-    explicit LedRunner(Board& board) noexcept
-        : board_(board)
-    {
-    }
+    explicit LedRunner(Board& board) noexcept : board_(board) {}
 
     LedRunner(LedRunner const&) = delete;
 
@@ -241,52 +234,6 @@ class LedRunner {
     espidfcpp::OneMessageQueue<LedState> queue_;
 };
 
-[[noreturn]] void LedRunner::run() noexcept
-{
-    LedState state = LedState::kBoot;
-    while (true) {
-        state = on_state_changed(state);
-    }
-}
-
-Cycle const& LedRunner::lookup_cycle(LedState state) const noexcept
-{
-    // `led_cycles()` returns by value, so bind it to a function-local static
-    // to give the table (and thus the returned reference) static storage
-    // duration.
-    static constexpr Cycles kTable = led_cycles();
-    const auto it = std::find_if(kTable.begin(), kTable.end(),
-                                 [state](const Cycle& cycle) noexcept {
-                                     return std::visit(
-                                         [state](const auto& steps) noexcept {
-                                             return steps.state_ == state;
-                                         },
-                                         cycle);
-                                 });
-    if (it == kTable.end()) {
-        ESP_LOGE(kLedTag, "no LED cycle for state %u",
-                 static_cast<unsigned>(state));
-        std::abort();
-    }
-    return *it;
-}
-
-LedState LedRunner::on_state_changed(LedState new_state) noexcept
-{
-    const Cycle& cycle = lookup_cycle(new_state);
-    return std::visit(
-        [this](const auto& steps) -> LedState { return execute_cycle(steps); },
-        cycle);
-}
-
-void LedRunner::change_leds(Step const& step) noexcept
-{
-    board_.led_red().write(step.red_led_ == RedLed::On ? espidfcpp::LedState::kOn
-                                                  : espidfcpp::LedState::kOff);
-    board_.led_green().write(step.green_led_ == GreenLed::On ? espidfcpp::LedState::kOn
-                                                        : espidfcpp::LedState::kOff);
-}
-
 template<std::size_t N>
 [[nodiscard]] LedState LedRunner::execute_cycle(
     const CycleSteps<N>& cycle) noexcept
@@ -344,11 +291,5 @@ class LedTask : protected espidfcpp::Task<ledtask::LedRunner> {
         this->runner_.set_state(new_state);
     }
 };
-
-LedTask::LedTask(Board& board)
-    : espidfcpp::Task<ledtask::LedRunner>(
-          ledtask::LedRunner(board), espidfcpp::TaskParams())
-{
-}
 
 }  // namespace thermo::logic
