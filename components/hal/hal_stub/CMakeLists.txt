@@ -15,7 +15,6 @@
 
 idf_component_register(
     SRCS
-        "led_stub.cpp"
         "onewire_stub.cpp"
         "chip_temperature_stub.cpp"
         "wifi_stub.cpp"
@@ -43,7 +42,6 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/hal/gpio.hpp"
     "include/hal_stub/board_stub.hpp"
     "include/hal_stub/chip_temperature.hpp"
-    "include/hal_stub/led.hpp"
     "include/hal_stub/onewire.hpp"
     "include/hal_stub/wifi.hpp"
 )

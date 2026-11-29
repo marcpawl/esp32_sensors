@@ -1,15 +1,14 @@
 // Tests for the stub aggregate `BoardStub` (`hal_stub`).
 //
 // `BoardStub` is a convenience aggregate: it owns one stub device per HAL
-// device (chip temperature, 1-Wire bus, green/red LEDs, switches, WiFi
-// radio) and exposes them. These tests cover the *aggregate* contract —
-// construction from `BoardPins`, `init_all()`, that each accessor returns a
-// live, usable device, that the underlying stub controls (`set_sensors()`,
-// `set()`, `set_celsius()`, `write()`) remain reachable through the board, and
-// the board-wide deep sleep (§3.8). The devices' own behaviour is covered by
-// their dedicated tests (test_hal_led.cpp, test_hal_switch.cpp,
-// test_hal_onewire.cpp, test_hal_chip_temperature.cpp); here we only verify
-// the wiring.
+// device (chip temperature, 1-Wire bus, switches, WiFi radio) and exposes them.
+// These tests cover the *aggregate* contract — construction from `BoardPins`,
+// `init_all()`, that each accessor returns a live, usable device, that the
+// underlying stub controls (`set_sensors()`, `set()`, `set_celsius()`) remain
+// reachable through the board, and the board-wide deep sleep (§3.8). The
+// devices' own behaviour is covered by their dedicated tests
+// (test_hal_onewire.cpp, test_hal_chip_temperature.cpp, test_hal_wifi.cpp);
+// here we only verify the wiring.
 //
 // They run on the ESP-IDF `linux` target with Unity and link the pin-free
 // `hal_stub` component (never `hal_board`). Every device is deterministic, so

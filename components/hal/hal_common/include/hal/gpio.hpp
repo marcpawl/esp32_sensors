@@ -1,8 +1,8 @@
 // Shared strong type for a GPIO pin number.
 //
 // Every HAL device that is wired to a pin names one (`Switch::create(gpio)`,
-// `Led::create(gpio, name)`, `OneWire::create(gpio)`, `InterruptHandle`), and
-// `BoardPins` describes a wiring with them. Making the pin its own type keeps
+// `OneWire::create(gpio)`, `InterruptHandle`), and `BoardPins` describes a
+// wiring with them. Making the pin its own type keeps
 // a pin from being passed where some other number belongs (a temperature, an
 // index, a mode) and back: the constructor is `explicit` and there is no
 // implicit conversion out, so an `int` only becomes a `Gpio` when the caller
