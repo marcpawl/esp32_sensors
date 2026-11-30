@@ -12,6 +12,9 @@ skill.
   name the component, so nothing else changes.
 - `exe/donny/` — the `linux`-emulated application (`project(donny)`,
   `donny.elf`).
+- `exe/wifi_hwsim/` — the opt-in real-radio integration
+  (`project(wifi_hwsim)`), built by the root aggregator and run only through
+  `dev.py wifi`.
 - `tests/libsimulatortestcases/` — host-only Unity cases linked WHOLE_ARCHIVE
   by `unit-tests-linux`.
 
@@ -22,6 +25,10 @@ lower layers: `liblogic` is public because `BoardSimulator` derives from
 `logic::Board`, `libespidfcpp` private because only the source names
 `SoftSwitch` and `Nvs`. `hal_board` cannot link on `linux`: its
 `esp_driver_tsens` dependency pulls in a SoC-only Kconfig chain.
+
+`exe/wifi_hwsim` is in the root build but not in `test-linux`. It selects
+`THERMO_WIFI_BACKEND=HWSIM` so `libespidfcpp` links `hal_hwsim` instead of the
+stub WiFi driver; running it requires the privileged `dev.py wifi` container.
 
 `restore_hardware()` reads the two mode-sense pole positions from NVS and
 drives matching `SoftSwitch`es. Call it in `app_main` before the board is

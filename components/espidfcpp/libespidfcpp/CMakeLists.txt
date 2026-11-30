@@ -23,12 +23,17 @@
 #
 # `wifi.cpp` calls the WiFi driver and the default WiFi netif API. On the chip
 # those come from `esp_wifi`, `esp_event` and `esp_netif`; on `linux` the real
-# WiFi component is empty, so `hal_stub` mirrors the headers and implements
-# the calls in software.
+# WiFi component is empty, so `hal_stub` mirrors the headers. Its software
+# driver is the default; the opt-in `wifi_hwsim` project selects `hal_hwsim`
+# instead with `THERMO_WIFI_BACKEND=HWSIM`.
 
 if(IDF_TARGET STREQUAL "linux")
     set(GPIO_DEPENDENCY hal_stub)
-    set(WIFI_DEPENDENCY hal_stub)
+    if(THERMO_WIFI_BACKEND STREQUAL "HWSIM")
+        set(WIFI_DEPENDENCY hal_hwsim)
+    else()
+        set(WIFI_DEPENDENCY hal_stub)
+    endif()
 else()
     set(GPIO_DEPENDENCY esp_driver_gpio)
     set(WIFI_DEPENDENCY esp_wifi)

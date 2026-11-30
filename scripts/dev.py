@@ -92,6 +92,7 @@ LAYER_ORDER: tuple[tuple[str, tuple[int, int]], ...] = (
     ("components/hal/tests/test-hal-common", (1, 1)),
     ("components/hal/hal_board", (2, 0)),
     ("components/hal/hal_stub", (2, 1)),
+    ("components/hal/hal_hwsim", (2, 2)),
     ("components/hal/tests/test-hal-stub", (2, 2)),
     ("components/hal/tests/esp_timer", (2, 3)),
     ("components/hal/tests", (2, 2)),
@@ -106,6 +107,7 @@ LAYER_ORDER: tuple[tuple[str, tuple[int, int]], ...] = (
     ("components/simulator", (5, 0)),
     ("mcgowan", (6, 0)),
     ("components/simulator/exe/donny", (6, 1)),
+    ("components/simulator/exe/wifi_hwsim", (6, 2)),
     ("unit-tests/unit-tests-linux", (7, 1)),
     ("unit-tests/unit-tests-esp32", (7, 2)),
     ("unit-tests", (7, 0)),
@@ -173,7 +175,7 @@ STYLE_FILE_NAMES = (".clang-format", ".clang-format-ignore")
 # never moved, so update it in both places (test_dev.py asserts they agree).
 # `LOCAL_IMAGE` is only what `image` (a local rebuild) produces, for trying out
 # Dockerfile changes.
-DEV_IMAGE = "marcpawl/esp-idf:20261127a"
+DEV_IMAGE = "marcpawl/esp-idf:20261130a"
 LOCAL_IMAGE = "esp32-sensors-dev:local"
 
 # The image's Dockerfile and its build context. Both live in `docker/`, next to
@@ -207,6 +209,11 @@ DEV_SSH_PUBLIC_KEYS = (
     "id_rsa.pub",
 )
 DEV_SSH_START_TIMEOUT_SECONDS = 30.0
+
+# Opt-in, root-capable compose service for real Linux WiFi work. It is behind
+# a compose profile so `up`, CLion, CI, and every normal build keep using the
+# unprivileged `dev` service.
+WIFI_SERVICE = "wifi"
 
 # `clion-archive` seeds the remote backend archive that the Toolbox agent
 # downloads into the container, so CLion can install the backend without
@@ -274,6 +281,7 @@ FIRMWARE_DIR = "mcgowan"
 HAL_STUB_TEST_DIR = "components/hal/tests/test-hal-stub"
 HAL_COMMON_TEST_DIR = "components/hal/tests/test-hal-common"
 DONNY_DIR = "components/simulator/exe/donny"
+WIFI_HWSIM_DIR = "components/simulator/exe/wifi_hwsim"
 ESP_TIMER_STUB_DIR = "components/hal/tests/esp_timer/stub"
 ESP_TIMER_BOARD_DIR = "components/hal/tests/esp_timer/board"
 UNIT_TESTS_LINUX_DIR = "unit-tests/unit-tests-linux"
@@ -320,6 +328,7 @@ ROOT_SUBPROJECTS = (
     "test-hal-stub",
     "test-hal-common",
     "donny",
+    "wifi-hwsim",
     "test-esp_timer-stub",
     "test-esp_timer-board",
     "unit-tests-linux",
@@ -335,6 +344,10 @@ CLION_DB_DIRECTORY = ".clion"
 # Shared CLion run configurations live here. The linux ELF run/debug configs
 # can be regenerated with `scripts/dev.py clion-run-configs`.
 CLION_RUN_CONFIG_DIR = ".idea/runConfigurations"
+
+# CLion would launch these linux ELFs without the wifi service's privileges.
+# They are built by the root aggregator but run only through `dev.py wifi`.
+PRIVILEGED_LINUX_PROJECTS = frozenset({WIFI_HWSIM_DIR})
 
 # Directories never descended into while discovering projects. Build output
 # holds no sources, `.git` is not a tree of either, and the vendored trees are
@@ -2708,6 +2721,38 @@ def _compose_command(*args: str) -> list[str]:
     return ["docker", "compose", "-f", "docker/docker-compose.yml", *args]
 
 
+def _wifi_command(extra: list[str]) -> list[str]:
+    """`docker compose` argv for the opt-in WiFi service. Pure (testable).
+
+    The service is root-capable and uses host networking, so it is behind a
+    compose profile and is never selected by the normal `dev` helpers. No
+    `--user` is passed: the service's `user: "0:0"` is the point, because it
+    removes the need for sudo inside the container.
+    """
+    command = _compose_command("--profile", WIFI_SERVICE, "run", "--rm",
+                               WIFI_SERVICE)
+    if extra:
+        command.extend(["bash", "-l", "-c", " ".join(extra)])
+    return command
+
+
+def cmd_wifi(extra: list[str]) -> int:
+    """Run a command in the opt-in root-capable WiFi container.
+
+    With no arguments this opens an interactive login shell in the `wifi`
+    service. Arguments are joined verbatim and run through `bash -l -c`, just
+    like `shell`, so pipes and shell syntax work. Host-only: compose is not
+    available inside the container, and the profile must stay opt-in.
+
+        scripts/dev.py wifi "idf.py -C .../wifi_hwsim build"
+    """
+    if is_in_container():
+        print("wifi: run this on the host; inside use `shell`.",
+              file=sys.stderr)
+        return 1
+    return run(_wifi_command(extra))
+
+
 def _host_ssh_public_keys(home: Path | None = None) -> list[Path]:
     """The host files whose public keys the container's sshd accepts. Pure.
 
@@ -3470,6 +3515,8 @@ def _clion_linux_descriptors(
         if project.target != "linux":
             continue
         rel_dir = _repo_relative(project.directory, root)
+        if rel_dir in PRIVILEGED_LINUX_PROJECTS:
+            continue
         aggregate_id = ids.get(rel_dir, project.name)
         profile_name = _clion_linux_profile_name(aggregate_id)
         descriptors.append({
@@ -3881,6 +3928,7 @@ COMMANDS = {
     "image": cmd_image,
     "up": cmd_up,
     "down": cmd_down,
+    "wifi": cmd_wifi,
     "submodules": cmd_submodules,
     "clean": cmd_clean,
     "build": cmd_build,
@@ -4037,6 +4085,15 @@ def _build_parser() -> argparse.ArgumentParser:
              "interactive login shell",
     )
 
+    wifi_parser = subparsers.choices["wifi"]
+    wifi_parser.add_argument(
+        "args",
+        nargs=argparse.REMAINDER,
+        metavar="ARG",
+        help="command (and arguments) to run in the opt-in WiFi container; "
+             "omit for an interactive login shell",
+    )
+
     clion_parser = subparsers.choices["clion-archive"]
     clion_parser.add_argument(
         "archive",
@@ -4068,6 +4125,8 @@ def main(argv: list[str]) -> int:
         return cmd_shell(args.args, args.directory)
     if args.command == "ssh":
         return cmd_ssh(args.args)
+    if args.command == "wifi":
+        return cmd_wifi(args.args)
     if args.command == "clion-archive":
         return cmd_clion_archive(args.archive)
     if args.command == "build":

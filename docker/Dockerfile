@@ -3,7 +3,7 @@
 # ESP32 Solar-Powered Thermometer Logger — development container.
 #
 # NOTE: this image is normally NOT built. `docker-compose.yml` pins the
-# prebuilt, published image `marcpawl/esp-idf:20261127a`, and both developers
+# prebuilt, published image `marcpawl/esp-idf:20261130a`, and both developers
 # and CI pull it. Build this Dockerfile only when changing it, then publish the
 # result under a NEW date-stamped tag (see Developer.md).
 #
@@ -65,6 +65,15 @@ RUN apt-get update \
         gdb \
         netcat-openbsd screen \
         psmisc \
+        # Wireless tools for the opt-in `wifi` compose service. They run a
+        # mac80211_hwsim AP with hostapd and a station with wpa_supplicant;
+        # the normal `dev` service never uses them.
+        hostapd \
+        wpasupplicant \
+        iw \
+        iproute2 \
+        dnsmasq \
+        kmod \
         # libbsd is required by the ESP-IDF `linux` target (host unit tests);
         # the IDF build emits a warning / link error without it.
         libbsd-dev \

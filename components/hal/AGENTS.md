@@ -5,13 +5,14 @@ host tests. Root guidance is in `../AGENTS.md`; layering rules are in the
 `platform_layers` skill. `hal_stub/AGENTS.md` covers the mirrored ESP-IDF
 headers.
 
-## The three components
+## Components
 
 | Component | Kind | Linked by | Provides |
 |---|---|---|---|
 | `hal_common` | header-only | everything | shared types and concepts |
 | `hal_board` | `.cpp` | the firmware | real, GPIO-backed drivers |
 | `hal_stub` | `.cpp` | host tests, simulator | pin-free software stubs |
+| `hal_hwsim` | `.cpp` | opt-in `wifi_hwsim` | real Linux WiFi backend |
 
 Hardware drivers live here, not in `mcgowan/src/`, so host tests can swap
 them for deterministic stubs.
@@ -55,6 +56,10 @@ excludes the other with `EXCLUDE_COMPONENTS` (set before `project()`).
 - **WiFi AP and station are independent.** Both can run at once, callers
   own retry policy, and an empty station SSID is rejected with
   `ESP_ERR_INVALID_ARG`. The stub adds observation accessors for tests.
+- **Linux WiFi has an opt-in second backend.** `hal_hwsim` replaces only
+  `hal_stub`'s WiFi driver source when `THERMO_WIFI_BACKEND=HWSIM`. The
+  stub still supplies its mirrored headers and all other devices, so
+  normal projects keep the deterministic driver.
 - **Boards name their concrete types differently on purpose.**
   `hal_board::Board` and `hal_stub::BoardStub` never guess what is on the
   include path; code that must work with either takes `hal::BoardLike`.

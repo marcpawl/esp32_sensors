@@ -1,0 +1,451 @@
+// ESP-IDF WiFi C API implementation for the opt-in Linux `mac80211_hwsim`
+// backend. `espidfcpp::WifiRadio` keeps its normal driver call sequence; this
+// file maps it onto two virtual interfaces, `hostapd` for the SoftAP and
+// `wpa_supplicant` for the station.
+#include "hal_hwsim/esp_wifi_hwsim.hpp"
+
+// NOLINTBEGIN
+#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "esp_err.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_wifi_default.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#pragma GCC diagnostic pop
+// NOLINTEND
+
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
+#include <fstream>
+#include <string>
+
+namespace thermo::hwsim {
+namespace detail {
+
+enum class Result : std::uint8_t { failure = 0, success };
+
+constexpr char kTag[] = "wifi_hwsim";
+constexpr char kAccessPointInterface[] = "wlan0";
+constexpr char kStationInterface[] = "wlan1";
+constexpr char kScratchDir[] = "/tmp/thermo-hwsim";
+constexpr char kHostapdConfig[] = "/tmp/thermo-hwsim/hostapd.conf";
+constexpr char kHostapdControl[] = "/tmp/thermo-hwsim/hostapd";
+constexpr char kSupplicantConfig[] = "/tmp/thermo-hwsim/supplicant.conf";
+constexpr char kSupplicantControl[] = "/tmp/thermo-hwsim/supplicant";
+constexpr int kAssociationAttempts = 100;
+constexpr int kAssociationDelayMs = 200;
+// The integration AP is fixed on channel 1. Without this the station scans
+// every band, which takes over ten seconds on mac80211_hwsim.
+constexpr char kScanFrequency[] = "2412";
+
+State g_state{};
+char ap_netif{};
+char station_netif{};
+
+State& mutable_state() noexcept
+{
+    return g_state;
+}
+
+Result run(std::string const& command) noexcept
+{
+    int const status = std::system(command.c_str());
+    if (status != 0) {
+        ESP_LOGE(kTag, "command failed (%d): %s", status, command.c_str());
+        return Result::failure;
+    }
+    return Result::success;
+}
+
+Result quiet_run(std::string const& command) noexcept
+{
+    std::string const redirected = command + " >/dev/null 2>&1";
+    return std::system(redirected.c_str()) == 0 ? Result::success
+                                                : Result::failure;
+}
+
+Result write_config(std::string const& path, std::string const& body) noexcept
+{
+    std::ofstream output{path, std::ios::out | std::ios::trunc};
+    if (!output) {
+        ESP_LOGE(kTag, "cannot write %s", path.c_str());
+        return Result::failure;
+    }
+    output << body;
+    output.close();
+    if (!output) {
+        ESP_LOGE(kTag, "cannot finish writing %s", path.c_str());
+        return Result::failure;
+    }
+    return Result::success;
+}
+
+std::string bounded_text(std::uint8_t const* data, std::size_t maximum) noexcept
+{
+    std::size_t length = 0;
+    while (length < maximum && data[length] != '\0') {
+        ++length;
+    }
+    return std::string{reinterpret_cast<char const*>(data), length};
+}
+
+Result single_line(std::string const& value) noexcept
+{
+    if (value.find('\n') != std::string::npos ||
+        value.find('\r') != std::string::npos) {
+        return Result::failure;
+    }
+    return Result::success;
+}
+
+std::string quoted(std::string const& value) noexcept
+{
+    std::string result;
+    result.reserve(value.size() + 2);
+    for (char const character : value) {
+        if (character == '\\' || character == '"') {
+            result.push_back('\\');
+        }
+        result.push_back(character);
+    }
+    return result;
+}
+
+Result stop_access_point() noexcept
+{
+    State& state = mutable_state();
+    if (state.access_point_running == Active::inactive) {
+        return Result::success;
+    }
+    std::string const command = std::string{"hostapd_cli -p "} +
+                                kHostapdControl + " -i " +
+                                kAccessPointInterface + " terminate";
+    if (quiet_run(command) != Result::success) {
+        ESP_LOGW(kTag, "hostapd did not stop cleanly");
+    }
+    state.access_point_running = Active::inactive;
+    return Result::success;
+}
+
+Result stop_station() noexcept
+{
+    State& state = mutable_state();
+    if (state.station_running == Active::inactive) {
+        return Result::success;
+    }
+    std::string const command = std::string{"wpa_cli -p "} +
+                                kSupplicantControl + " -i " +
+                                kStationInterface + " terminate";
+    if (quiet_run(command) != Result::success) {
+        ESP_LOGW(kTag, "wpa_supplicant did not stop cleanly");
+    }
+    state.station_running = Active::inactive;
+    return Result::success;
+}
+
+Result start_access_point(wifi_ap_config_t const& config) noexcept
+{
+    State& state = mutable_state();
+    if (stop_access_point() != Result::success) {
+        return Result::failure;
+    }
+
+    std::string const ssid = bounded_text(config.ssid, sizeof(config.ssid));
+    if (single_line(ssid) != Result::success) {
+        ESP_LOGE(kTag, "AP SSID contains a line break");
+        return Result::failure;
+    }
+
+    std::string body =
+        std::string{"interface="} + kAccessPointInterface +
+        "\ndriver=nl80211\nctrl_interface=" + kHostapdControl +
+        "\nssid=" + ssid +
+        "\nhw_mode=g\nchannel=" + std::to_string(config.channel) +
+        "\nmax_num_sta=" + std::to_string(config.max_connection) +
+        "\nignore_broadcast_ssid=" +
+        std::to_string(config.ssid_hidden == 0 ? 0 : 1) + "\n";
+
+    if (config.password[0] != '\0') {
+        std::string const password =
+            bounded_text(config.password, sizeof(config.password));
+        if (single_line(password) != Result::success) {
+            ESP_LOGE(kTag, "AP password contains a line break");
+            return Result::failure;
+        }
+        body += "wpa=2\nwpa_passphrase=" + password +
+                "\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\n";
+    }
+
+    if (write_config(kHostapdConfig, body) != Result::success) {
+        return Result::failure;
+    }
+    if (run(std::string{"hostapd -B -t "} + kHostapdConfig) !=
+        Result::success) {
+        return Result::failure;
+    }
+    vTaskDelay(pdMS_TO_TICKS(300));
+    state.access_point_running = Active::active;
+    ++state.access_point_starts;
+    return Result::success;
+}
+
+Result start_station(wifi_sta_config_t const& config) noexcept
+{
+    State& state = mutable_state();
+    if (stop_station() != Result::success) {
+        return Result::failure;
+    }
+
+    std::string const ssid = bounded_text(config.ssid, sizeof(config.ssid));
+    std::string const password =
+        bounded_text(config.password, sizeof(config.password));
+    if (single_line(ssid) != Result::success ||
+        single_line(password) != Result::success) {
+        ESP_LOGE(kTag, "station credentials contain a line break");
+        return Result::failure;
+    }
+
+    std::string body =
+        std::string{"ctrl_interface="} + kSupplicantControl +
+        "\nctrl_interface_group=0\nupdate_config=1\nnetwork={\n    ssid=\"" +
+        quoted(ssid) + "\"\n";
+    if (password.empty()) {
+        body += "    key_mgmt=NONE\n";
+    } else {
+        body += "    psk=\"" + quoted(password) + "\"\n    key_mgmt=WPA-PSK\n";
+    }
+    body += "    scan_freq=" + std::string{kScanFrequency} + "\n}\n";
+
+    if (write_config(kSupplicantConfig, body) != Result::success) {
+        return Result::failure;
+    }
+    if (run(std::string{"wpa_supplicant -B -i "} + kStationInterface +
+            " -D nl80211 -c " + kSupplicantConfig) != Result::success) {
+        return Result::failure;
+    }
+    // wpa_supplicant needs a moment to open its control socket before the
+    // wrapper's disconnect/connect calls arrive.
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    state.station_running = Active::active;
+    ++state.station_starts;
+    return Result::success;
+}
+
+Active wants_access_point(wifi_mode_t mode) noexcept
+{
+    return mode == WIFI_MODE_AP || mode == WIFI_MODE_APSTA ? Active::active
+                                                           : Active::inactive;
+}
+
+Active wants_station(wifi_mode_t mode) noexcept
+{
+    return mode == WIFI_MODE_STA || mode == WIFI_MODE_APSTA ? Active::active
+                                                            : Active::inactive;
+}
+
+Result sync_interfaces() noexcept
+{
+    State& state = mutable_state();
+    if (wants_access_point(state.mode) == Active::inactive &&
+        stop_access_point() != Result::success) {
+        return Result::failure;
+    }
+    if (wants_access_point(state.mode) == Active::inactive) {
+        state.access_point_configured = Active::inactive;
+    }
+    if (wants_station(state.mode) == Active::inactive &&
+        stop_station() != Result::success) {
+        return Result::failure;
+    }
+    if (wants_station(state.mode) == Active::inactive) {
+        state.station_configured = Active::inactive;
+    }
+    if (wants_access_point(state.mode) == Active::active &&
+        state.access_point_configured == Active::active &&
+        state.access_point_running == Active::inactive &&
+        start_access_point(state.ap_config) != Result::success) {
+        return Result::failure;
+    }
+    if (wants_station(state.mode) == Active::active &&
+        state.station_configured == Active::active &&
+        state.station_running == Active::inactive &&
+        start_station(state.station_config) != Result::success) {
+        return Result::failure;
+    }
+    return Result::success;
+}
+
+}  // namespace detail
+
+State const& state() noexcept
+{
+    return detail::g_state;
+}
+
+}  // namespace thermo::hwsim
+
+extern "C" esp_err_t esp_wifi_init(const wifi_init_config_t* config)
+{
+    (void)config;
+    auto& state = thermo::hwsim::detail::mutable_state();
+    if (state.initialized == thermo::hwsim::Active::active) {
+        return ESP_OK;
+    }
+    if (thermo::hwsim::detail::run("modprobe mac80211_hwsim radios=2") !=
+        thermo::hwsim::detail::Result::success) {
+        return ESP_FAIL;
+    }
+    // cfg80211/nl80211 are registered asynchronously with the module. Without
+    // this pause hostapd can see wlan0 through `ip` but not through netlink,
+    // and reports "Could not connect to kernel driver".
+    vTaskDelay(pdMS_TO_TICKS(500));
+    if (thermo::hwsim::detail::run("ip link set wlan0 up") !=
+            thermo::hwsim::detail::Result::success ||
+        thermo::hwsim::detail::run("ip link set wlan1 up") !=
+            thermo::hwsim::detail::Result::success) {
+        return ESP_FAIL;
+    }
+    if (thermo::hwsim::detail::quiet_run(
+            std::string{"mkdir -p "} + thermo::hwsim::detail::kScratchDir +
+            "/hostapd " + thermo::hwsim::detail::kScratchDir + "/supplicant") !=
+        thermo::hwsim::detail::Result::success) {
+        return ESP_FAIL;
+    }
+    state.initialized = thermo::hwsim::Active::active;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_wifi_stop(void)
+{
+    if (thermo::hwsim::detail::mutable_state().initialized ==
+        thermo::hwsim::Active::inactive) {
+        return ESP_ERR_WIFI_NOT_INIT;
+    }
+    // The wrapper calls stop before every mode change. The daemons are
+    // synchronized by `esp_wifi_set_mode`, so stopping here would take the AP
+    // down while the station is being added.
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_wifi_set_mode(wifi_mode_t mode)
+{
+    auto& state = thermo::hwsim::detail::mutable_state();
+    if (state.initialized == thermo::hwsim::Active::inactive) {
+        return ESP_ERR_WIFI_NOT_INIT;
+    }
+    state.mode = mode;
+    return thermo::hwsim::detail::sync_interfaces() ==
+                   thermo::hwsim::detail::Result::success
+               ? ESP_OK
+               : ESP_FAIL;
+}
+
+extern "C" esp_err_t esp_wifi_start(void)
+{
+    if (thermo::hwsim::detail::mutable_state().initialized ==
+        thermo::hwsim::Active::inactive) {
+        return ESP_ERR_WIFI_NOT_INIT;
+    }
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_wifi_set_config(wifi_interface_t interface,
+                                         wifi_config_t* conf)
+{
+    auto& state = thermo::hwsim::detail::mutable_state();
+    if (state.initialized == thermo::hwsim::Active::inactive ||
+        conf == nullptr) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (interface == WIFI_IF_AP) {
+        state.ap_config = conf->ap;
+        state.access_point_configured = thermo::hwsim::Active::active;
+        if (thermo::hwsim::detail::stop_access_point() !=
+            thermo::hwsim::detail::Result::success) {
+            return ESP_FAIL;
+        }
+    } else if (interface == WIFI_IF_STA) {
+        state.station_config = conf->sta;
+        state.station_configured = thermo::hwsim::Active::active;
+        if (thermo::hwsim::detail::stop_station() !=
+            thermo::hwsim::detail::Result::success) {
+            return ESP_FAIL;
+        }
+    } else {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return thermo::hwsim::detail::sync_interfaces() ==
+                   thermo::hwsim::detail::Result::success
+               ? ESP_OK
+               : ESP_FAIL;
+}
+
+extern "C" esp_err_t esp_wifi_disconnect(void)
+{
+    auto& state = thermo::hwsim::detail::mutable_state();
+    if (state.initialized == thermo::hwsim::Active::inactive) {
+        return ESP_ERR_WIFI_NOT_INIT;
+    }
+    if (state.station_running == thermo::hwsim::Active::inactive) {
+        return ESP_OK;
+    }
+    std::string const command =
+        std::string{"wpa_cli -p "} + thermo::hwsim::detail::kSupplicantControl +
+        " -i " + thermo::hwsim::detail::kStationInterface + " disconnect";
+    return thermo::hwsim::detail::quiet_run(command) ==
+                   thermo::hwsim::detail::Result::success
+               ? ESP_OK
+               : ESP_FAIL;
+}
+
+extern "C" esp_err_t esp_wifi_connect(void)
+{
+    auto& state = thermo::hwsim::detail::mutable_state();
+    if (state.initialized == thermo::hwsim::Active::inactive) {
+        return ESP_ERR_WIFI_NOT_INIT;
+    }
+    if (state.station_running == thermo::hwsim::Active::inactive) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    // The wrapper disconnects immediately before connecting. wpa_supplicant
+    // ignores a reconnect sent in the same instant as the disconnect, so let
+    // it settle into the DISCONNECTED state first.
+    vTaskDelay(pdMS_TO_TICKS(1000));
+    std::string const command =
+        std::string{"wpa_cli -p "} + thermo::hwsim::detail::kSupplicantControl +
+        " -i " + thermo::hwsim::detail::kStationInterface + " reconnect";
+    if (thermo::hwsim::detail::quiet_run(command) !=
+        thermo::hwsim::detail::Result::success) {
+        return ESP_FAIL;
+    }
+    // A fresh wpa_supplicant can still be scanning when reconnect arrives.
+    // Wait for the association so callers see a connected station, as they do
+    // on the chip driver.
+    std::string const status =
+        std::string{"wpa_cli -p "} + thermo::hwsim::detail::kSupplicantControl +
+        " -i " + thermo::hwsim::detail::kStationInterface +
+        " status | grep -q 'wpa_state=COMPLETED'";
+    for (int attempt = 0; attempt < thermo::hwsim::detail::kAssociationAttempts;
+         ++attempt) {
+        if (thermo::hwsim::detail::quiet_run(status) ==
+            thermo::hwsim::detail::Result::success) {
+            return ESP_OK;
+        }
+        vTaskDelay(pdMS_TO_TICKS(thermo::hwsim::detail::kAssociationDelayMs));
+    }
+    ESP_LOGW(thermo::hwsim::detail::kTag, "station did not associate");
+    return ESP_FAIL;
+}
+
+extern "C" esp_netif_t* esp_netif_create_default_wifi_ap(void)
+{
+    return reinterpret_cast<esp_netif_t*>(&thermo::hwsim::detail::ap_netif);
+}
+
+extern "C" esp_netif_t* esp_netif_create_default_wifi_sta(void)
+{
+    return reinterpret_cast<esp_netif_t*>(
+        &thermo::hwsim::detail::station_netif);
+}

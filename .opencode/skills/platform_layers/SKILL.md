@@ -22,11 +22,11 @@ The hardware-abstraction layer (layers 1 and 2 below) is documented in
 |---|---|---|
 | 0 (lowest) | `libutility` | `libutilitytestcases` |
 | 1 | `hal_common` | `test-hal-common` |
-| 2 | `hal_board`, `hal_stub` | `test-hal-stub` |
+| 2 | `hal_board`, `hal_stub`, `hal_hwsim` | `test-hal-stub` |
 | 3 | `libespidfcpp` | `libespidfcpptestcases` |
 | 4 | `liblogic` | `liblogictestcases` |
 | 5 | `libsimulator` | `libsimulatortestcases` |
-| 6 | — | `mcgowan`, `donny` |
+| 6 | — | `mcgowan`, `donny`, `wifi_hwsim` |
 | 7 (highest) | — | `unit-tests-linux`, `unit-tests-esp32` |
 
 `libutility` is header-only. It owns the fixed-capacity containers
@@ -36,7 +36,8 @@ The hardware-abstraction layer (layers 1 and 2 below) is documented in
 
 `hal_board` is the GPIO-backed implementation (ESP32-S3);
 
-`hal_stub` is the pin-free implementation (`linux`).
+`hal_stub` is the pin-free implementation (`linux`). `hal_hwsim` is the
+opt-in Linux WiFi backend that replaces only its driver source.
 
 `libespidfcpp` provides C++ wrappers around esp-idf code, to make usage less
 error prone.
@@ -48,7 +49,8 @@ today and must never be required by a chip-target project.
 
 `mcgowan` is the ESP32-S3 firmware.
 
-`donny` is the `linux`-emulated application.
+`donny` is the `linux`-emulated application. `wifi_hwsim` is the opt-in
+real-radio integration executable.
 
 The `unit-tests` layer holds only the two consolidated test executables and
 their shared ordered runner. It is the highest layer because each driver links
@@ -69,11 +71,14 @@ registered cases in platform-layer order.
 |---|---|---|
 | ESP32-S3 (`mcgowan`, `test-esp_timer-board`, `unit-tests-esp32`) | `hal_board` | `hal_stub` |
 | `linux` (`test-hal-common`, `test-hal-stub`, `donny`, `unit-tests-linux`) | `hal_stub` | `hal_board` |
+| `linux` opt-in (`wifi_hwsim`) | `hal_stub`, `hal_hwsim` | `hal_board` |
 | Platform-neutral components (`libutility`, `hal_common`, `libespidfcpp`, `liblogic`) | neither | both |
 
-`libespidfcpp` and `liblogic` build for both the chip and the host, so they
-must not name either HAL implementation. `liblogic` uses the `hal_common`
-vocabulary for shared types and `espidfcpp` wrappers for GPIO-backed devices:
+`libespidfcpp` and `liblogic` build for both the chip and the host. They must
+not name either HAL implementation except for `libespidfcpp`'s Linux driver
+substitution (`hal_stub`, or `hal_hwsim` for the opt-in radio project).
+`liblogic` uses the `hal_common` vocabulary for shared types and `espidfcpp`
+wrappers for GPIO-backed devices:
 `logic::Board` owns the LEDs, `LedTask` drives that concrete board on both
 targets, and the simulator observes the same devices through `SoftLed`.
 
@@ -90,9 +95,10 @@ the lowest layer to the highest.
 2. `hal_common`
 3. `hal_board`
 4. `hal_stub`
-5. `libespidfcpp`
-6. `liblogic`
-7. `libsimulator`
+5. `hal_hwsim`
+6. `libespidfcpp`
+7. `liblogic`
+8. `libsimulator`
 
 **Test projects:**
 
@@ -109,6 +115,7 @@ the lowest layer to the highest.
 
 1. `mcgowan`
 2. `donny`
+3. `wifi_hwsim`
 
 `scripts/dev.py` orders named paths and discovered targets by these layers,
 so sources are compiled, checked, and formatted from lowest to highest. For
@@ -132,11 +139,13 @@ test projects need an entry there so their place stays pinned.
 | `hal_common` | `libutility`; ESP-IDF `esp_common` only |
 | `hal_board` | `hal_common` |
 | `hal_stub` | `hal_common` |
-| `libespidfcpp` | `libutility`; ESP-IDF `esp_http_server` only |
+| `hal_hwsim` | `hal_stub` for the mirrored WiFi headers |
+| `libespidfcpp` | `libutility`; ESP-IDF `esp_http_server` only; `hal_stub` or `hal_hwsim` on linux for the WiFi driver |
 | `liblogic` | `libespidfcpp`, `libutility`, `hal_common`, `sml` |
 | `libsimulator` | none yet |
 | `mcgowan` | `hal_board`, `liblogic`, `libespidfcpp`, `libutility` |
 | `donny` | `hal_stub`, `liblogic`, `libespidfcpp`, `libsimulator`, vendored `json` |
+| `wifi_hwsim` | `hal_stub`, `hal_hwsim`, `libespidfcpp` |
 | `libutilitytestcases` | `libutility` |
 | `test-hal-common` | `hal_common`; privately `hal_stub` |
 | `test-hal-stub` | `hal_stub` |
