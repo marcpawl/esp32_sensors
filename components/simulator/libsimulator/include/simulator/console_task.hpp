@@ -11,10 +11,7 @@
 // job simple — it can read the current state, edit one field, and write it
 // back, without having to know which fields exist.
 //
-// The two fields that cannot be set through the board's interface —
-// `wifi.initialized` (only `init()` sets it) and `last_deep_sleep_s` (only
-// `deep_sleep_start()` sets it) — are reported but ignored on input, so they
-// round-trip too.
+// The LED fields are reported but ignored on input, so they round-trip too.
 //
 // Like the rest of the HAL-less layers, the task is split the same way
 // `LedTask` is: `ConsoleRunner` holds the behaviour and the board, and

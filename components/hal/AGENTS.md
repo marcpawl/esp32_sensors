@@ -53,21 +53,19 @@ excludes the other with `EXCLUDE_COMPONENTS` (set before `project()`).
 - **1-Wire returns fixed-capacity lists.** `RomIdList` and `ReadingList`
   are `utility::static_vector`s with `kMaxSensors` slots, so reads never
   allocate. More devices than capacity aborts rather than dropping one.
-- **WiFi AP and station are independent.** Both can run at once, callers
-  own retry policy, and an empty station SSID is rejected with
-  `ESP_ERR_INVALID_ARG`. The stub adds observation accessors for tests.
-- **Linux WiFi has an opt-in second backend.** `hal_hwsim` replaces only
-  `hal_stub`'s WiFi driver source when `THERMO_WIFI_BACKEND=HWSIM`. The
-  stub still supplies its mirrored headers and all other devices, so
-  normal projects keep the deterministic driver.
+
+- **WiFi is not a HAL device.** `espidfcpp::WifiRadio` owns the AP and the
+  station; callers decide when each interface runs. `hal_stub` still mirrors
+  the ESP-IDF WiFi driver and implements it in software so host tests of that
+  wrapper need no radio.
+
 - **Boards name their concrete types differently on purpose.**
   `hal_board::Board` and `hal_stub::BoardStub` never guess what is on the
   include path; code that must work with either takes `hal::BoardLike`.
   The concept checks board-wide operations and device accessors, but no
   longer requires nested device-type aliases.
-- **The aggregate board owns its HAL devices,** WiFi included.
-  `init_all()` initializes the radio last and never starts the AP or the
-  station; the caller decides.
+- **The aggregate board owns its HAL devices.** `init_all()` initializes them
+  in a fixed order.
 - **Deep sleep is a board operation, not a device.** The vocabulary in
   `hal/sleep_types.hpp` is dependency-free because `esp_sleep.h` is not
   self-contained on `linux` and its wake-cause getter is unlinkable

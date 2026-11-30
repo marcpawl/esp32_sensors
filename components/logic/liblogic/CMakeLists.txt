@@ -30,6 +30,7 @@ idf_component_register(
         "src/reboot.cpp"
         "src/interrupt_handle.cpp"
         "src/led_task.cpp"
+        "src/wifi_configuration.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES
@@ -68,4 +69,5 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/rtc_state.hpp"
     "include/logic/self_signed_cert.hpp"
     "include/logic/temp_format.hpp"
+    "include/logic/wifi_configuration.hpp"
 )
