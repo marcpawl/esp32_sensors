@@ -24,6 +24,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 
 #include "espidfcpp/nvs.hpp"
 #include "espidfcpp/wifi_types.hpp"
@@ -32,8 +33,10 @@
 
 namespace {
 
+using thermo::espidfcpp::copy_text;
 using thermo::espidfcpp::Nvs;
 using thermo::espidfcpp::NvsMode;
+using thermo::espidfcpp::SsidPresence;
 using thermo::espidfcpp::SsidVisibility;
 using thermo::logic::ConfigurationData;
 using thermo::logic::read_configuration_data;
@@ -60,6 +63,13 @@ void erase_configuration_keys()
     nvs_close(handle);
 }
 
+void set_station_credentials(ConfigurationData& data, char const* ssid,
+                             char const* password)
+{
+    copy_text(data.wifi_.station_.ssid, ssid);
+    copy_text(data.wifi_.station_.password, password);
+}
+
 }  // namespace
 
 // --- Reading ----------------------------------------------------------------
@@ -76,8 +86,9 @@ TEST_CASE("configuration data: an empty namespace reads as empty strings",
     TEST_ASSERT_EQUAL_UINT8(4, data.wifi_.access_point_.max_connections);
     TEST_ASSERT_TRUE(data.wifi_.access_point_.visibility ==
                      SsidVisibility::visible);
-    TEST_ASSERT_TRUE(data.wifi_.station_.ssid.empty());
-    TEST_ASSERT_TRUE(data.wifi_.station_.password.empty());
+    TEST_ASSERT_TRUE(data.wifi_.station_.ssid_presence() ==
+                     SsidPresence::absent);
+    TEST_ASSERT_EQUAL_STRING("", data.wifi_.station_.password.data());
 
     // The read must leave the namespace present and openable in Read mode.
     Nvs<NvsMode::Read> verify{kNamespace};
@@ -107,8 +118,7 @@ TEST_CASE("configuration data: write and read round trip", "[configuration]")
     written.wifi_.access_point_.channel = 6;
     written.wifi_.access_point_.max_connections = 3;
     written.wifi_.access_point_.visibility = SsidVisibility::hidden;
-    written.wifi_.station_.ssid = "HomeNetwork";
-    written.wifi_.station_.password = "station1234";
+    set_station_credentials(written, "HomeNetwork", "station1234");
     write_configuration_data(written);
 
     const auto read_back = read_configuration_data();
@@ -121,9 +131,9 @@ TEST_CASE("configuration data: write and read round trip", "[configuration]")
     TEST_ASSERT_TRUE(read_back.wifi_.access_point_.visibility ==
                      SsidVisibility::hidden);
     TEST_ASSERT_EQUAL_STRING("HomeNetwork",
-                             read_back.wifi_.station_.ssid.c_str());
+                             read_back.wifi_.station_.ssid.data());
     TEST_ASSERT_EQUAL_STRING("station1234",
-                             read_back.wifi_.station_.password.c_str());
+                             read_back.wifi_.station_.password.data());
 }
 
 TEST_CASE("configuration data: a second write replaces stored values",
@@ -137,8 +147,7 @@ TEST_CASE("configuration data: a second write replaces stored values",
     written.wifi_.access_point_.channel = 1;
     written.wifi_.access_point_.max_connections = 2;
     written.wifi_.access_point_.visibility = SsidVisibility::visible;
-    written.wifi_.station_.ssid = "first-station";
-    written.wifi_.station_.password = "first-station-password";
+    set_station_credentials(written, "first-station", "first-station-password");
     write_configuration_data(written);
 
     written.wifi_.access_point_.ssid = "second-ssid";
@@ -146,8 +155,8 @@ TEST_CASE("configuration data: a second write replaces stored values",
     written.wifi_.access_point_.channel = 11;
     written.wifi_.access_point_.max_connections = 5;
     written.wifi_.access_point_.visibility = SsidVisibility::hidden;
-    written.wifi_.station_.ssid = "second-station";
-    written.wifi_.station_.password = "second-station-password";
+    set_station_credentials(written, "second-station",
+                            "second-station-password");
     write_configuration_data(written);
 
     const auto read_back = read_configuration_data();
@@ -160,9 +169,9 @@ TEST_CASE("configuration data: a second write replaces stored values",
     TEST_ASSERT_TRUE(read_back.wifi_.access_point_.visibility ==
                      SsidVisibility::hidden);
     TEST_ASSERT_EQUAL_STRING("second-station",
-                             read_back.wifi_.station_.ssid.c_str());
+                             read_back.wifi_.station_.ssid.data());
     TEST_ASSERT_EQUAL_STRING("second-station-password",
-                             read_back.wifi_.station_.password.c_str());
+                             read_back.wifi_.station_.password.data());
 }
 
 TEST_CASE("configuration data: empty strings round trip", "[configuration]")
@@ -179,8 +188,9 @@ TEST_CASE("configuration data: empty strings round trip", "[configuration]")
     TEST_ASSERT_EQUAL_UINT8(4, read_back.wifi_.access_point_.max_connections);
     TEST_ASSERT_TRUE(read_back.wifi_.access_point_.visibility ==
                      SsidVisibility::visible);
-    TEST_ASSERT_TRUE(read_back.wifi_.station_.ssid.empty());
-    TEST_ASSERT_TRUE(read_back.wifi_.station_.password.empty());
+    TEST_ASSERT_TRUE(read_back.wifi_.station_.ssid_presence() ==
+                     SsidPresence::absent);
+    TEST_ASSERT_EQUAL_STRING("", read_back.wifi_.station_.password.data());
 }
 
 TEST_CASE("configuration data: maximum-capacity strings round trip",
@@ -197,13 +207,15 @@ TEST_CASE("configuration data: maximum-capacity strings round trip",
          ++i) {
         written.wifi_.access_point_.password.push_back('p');
     }
-    for (std::size_t i = 0; i < written.wifi_.station_.ssid.capacity(); ++i) {
-        written.wifi_.station_.ssid.push_back('s');
+    for (std::size_t i = 0; i < thermo::espidfcpp::kMaxSsidLength; ++i) {
+        written.wifi_.station_.ssid[i] = 's';
     }
-    for (std::size_t i = 0; i < written.wifi_.station_.password.capacity();
-         ++i) {
-        written.wifi_.station_.password.push_back('t');
+    written.wifi_.station_.ssid[thermo::espidfcpp::kMaxSsidLength] = '\0';
+    for (std::size_t i = 0; i < thermo::espidfcpp::kMaxPasswordLength; ++i) {
+        written.wifi_.station_.password[i] = 't';
     }
+    written.wifi_.station_.password[thermo::espidfcpp::kMaxPasswordLength] =
+        '\0';
     write_configuration_data(written);
 
     const auto read_back = read_configuration_data();
@@ -211,18 +223,19 @@ TEST_CASE("configuration data: maximum-capacity strings round trip",
                            read_back.wifi_.access_point_.ssid.size());
     TEST_ASSERT_EQUAL_UINT(written.wifi_.access_point_.password.size(),
                            read_back.wifi_.access_point_.password.size());
-    TEST_ASSERT_EQUAL_UINT(written.wifi_.station_.ssid.size(),
-                           read_back.wifi_.station_.ssid.size());
-    TEST_ASSERT_EQUAL_UINT(written.wifi_.station_.password.size(),
-                           read_back.wifi_.station_.password.size());
+    TEST_ASSERT_EQUAL_UINT(std::strlen(written.wifi_.station_.ssid.data()),
+                           std::strlen(read_back.wifi_.station_.ssid.data()));
+    TEST_ASSERT_EQUAL_UINT(
+        std::strlen(written.wifi_.station_.password.data()),
+        std::strlen(read_back.wifi_.station_.password.data()));
     TEST_ASSERT_EQUAL_STRING(written.wifi_.access_point_.ssid.c_str(),
                              read_back.wifi_.access_point_.ssid.c_str());
     TEST_ASSERT_EQUAL_STRING(written.wifi_.access_point_.password.c_str(),
                              read_back.wifi_.access_point_.password.c_str());
-    TEST_ASSERT_EQUAL_STRING(written.wifi_.station_.ssid.c_str(),
-                             read_back.wifi_.station_.ssid.c_str());
-    TEST_ASSERT_EQUAL_STRING(written.wifi_.station_.password.c_str(),
-                             read_back.wifi_.station_.password.c_str());
+    TEST_ASSERT_EQUAL_STRING(written.wifi_.station_.ssid.data(),
+                             read_back.wifi_.station_.ssid.data());
+    TEST_ASSERT_EQUAL_STRING(written.wifi_.station_.password.data(),
+                             read_back.wifi_.station_.password.data());
 }
 
 TEST_CASE("configuration data: station credentials use their NVS keys",
@@ -231,8 +244,7 @@ TEST_CASE("configuration data: station credentials use their NVS keys",
     erase_configuration_keys();
 
     ConfigurationData written;
-    written.wifi_.station_.ssid = "OfficeWiFi";
-    written.wifi_.station_.password = "office-secret";
+    set_station_credentials(written, "OfficeWiFi", "office-secret");
     write_configuration_data(written);
 
     {
@@ -253,9 +265,9 @@ TEST_CASE("configuration data: station credentials use their NVS keys",
 
     const auto read_back = read_configuration_data();
     TEST_ASSERT_EQUAL_STRING("SeededNetwork",
-                             read_back.wifi_.station_.ssid.c_str());
+                             read_back.wifi_.station_.ssid.data());
     TEST_ASSERT_EQUAL_STRING("seeded-secret",
-                             read_back.wifi_.station_.password.c_str());
+                             read_back.wifi_.station_.password.data());
 }
 
 TEST_CASE("configuration data: AP settings use their NVS keys",

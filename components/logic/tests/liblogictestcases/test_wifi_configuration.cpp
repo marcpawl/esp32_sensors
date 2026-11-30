@@ -25,6 +25,7 @@
 
 namespace {
 
+using thermo::espidfcpp::copy_text;
 using thermo::espidfcpp::SsidVisibility;
 using thermo::espidfcpp::WifiRadio;
 using thermo::logic::ConfigurationData;
@@ -32,11 +33,20 @@ using thermo::logic::configure_wifi;
 
 static_assert(std::is_same_v<ConfigurationData::AccessPoint,
                              thermo::espidfcpp::AccessPointConfig>);
+static_assert(std::is_same_v<ConfigurationData::Station,
+                             thermo::espidfcpp::StationConfig>);
 
 constexpr char kApSsid[] = "Setup-AP";
 constexpr char kApPassword[] = "setup-pass";
 constexpr char kStationSsid[] = "Home-Network";
 constexpr char kStationPassword[] = "home-secret";
+
+void set_station_credentials(ConfigurationData& data, char const* ssid,
+                             char const* password)
+{
+    copy_text(data.wifi_.station_.ssid, ssid);
+    copy_text(data.wifi_.station_.password, password);
+}
 
 }  // namespace
 
@@ -81,8 +91,7 @@ TEST_CASE("wifi configuration: a stored station joins alongside the AP",
     ConfigurationData data;
     data.wifi_.access_point_.ssid = kApSsid;
     data.wifi_.access_point_.password = kApPassword;
-    data.wifi_.station_.ssid = kStationSsid;
-    data.wifi_.station_.password = kStationPassword;
+    set_station_credentials(data, kStationSsid, kStationPassword);
     WifiRadio radio;
 
     TEST_ASSERT_EQUAL(ESP_OK, configure_wifi(radio, data));
@@ -105,7 +114,7 @@ TEST_CASE("wifi configuration: an empty station SSID skips the station",
 
     ConfigurationData data;
     data.wifi_.access_point_.ssid = kApSsid;
-    data.wifi_.station_.password = kStationPassword;
+    copy_text(data.wifi_.station_.password, kStationPassword);
     WifiRadio radio;
 
     TEST_ASSERT_EQUAL(ESP_OK, configure_wifi(radio, data));

@@ -9,6 +9,7 @@
 // NOLINTEND
 
 #include <cstdint>
+#include <cstring>
 
 #include "espidfcpp/wifi_types.hpp"
 
@@ -25,20 +26,12 @@ enum class CredentialFit : std::uint8_t { invalid = 0, valid };
     auto const& wifi = data.wifi_;
     if (wifi.access_point_.ssid.size() > espidfcpp::kMaxSsidLength ||
         wifi.access_point_.password.size() > espidfcpp::kMaxPasswordLength ||
-        wifi.station_.ssid.size() > espidfcpp::kMaxSsidLength ||
-        wifi.station_.password.size() > espidfcpp::kMaxPasswordLength) {
+        std::strlen(wifi.station_.ssid.data()) > espidfcpp::kMaxSsidLength ||
+        std::strlen(wifi.station_.password.data()) >
+            espidfcpp::kMaxPasswordLength) {
         return CredentialFit::invalid;
     }
     return CredentialFit::valid;
-}
-
-[[nodiscard]] espidfcpp::StationConfig station_config(
-    ConfigurationData const& data) noexcept
-{
-    espidfcpp::StationConfig config;
-    espidfcpp::copy_text(config.ssid, data.wifi_.station_.ssid.c_str());
-    espidfcpp::copy_text(config.password, data.wifi_.station_.password.c_str());
-    return config;
 }
 
 void log_failure(char const* operation, esp_err_t err) noexcept
@@ -68,7 +61,7 @@ esp_err_t configure_wifi(espidfcpp::WifiRadio& radio,
         return err;
     }
 
-    espidfcpp::StationConfig const station = station_config(data);
+    auto const& station = data.wifi_.station_;
     if (station.ssid_presence() == espidfcpp::SsidPresence::absent) {
         return ESP_OK;
     }

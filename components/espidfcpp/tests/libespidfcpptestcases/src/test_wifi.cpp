@@ -50,6 +50,9 @@ StationConfig make_station_config()
     return config;
 }
 
+static_assert(std::equality_comparable<StationConfig>);
+static_assert(StationConfig{} == StationConfig{});
+
 template<typename T>
 concept HasCreate = requires { T::create(); };
 
