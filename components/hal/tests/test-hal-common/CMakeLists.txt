@@ -1,8 +1,8 @@
 cmake_minimum_required(VERSION 3.22)
 
 # The board concept names concrete device types through each implementation's
-# public header (`hal_stub/wifi.hpp`, ...), so this project links the pin-free
-# `hal_stub` implementation — the only one with a `linux` target.
+# public header (`hal_stub/chip_temperature.hpp`, ...), so this project links
+# the pin-free `hal_stub` implementation — the only one with a `linux` target.
 #
 # Build and run with:
 #   scripts/dev.py test-hal-common     (or `test`, which runs every suite)

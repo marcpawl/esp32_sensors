@@ -2,9 +2,9 @@
 # even though neither runner names a case symbol.
 #
 # The reboot case relies on the linux shutdown handler to escape esp_restart(),
-# and the LED-runner case needs the pin-free GPIO model from hal_stub. Both are
-# appended only for the host target; the remaining cases build for chip and
-# host alike.
+# the LED-runner case needs the pin-free GPIO model from hal_stub, and the WiFi
+# configuration cases need its fake WiFi driver. They are appended only for the
+# host target; the remaining cases build for chip and host alike.
 #
 # The driver-free firmware sources are compiled directly from `mcgowan/src`
 # rather than copied, so the cases exercise the production code.
@@ -24,6 +24,7 @@ if(IDF_TARGET STREQUAL "linux")
     list(APPEND test_srcs
         "test_led_runner.cpp"
         "test_reboot.cpp"
+        "test_wifi_configuration.cpp"
     )
     set(HAL_DEPENDENCY hal_stub)
 endif()

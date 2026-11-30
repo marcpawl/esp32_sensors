@@ -8,8 +8,7 @@
 // (`logic/mode_selection.hpp`) rather than in the firmware's `app_main`, which
 // stays a thin C-linkage shim.
 //
-// Header-only for now: the body is empty, so it is defined `inline` here rather
-// than in a `.cpp`. `app_main` does not call it yet.
+// Constructed once by `app_main`, which calls `application_main()` on it.
 #pragma once
 
 // NOLINTBEGIN
@@ -17,6 +16,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include "espidfcpp/wifi.hpp"
 #include "logic/board.hpp"
 #include "logic/configuration_data.hpp"
 #include "logic/led_task.hpp"
@@ -54,6 +54,7 @@ class Application {
     Board& board_;
     Mode mode_{Mode::kInvalid};
     ConfigurationData configuration_data_;
+    espidfcpp::WifiRadio wifi_radio_;
     LedTask led_task_;
 };
 

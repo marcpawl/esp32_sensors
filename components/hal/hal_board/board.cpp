@@ -30,9 +30,7 @@ static_assert(static_cast<std::uint32_t>(WakeCause::kTimer) ==
 }  // namespace
 
 Board::Board(BoardPins pins) noexcept
-    : chip_temperature_(),
-      one_wire_(OneWire::create(pins.one_wire)),
-      wifi_(WifiRadio::create())
+    : chip_temperature_(), one_wire_(OneWire::create(pins.one_wire))
 {
 }
 
@@ -44,7 +42,7 @@ esp_err_t Board::init_all() noexcept
     if (esp_err_t err = one_wire_.init(); err != ESP_OK) {
         return err;
     }
-    return wifi_.init();
+    return ESP_OK;
 }
 
 void Board::deep_sleep_start(std::chrono::seconds duration) noexcept
