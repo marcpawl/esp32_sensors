@@ -1,0 +1,68 @@
+// ESP-IDF C++ wrapper for the WiFi radio (§3.2, §3.9). Drives one SoftAP and
+// one station interface through the ESP-IDF WiFi driver; the caller owns the
+// policy for when either interface should be up.
+#pragma once
+
+// NOLINTBEGIN
+#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "esp_err.h"
+#pragma GCC diagnostic pop
+// NOLINTEND
+
+#include <cstdint>
+
+#include "espidfcpp/wifi_types.hpp"
+
+namespace thermo::espidfcpp {
+
+// The WiFi radio: one ESP-IDF WiFi driver instance driving the SoftAP and the
+// station interface.
+//
+// Construct it directly and call `init()` once before anything else. It is
+// neither copyable nor movable: the netif and driver state is process-wide,
+// so an address-stable instance is the supported configuration.
+class WifiRadio {
+  public:
+    WifiRadio() noexcept = default;
+
+    WifiRadio(WifiRadio const&) = delete;
+    WifiRadio(WifiRadio&&) = delete;
+    ~WifiRadio() = default;
+    WifiRadio& operator=(WifiRadio const&) = delete;
+    WifiRadio& operator=(WifiRadio&&) = delete;
+
+    // Initializes netif + the default event loop, creates the default AP and
+    // station interfaces, and installs the WiFi driver. Idempotent; returns
+    // the first error without changing state on failure.
+    esp_err_t init() noexcept;
+
+    // Configures and starts the SoftAP from `config`. If the AP is already
+    // running it is stopped and restarted with the new configuration.
+    esp_err_t start_ap(AccessPointConfig const& config) noexcept;
+
+    // Stops the SoftAP. Succeeds if the AP was not running. The station, if
+    // running, is unaffected.
+    esp_err_t stop_ap() noexcept;
+
+    // Configures the station from `config` and starts it connecting. If the
+    // station is already running it is disconnected and restarted with the
+    // new configuration. An empty SSID is rejected with `ESP_ERR_INVALID_ARG`.
+    esp_err_t start_station(StationConfig const& config) noexcept;
+
+    // Disconnects and stops the station interface. Succeeds if it was not
+    // running. The AP, if running, is unaffected.
+    esp_err_t stop_station() noexcept;
+
+  private:
+    enum class InterfaceState : std::uint8_t { inactive = 0, active };
+
+    // Starts/updates the driver for the enabled interfaces, or stops it when
+    // none are enabled.
+    esp_err_t apply_interfaces() noexcept;
+
+    InterfaceState initialized_{InterfaceState::inactive};
+    InterfaceState ap_enabled_{InterfaceState::inactive};
+    InterfaceState station_enabled_{InterfaceState::inactive};
+};
+
+}  // namespace thermo::espidfcpp

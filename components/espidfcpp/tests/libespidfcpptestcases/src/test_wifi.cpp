@@ -1,0 +1,227 @@
+// Host tests for `espidfcpp::WifiRadio` (§3.2, §3.9).
+//
+// The ESP-IDF WiFi driver is not available on the `linux` target, so these
+// cases link the mirrored driver in `hal_stub` and inspect the calls the
+// wrapper makes. They cover direct construction, non-movability, init gating,
+// AP/station configuration, mode selection, interface independence, and
+// empty-SSID rejection.
+
+#include "espidfcpp/wifi.hpp"
+
+// NOLINTBEGIN
+#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "esp_err.h"
+#include "esp_wifi.h"
+#pragma GCC diagnostic pop
+// NOLINTEND
+
+#include <concepts>
+#include <cstdint>
+#include <type_traits>
+
+#include "hal_stub/esp_wifi_stub.hpp"
+#include "unity.h"
+
+namespace {
+
+using thermo::espidfcpp::AccessPointConfig;
+using thermo::espidfcpp::copy_text;
+using thermo::espidfcpp::SsidPresence;
+using thermo::espidfcpp::SsidVisibility;
+using thermo::espidfcpp::StationConfig;
+using thermo::espidfcpp::WifiRadio;
+
+AccessPointConfig make_ap_config()
+{
+    AccessPointConfig config;
+    config.ssid = "ESP32-Thermo-TEST";
+    config.password = "configme123";
+    config.channel = 6;
+    config.max_connections = 2;
+    config.visibility = SsidVisibility::visible;
+    return config;
+}
+
+StationConfig make_station_config()
+{
+    StationConfig config;
+    copy_text(config.ssid, "home-net");
+    copy_text(config.password, "hunter2hunter2");
+    return config;
+}
+
+template<typename T>
+concept HasCreate = requires { T::create(); };
+
+}  // namespace
+
+TEST_CASE("espidfcpp AccessPointConfig: uses the persisted defaults",
+          "[espidfcpp_wifi]")
+{
+    AccessPointConfig const config;
+    TEST_ASSERT_TRUE(config.ssid.empty());
+    TEST_ASSERT_TRUE(config.password.empty());
+    TEST_ASSERT_EQUAL_UINT8(1, config.channel);
+    TEST_ASSERT_EQUAL_UINT8(4, config.max_connections);
+    TEST_ASSERT_TRUE(config.visibility == SsidVisibility::visible);
+}
+
+TEST_CASE("espidfcpp WifiRadio: has no factory and is not movable",
+          "[espidfcpp_wifi]")
+{
+    static_assert(!HasCreate<WifiRadio>);
+    static_assert(std::default_initializable<WifiRadio>);
+    static_assert(!std::is_copy_constructible_v<WifiRadio>);
+    static_assert(!std::is_copy_assignable_v<WifiRadio>);
+    static_assert(!std::is_move_constructible_v<WifiRadio>);
+    static_assert(!std::is_move_assignable_v<WifiRadio>);
+    TEST_PASS();
+}
+
+TEST_CASE("espidfcpp WifiRadio: init installs the driver", "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL_UINT32(0, thermo::wifi_stub::state().init_calls);
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.init());
+    TEST_ASSERT_EQUAL_UINT32(1, thermo::wifi_stub::state().init_calls);
+    TEST_ASSERT_EQUAL_UINT32(1,
+                             thermo::wifi_stub::state().create_ap_netif_calls);
+    TEST_ASSERT_EQUAL_UINT32(
+        1, thermo::wifi_stub::state().create_station_netif_calls);
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.init());
+    TEST_ASSERT_EQUAL_UINT32(1, thermo::wifi_stub::state().init_calls);
+}
+
+TEST_CASE("espidfcpp WifiRadio: methods before init fail", "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, radio.start_ap(make_ap_config()));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, radio.stop_ap());
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE,
+                      radio.start_station(make_station_config()));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, radio.stop_station());
+}
+
+TEST_CASE("espidfcpp WifiRadio: start_ap maps the configuration",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL(ESP_OK, radio.init());
+    AccessPointConfig const config = make_ap_config();
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(config));
+    auto const& state = thermo::wifi_stub::state();
+    TEST_ASSERT_EQUAL_UINT32(1, state.set_ap_config_calls);
+    TEST_ASSERT_EQUAL_STRING("ESP32-Thermo-TEST", reinterpret_cast<char const*>(
+                                                      state.ap_config.ssid));
+    TEST_ASSERT_EQUAL_UINT8(17, state.ap_config.ssid_len);
+    TEST_ASSERT_EQUAL_STRING(
+        "configme123", reinterpret_cast<char const*>(state.ap_config.password));
+    TEST_ASSERT_EQUAL_INT(WIFI_AUTH_WPA2_PSK, state.ap_config.authmode);
+    TEST_ASSERT_EQUAL_UINT8(6, state.ap_config.channel);
+    TEST_ASSERT_EQUAL_UINT8(2, state.ap_config.max_connection);
+    TEST_ASSERT_EQUAL_UINT8(0, state.ap_config.ssid_hidden);
+    TEST_ASSERT_EQUAL_INT(WIFI_MODE_AP, state.mode);
+    TEST_ASSERT_TRUE(state.driver_state ==
+                     thermo::wifi_stub::DriverState::started);
+}
+
+TEST_CASE("espidfcpp WifiRadio: an empty AP password selects open auth",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL(ESP_OK, radio.init());
+    AccessPointConfig config = make_ap_config();
+    config.password.clear();
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(config));
+    auto const& state = thermo::wifi_stub::state();
+    TEST_ASSERT_EQUAL_INT(WIFI_AUTH_OPEN, state.ap_config.authmode);
+    TEST_ASSERT_EQUAL_UINT8(0, state.ap_config.ssid_hidden);
+}
+
+TEST_CASE("espidfcpp WifiRadio: hidden APs are marked hidden",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL(ESP_OK, radio.init());
+    AccessPointConfig config = make_ap_config();
+    config.visibility = SsidVisibility::hidden;
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(config));
+    TEST_ASSERT_EQUAL_UINT8(1,
+                            thermo::wifi_stub::state().ap_config.ssid_hidden);
+}
+
+TEST_CASE("espidfcpp WifiRadio: start_station maps the configuration",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL(ESP_OK, radio.init());
+    StationConfig const config = make_station_config();
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(config));
+    auto const& state = thermo::wifi_stub::state();
+    TEST_ASSERT_EQUAL_UINT32(1, state.set_station_config_calls);
+    TEST_ASSERT_EQUAL_STRING(
+        "home-net", reinterpret_cast<char const*>(state.station_config.ssid));
+    TEST_ASSERT_EQUAL_STRING(
+        "hunter2hunter2",
+        reinterpret_cast<char const*>(state.station_config.password));
+    TEST_ASSERT_EQUAL_UINT32(1, state.connect_calls);
+    TEST_ASSERT_EQUAL_INT(WIFI_MODE_STA, state.mode);
+}
+
+TEST_CASE("espidfcpp WifiRadio: an empty station SSID is rejected",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL(ESP_OK, radio.init());
+    StationConfig const empty;
+    TEST_ASSERT_TRUE(empty.ssid_presence() == SsidPresence::absent);
+
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, radio.start_station(empty));
+    auto const& state = thermo::wifi_stub::state();
+    TEST_ASSERT_EQUAL_UINT32(0, state.set_station_config_calls);
+    TEST_ASSERT_EQUAL_UINT32(0, state.connect_calls);
+    TEST_ASSERT_TRUE(state.driver_state ==
+                     thermo::wifi_stub::DriverState::stopped);
+}
+
+TEST_CASE("espidfcpp WifiRadio: AP and station can run together",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL(ESP_OK, radio.init());
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    TEST_ASSERT_EQUAL_INT(WIFI_MODE_APSTA, thermo::wifi_stub::state().mode);
+}
+
+TEST_CASE("espidfcpp WifiRadio: stopping one interface keeps the other",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL(ESP_OK, radio.init());
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.stop_station());
+    TEST_ASSERT_EQUAL_INT(WIFI_MODE_AP, thermo::wifi_stub::state().mode);
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.stop_ap());
+    TEST_ASSERT_EQUAL_INT(WIFI_MODE_NULL, thermo::wifi_stub::state().mode);
+    TEST_ASSERT_TRUE(thermo::wifi_stub::state().driver_state ==
+                     thermo::wifi_stub::DriverState::stopped);
+}

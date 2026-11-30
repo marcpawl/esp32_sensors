@@ -1,7 +1,9 @@
-// Real WiFi radio implementation for the dev board (§3.2, §3.9). Drives the
-// ESP-IDF WiFi driver through a fixed sequence: stop the driver, set the mode
-// for the enabled interfaces, restart it, then apply the pending interface
-// configuration (and connect the station).
+// ESP-IDF WiFi radio implementation. Drives the ESP-IDF WiFi driver through
+// a fixed sequence: stop the driver, set the mode for the enabled interfaces,
+// restart it, then apply the pending interface configuration (and connect the
+// station).
+#include "espidfcpp/wifi.hpp"
+
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #include "esp_event.h"
@@ -15,17 +17,15 @@
 #include <cstdint>
 #include <cstring>
 
-#include "hal_board/wifi.hpp"
-
-namespace thermo::hal::board {
+namespace thermo::espidfcpp {
 namespace {
 
-constexpr const char* kTag = "hal_wifi";
+constexpr const char* kTag = "wifi";
 
 // The vocabulary buffers must hold the driver's fields (plus the NUL for the
 // SSID), or the copies below would truncate.
-static_assert(sizeof(AccessPointConfig{}.ssid) >= 32 + 1);
-static_assert(sizeof(AccessPointConfig{}.password) >= 64);
+static_assert(AccessPointConfig{}.ssid.capacity() >= 32);
+static_assert(AccessPointConfig{}.password.capacity() >= 64);
 static_assert(sizeof(StationConfig{}.ssid) >= 32);
 static_assert(sizeof(StationConfig{}.password) >= 64);
 
@@ -36,7 +36,7 @@ wifi_auth_mode_t ap_auth_mode(AccessPointConfig const& config)
     return config.password[0] == '\0' ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK;
 }
 
-// Fills the driver's AP configuration from the HAL description.
+// Fills the driver's AP configuration from the wrapper's description.
 void make_ap_config(AccessPointConfig const& config, wifi_config_t& out)
 {
     out = {};
@@ -46,18 +46,15 @@ void make_ap_config(AccessPointConfig const& config, wifi_config_t& out)
         static_cast<std::uint8_t>(std::strlen(config.ssid.data()));
     std::strncpy(reinterpret_cast<char*>(out.ap.password),
                  config.password.data(), sizeof(out.ap.password) - 1);
-    // An empty password means an open network; otherwise WPA2-PSK (the
-    // driver picks CCMP).
     out.ap.authmode = ap_auth_mode(config);
     out.ap.channel = config.channel;
     out.ap.max_connection = config.max_connections;
-    out.ap.ssid_hidden = config.hidden ? 1 : 0;
+    out.ap.ssid_hidden = config.visibility == SsidVisibility::hidden ? 1 : 0;
 }
 
-// Fills the driver's station configuration from the HAL description. The
-// scan threshold is left unset so the driver infers the weakest acceptable
-// auth mode from the password, keeping WPA/WPA2 and WPA2/WPA3 networks
-// connectable.
+// Fills the driver's station configuration from the wrapper's description.
+// The scan threshold is left unset so the driver infers the weakest acceptable
+// auth mode from the password.
 void make_station_config(StationConfig const& config, wifi_config_t& out)
 {
     out = {};
@@ -80,7 +77,7 @@ esp_err_t stop_driver()
 
 }  // namespace
 
-esp_err_t WifiRadioBoard::init() noexcept
+esp_err_t WifiRadio::init() noexcept
 {
     if (!g_stack_initialized) {
         esp_err_t err = esp_netif_init();
@@ -95,33 +92,31 @@ esp_err_t WifiRadioBoard::init() noexcept
         }
         g_stack_initialized = true;
     }
-    if (!initialized_) {
+    if (initialized_ == InterfaceState::inactive) {
         if (esp_netif_create_default_wifi_ap() == nullptr ||
             esp_netif_create_default_wifi_sta() == nullptr) {
             ESP_LOGE(kTag, "failed to create default WiFi interfaces");
             return ESP_FAIL;
         }
-        // The driver starts in WIFI_MODE_NULL (no interface running) and is
-        // left stopped until an interface is enabled.
         wifi_init_config_t const init_config = WIFI_INIT_CONFIG_DEFAULT();
         esp_err_t const err = esp_wifi_init(&init_config);
         if (err != ESP_OK) {
             ESP_LOGE(kTag, "esp_wifi_init failed: %s", esp_err_to_name(err));
             return err;
         }
-        initialized_ = true;
+        initialized_ = InterfaceState::active;
     }
     return ESP_OK;
 }
 
-esp_err_t WifiRadioBoard::start_ap(AccessPointConfig const& config) noexcept
+esp_err_t WifiRadio::start_ap(AccessPointConfig const& config) noexcept
 {
-    if (!initialized_) {
+    if (initialized_ == InterfaceState::inactive) {
         return ESP_ERR_INVALID_STATE;
     }
     wifi_config_t wifi_config;
     make_ap_config(config, wifi_config);
-    ap_enabled_ = true;
+    ap_enabled_ = InterfaceState::active;
     esp_err_t err = apply_interfaces();
     if (err != ESP_OK) {
         return err;
@@ -135,13 +130,13 @@ esp_err_t WifiRadioBoard::start_ap(AccessPointConfig const& config) noexcept
     return ESP_OK;
 }
 
-esp_err_t WifiRadioBoard::stop_ap() noexcept
+esp_err_t WifiRadio::stop_ap() noexcept
 {
-    if (!initialized_) {
+    if (initialized_ == InterfaceState::inactive) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (ap_enabled_) {
-        ap_enabled_ = false;
+    if (ap_enabled_ == InterfaceState::active) {
+        ap_enabled_ = InterfaceState::inactive;
         esp_err_t const err = apply_interfaces();
         if (err != ESP_OK) {
             return err;
@@ -151,17 +146,17 @@ esp_err_t WifiRadioBoard::stop_ap() noexcept
     return ESP_OK;
 }
 
-esp_err_t WifiRadioBoard::start_station(StationConfig const& config) noexcept
+esp_err_t WifiRadio::start_station(StationConfig const& config) noexcept
 {
-    if (!initialized_) {
+    if (initialized_ == InterfaceState::inactive) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (!config.has_ssid()) {
+    if (config.ssid_presence() == SsidPresence::absent) {
         return ESP_ERR_INVALID_ARG;
     }
     wifi_config_t wifi_config;
     make_station_config(config, wifi_config);
-    station_enabled_ = true;
+    station_enabled_ = InterfaceState::active;
     esp_err_t err = apply_interfaces();
     if (err != ESP_OK) {
         return err;
@@ -171,8 +166,6 @@ esp_err_t WifiRadioBoard::start_station(StationConfig const& config) noexcept
         ESP_LOGE(kTag, "station config failed: %s", esp_err_to_name(err));
         return err;
     }
-    // Disconnect first so a restart is deterministic: the driver drops any
-    // current association and reconnects using the configuration just set.
     (void)esp_wifi_disconnect();
     err = esp_wifi_connect();
     if (err != ESP_OK) {
@@ -183,14 +176,14 @@ esp_err_t WifiRadioBoard::start_station(StationConfig const& config) noexcept
     return ESP_OK;
 }
 
-esp_err_t WifiRadioBoard::stop_station() noexcept
+esp_err_t WifiRadio::stop_station() noexcept
 {
-    if (!initialized_) {
+    if (initialized_ == InterfaceState::inactive) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (station_enabled_) {
+    if (station_enabled_ == InterfaceState::active) {
         (void)esp_wifi_disconnect();
-        station_enabled_ = false;
+        station_enabled_ = InterfaceState::inactive;
         esp_err_t const err = apply_interfaces();
         if (err != ESP_OK) {
             return err;
@@ -200,7 +193,7 @@ esp_err_t WifiRadioBoard::stop_station() noexcept
     return ESP_OK;
 }
 
-esp_err_t WifiRadioBoard::apply_interfaces() noexcept
+esp_err_t WifiRadio::apply_interfaces() noexcept
 {
     // The driver only accepts a mode change while stopped.
     esp_err_t err = stop_driver();
@@ -211,11 +204,12 @@ esp_err_t WifiRadioBoard::apply_interfaces() noexcept
 
     // WIFI_MODE_NULL runs no interface: an idle radio draws no WiFi power.
     wifi_mode_t mode = WIFI_MODE_NULL;
-    if (ap_enabled_ && station_enabled_) {
+    if (ap_enabled_ == InterfaceState::active &&
+        station_enabled_ == InterfaceState::active) {
         mode = WIFI_MODE_APSTA;
-    } else if (ap_enabled_) {
+    } else if (ap_enabled_ == InterfaceState::active) {
         mode = WIFI_MODE_AP;
-    } else if (station_enabled_) {
+    } else if (station_enabled_ == InterfaceState::active) {
         mode = WIFI_MODE_STA;
     }
     err = esp_wifi_set_mode(mode);
@@ -234,4 +228,4 @@ esp_err_t WifiRadioBoard::apply_interfaces() noexcept
     return ESP_OK;
 }
 
-}  // namespace thermo::hal::board
+}  // namespace thermo::espidfcpp

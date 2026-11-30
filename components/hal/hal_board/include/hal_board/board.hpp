@@ -8,8 +8,8 @@
 // pin-free stubs, so a project can link either one and include its own
 // aggregate-board header (`hal_board/board.hpp` or `hal_stub/board_stub.hpp`).
 //
-// The board owns the HAL devices it exposes (chip temperature, 1-Wire bus,
-// WiFi) and carries no behaviour of its own beyond delegating `init_all()` to
+// The board owns the HAL devices it exposes (chip temperature and 1-Wire
+// bus) and carries no behaviour of its own beyond delegating `init_all()` to
 // them, plus deep sleep (§3.8), which belongs to the board rather than to a
 // peripheral because it powers the whole board down.
 #pragma once
@@ -26,7 +26,6 @@
 #include "hal/sleep_types.hpp"
 #include "hal_board/chip_temperature.hpp"
 #include "hal_board/onewire.hpp"
-#include "hal_board/wifi.hpp"
 
 namespace thermo::hal::board {
 
@@ -72,13 +71,6 @@ class Board {
 
     [[nodiscard]] OneWire const& one_wire() const noexcept { return one_wire_; }
 
-    // The WiFi radio (§3.2, §3.9). Initialized by init_all(), but neither
-    // interface is started: the caller decides when to bring the AP (§3.2) or
-    // the station (§3.9) up.
-    [[nodiscard]] WifiRadio& wifi() noexcept { return wifi_; }
-
-    [[nodiscard]] WifiRadio const& wifi() const noexcept { return wifi_; }
-
     // Enters deep sleep for `duration` (§3.8): enables the RTC timer as the
     // wake source and then sleeps, so the next boot happens `duration` later.
     //
@@ -96,7 +88,6 @@ class Board {
   private:
     ChipTemperature chip_temperature_;
     OneWire one_wire_;
-    WifiRadio wifi_;
 };
 
 static_assert(BoardLike<Board>, "Board must satisfy the BoardLike concept");

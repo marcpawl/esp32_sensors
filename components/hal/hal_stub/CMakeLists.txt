@@ -12,14 +12,18 @@
 # `esp_driver_gpio` registers an empty component. It lets the shared
 # `InterruptHandle` cases run on the host with the same source they use on the
 # chip. This component also supplies the mirrored `driver/gpio.h`.
+#
+# `wifi_driver_stub.cpp` plays the same role for the WiFi driver, which is also
+# empty on `linux`. It supplies the mirrored `esp_wifi.h` and
+# `esp_wifi_default.h` so ESP-IDF wrappers keep their normal include spelling.
 
 idf_component_register(
     SRCS
         "onewire_stub.cpp"
         "chip_temperature_stub.cpp"
-        "wifi_stub.cpp"
         "esp_timer_stub.cpp"
         "gpio_stub.cpp"
+        "wifi_driver_stub.cpp"
         "board_stub.cpp"
     INCLUDE_DIRS
         "include"
@@ -32,6 +36,7 @@ idf_component_register(
     PRIV_REQUIRES
         esp_timer
         esp_hw_support
+        esp_netif
         freertos
 )
 
@@ -39,9 +44,11 @@ idf_component_register(
 # to this target; CMake adds no compile step for a header.
 target_sources(${COMPONENT_LIB} PRIVATE
     "include/driver/gpio.h"
+    "include/esp_wifi.h"
+    "include/esp_wifi_default.h"
     "include/hal/gpio.hpp"
     "include/hal_stub/board_stub.hpp"
     "include/hal_stub/chip_temperature.hpp"
+    "include/hal_stub/esp_wifi_stub.hpp"
     "include/hal_stub/onewire.hpp"
-    "include/hal_stub/wifi.hpp"
 )

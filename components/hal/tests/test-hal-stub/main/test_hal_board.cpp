@@ -1,14 +1,14 @@
 // Tests for the stub aggregate `BoardStub` (`hal_stub`).
 //
 // `BoardStub` is a convenience aggregate: it owns one stub device per HAL
-// device (chip temperature, 1-Wire bus, switches, WiFi radio) and exposes them.
+// device (chip temperature and 1-Wire bus) and exposes them.
 // These tests cover the *aggregate* contract — construction from `BoardPins`,
 // `init_all()`, that each accessor returns a live, usable device, that the
 // underlying stub controls (`set_sensors()`, `set()`, `set_celsius()`) remain
 // reachable through the board, and the board-wide deep sleep (§3.8). The
 // devices' own behaviour is covered by their dedicated tests
-// (test_hal_onewire.cpp, test_hal_chip_temperature.cpp, test_hal_wifi.cpp);
-// here we only verify the wiring.
+// (test_hal_onewire.cpp, test_hal_chip_temperature.cpp); here we only verify
+// the wiring.
 //
 // They run on the ESP-IDF `linux` target with Unity and link the pin-free
 // `hal_stub` component (never `hal_board`). Every device is deterministic, so
@@ -29,17 +29,13 @@
 #include "hal_stub/board_stub.hpp"
 #include "hal_stub/chip_temperature.hpp"
 #include "hal_stub/onewire.hpp"
-#include "hal_stub/wifi.hpp"
 #include "unity.h"
 
 namespace {
 
 // Convenience aliases for the shared HAL vocabulary.
-using thermo::hal::AccessPointConfig;
 using thermo::hal::BoardPins;
-using thermo::hal::copy_text;
 using thermo::hal::Gpio;
-using thermo::hal::StationConfig;
 using thermo::hal::wake_cause_bit;
 using thermo::hal::WakeCause;
 using thermo::hal::WakeCauses;
@@ -122,35 +118,6 @@ TEST_CASE("hal board: one_wire() is a live stub device", "[hal_board]")
     b.one_wire().set_sensors(readings);
     TEST_ASSERT_EQUAL(1, b.one_wire().discover_sensors().size());
     TEST_ASSERT_EQUAL(1, b.one_wire().read().size());
-}
-
-TEST_CASE("hal board: wifi() is a live stub device", "[hal_board]")
-{
-    BoardStub b = make_board();
-    // init_all() initializes the radio but starts neither interface.
-    TEST_ASSERT_TRUE(b.wifi().initialized());
-    TEST_ASSERT_FALSE(b.wifi().ap_running());
-    TEST_ASSERT_FALSE(b.wifi().station_running());
-
-    AccessPointConfig ap;
-    copy_text(ap.ssid, "thermo-setup");
-    copy_text(ap.password, "hunter22");
-    TEST_ASSERT_EQUAL(ESP_OK, b.wifi().start_ap(ap));
-    TEST_ASSERT_TRUE(b.wifi().ap_running());
-    const std::optional<AccessPointConfig>& running_ap = b.wifi().ap_config();
-    TEST_ASSERT_TRUE(running_ap.has_value());
-    TEST_ASSERT_EQUAL_STRING("thermo-setup", running_ap->ssid.data());
-
-    StationConfig sta;
-    copy_text(sta.ssid, "home");
-    TEST_ASSERT_EQUAL(ESP_OK, b.wifi().start_station(sta));
-    TEST_ASSERT_TRUE(b.wifi().station_running());
-    // The two interfaces are independent: both may run at once (§3.2).
-    TEST_ASSERT_TRUE(b.wifi().ap_running());
-
-    TEST_ASSERT_EQUAL(ESP_OK, b.wifi().stop_ap());
-    TEST_ASSERT_FALSE(b.wifi().ap_running());
-    TEST_ASSERT_TRUE(b.wifi().station_running());
 }
 
 // --- Deep sleep (§3.8) ------------------------------------------------------
@@ -239,11 +206,6 @@ TEST_CASE("hal board: const accessors yield const device references",
     TEST_ASSERT_EQUAL(2500, b.chip_temperature().read());
     // The 1-Wire stub defaults to the three example sensors from §5.1.3.
     TEST_ASSERT_EQUAL(3, b.one_wire().read().size());
-    // The radio was inited by init_all(); neither interface is running, so the
-    // const observation accessors are meaningful.
-    TEST_ASSERT_TRUE(b.wifi().initialized());
-    TEST_ASSERT_FALSE(b.wifi().ap_running());
-    TEST_ASSERT_FALSE(b.wifi().station_running());
 }
 
 // --- The stub satisfies the shared concept ---------------------------------

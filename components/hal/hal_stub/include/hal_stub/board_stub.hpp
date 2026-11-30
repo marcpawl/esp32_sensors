@@ -17,9 +17,9 @@
 //
 // Because every device is a `hal_stub` device, their `set_*()` controls and
 // observation accessors are reachable through the board's accessors (e.g.
-// `board().one_wire().set_sensors(...)`, `board().wifi().ap_running()`), so a
-// test can drive and inspect the whole board deterministically
-// without hardware. Deep sleep (§3.8) is stubbed the same way: instead of
+// `board().one_wire().set_sensors(...)`), so a test can drive and inspect the
+// whole board deterministically without hardware. Deep sleep (§3.8) is
+// stubbed the same way: instead of
 // powering the board down, `deep_sleep_start()` records the requested duration,
 // arms the wake cause the real board would wake from (`WakeCause::kTimer`), and
 // returns, so a test can follow one sleep cycle into the next boot. A test
@@ -41,7 +41,6 @@
 #include "hal/sleep_types.hpp"
 #include "hal_stub/chip_temperature.hpp"
 #include "hal_stub/onewire.hpp"
-#include "hal_stub/wifi.hpp"
 
 namespace thermo::hal::stub {
 
@@ -99,12 +98,6 @@ class BoardStub {
 
     [[nodiscard]] OneWire const& one_wire() const noexcept { return one_wire_; }
 
-    // The WiFi radio (stub; state via ap_running() / station_running(),
-    // configuration via ap_config() / station_config()).
-    [[nodiscard]] WifiRadio& wifi() noexcept { return wifi_; }
-
-    [[nodiscard]] WifiRadio const& wifi() const noexcept { return wifi_; }
-
     [[nodiscard]] Power power() const noexcept { return power_; }
 
     void set_power(Power power) noexcept { power_ = power; }
@@ -145,7 +138,6 @@ class BoardStub {
   private:
     ChipTemperature chip_temperature_;
     OneWire one_wire_;
-    WifiRadio wifi_;
     // Wake causes reported by `sleep_get_wakeup_causes()`. A fresh stub
     // models a cold boot, which is what the real board reports while running
     // normally.

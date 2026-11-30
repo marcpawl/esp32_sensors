@@ -59,9 +59,8 @@ Non-obvious constraints:
 - stdin is read with `read()`, retrying `EINTR`: the `linux` FreeRTOS port
   drives its scheduler from a 1 kHz `SIGALRM` installed without
   `SA_RESTART`, so `fgets` sees a sticky error and reports false EOF.
-- Fields that only report state (`wifi.initialized`, `deep_sleep.last_s`,
-  and AP/station config while down) are ignored on input so a read/edit/
-  write round trip is byte-identical.
+- Fields that only report state (`led_red` and `led_green`) are ignored on
+  input so a read/edit/write round trip is byte-identical.
 - Exceptions are off (`CONFIG_COMPILER_CXX_EXCEPTIONS=n`), so the protocol
   uses a small scanner and writer in `console_parse.cpp` and
   `console_render.cpp`, never `try`/`catch`. GCC 13's analyzer cannot finish

@@ -10,9 +10,12 @@
 #include <chrono>
 #include <utility>
 
+#include <cstdlib>
+
 #include "espidfcpp/task.hpp"
 #include "logic/mode_selection.hpp"
 #include "logic/reboot.hpp"
+#include "logic/wifi_configuration.hpp"
 
 namespace thermo::logic {
 
@@ -36,6 +39,13 @@ void Application::initialize_state()
     led_task_.set_state(LedState::kBoot);
 
     configuration_data_ = read_configuration_data();
+
+    esp_err_t const wifi_err = configure_wifi(wifi_radio_, configuration_data_);
+    if (wifi_err != ESP_OK) {
+        ESP_LOGE(kTag, "WiFi configuration failed: %s",
+                 esp_err_to_name(wifi_err));
+        std::abort();
+    }
 
     auto after = std::chrono::steady_clock::now();
     auto duration = after - before;

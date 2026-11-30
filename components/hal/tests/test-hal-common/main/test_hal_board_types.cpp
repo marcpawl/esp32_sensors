@@ -25,7 +25,6 @@
 #include "hal/sleep_types.hpp"
 #include "hal_stub/chip_temperature.hpp"
 #include "hal_stub/onewire.hpp"
-#include "hal_stub/wifi.hpp"
 #include "unity.h"
 
 namespace {
@@ -36,7 +35,6 @@ using thermo::hal::Gpio;
 using thermo::hal::WakeCauses;
 using thermo::hal::stub::ChipTemperature;
 using thermo::hal::stub::OneWire;
-using thermo::hal::stub::WifiRadio;
 
 // A class with none of the board interface.
 struct NotABoard {};
@@ -67,14 +65,9 @@ struct BoardDeviceSet {
 
     [[nodiscard]] OneWire const& one_wire() const noexcept { return one_wire_; }
 
-    [[nodiscard]] WifiRadio& wifi() noexcept { return wifi_; }
-
-    [[nodiscard]] WifiRadio const& wifi() const noexcept { return wifi_; }
-
   protected:
     ChipTemperature chip_temperature_;
     OneWire one_wire_ = OneWire::create(Gpio{4});
-    WifiRadio wifi_;
 };
 
 // A complete board model: the full device set plus the factory the concept
