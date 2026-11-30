@@ -106,7 +106,7 @@ def render_model(payload: dict) -> str:
     """Format a model/state payload for display.
 
     Keys are ordered for readability: power first, then config/run switches,
-    LEDs, sensors, and Wi-Fi, followed by any remaining fields.
+    LEDs, and sensors, followed by any remaining fields.
     """
     ordered: dict[str, object] = {}
     preferred = (
@@ -115,7 +115,6 @@ def render_model(payload: dict) -> str:
         "switch_run",
         "leds",
         "sensors",
-        "wifi",
     )
     for key in preferred:
         if key in payload:

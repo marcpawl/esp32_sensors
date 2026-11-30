@@ -11,7 +11,6 @@ idf_component_register(
         "interrupt_handle.cpp"
         "onewire.cpp"
         "chip_temperature.cpp"
-        "wifi.cpp"
         "board.cpp"
     INCLUDE_DIRS
         "include"
@@ -21,11 +20,6 @@ idf_component_register(
         esp_driver_tsens
         # Deep sleep (§3.8): `esp_sleep_*` (also the owner of esp_sleep.h).
         esp_hw_support
-    # WiFi (SoftAP + station): driver, netif glue, and event loop.
-    PRIV_REQUIRES
-        esp_wifi
-        esp_netif
-        esp_event
 )
 
 # Headers are target sources so a CMake file-API client (CLion) attaches them
@@ -35,5 +29,4 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/hal_board/chip_temperature.hpp"
     "include/hal_board/interrupt_handle.hpp"
     "include/hal_board/onewire.hpp"
-    "include/hal_board/wifi.hpp"
 )

@@ -21,7 +21,6 @@ idf_component_register(
     SRCS
         "onewire_stub.cpp"
         "chip_temperature_stub.cpp"
-        "wifi_stub.cpp"
         "esp_timer_stub.cpp"
         "gpio_stub.cpp"
         "wifi_driver_stub.cpp"
@@ -52,5 +51,4 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/hal_stub/chip_temperature.hpp"
     "include/hal_stub/esp_wifi_stub.hpp"
     "include/hal_stub/onewire.hpp"
-    "include/hal_stub/wifi.hpp"
 )

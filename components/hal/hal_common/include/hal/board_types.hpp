@@ -37,7 +37,6 @@
 #include "hal/onewire_types.hpp"
 #include "hal/pin_map.hpp"
 #include "hal/sleep_types.hpp"
-#include "hal/wifi_types.hpp"
 
 namespace thermo::hal {
 
@@ -92,19 +91,16 @@ concept BoardLike = std::is_class_v<T> && requires(
     { board.deep_sleep_start(duration) } -> std::same_as<void>;
     { const_board.sleep_get_wakeup_causes() } -> std::same_as<WakeCauses>;
 
-    // The chip-temperature, 1-Wire and WiFi accessors return types
-    // satisfying the matching `hal_common` device concept. Naming only the
-    // concepts keeps this header free of either implementation: `hal_board`
-    // and `hal_stub` both depend on
-    // `hal_common`, never the other way round.
+    // The chip-temperature and 1-Wire accessors return types satisfying the
+    // matching `hal_common` device concept. Naming only the concepts keeps
+    // this header free of either implementation: `hal_board` and `hal_stub`
+    // both depend on `hal_common`, never the other way round.
     requires ChipTemperatureLike<
         std::remove_cvref_t<decltype(board.chip_temperature())>>;
     requires ChipTemperatureLike<
         std::remove_cvref_t<decltype(const_board.chip_temperature())>>;
     requires OneWireLike<std::remove_cvref_t<decltype(board.one_wire())>>;
     requires OneWireLike<std::remove_cvref_t<decltype(const_board.one_wire())>>;
-    requires WifiRadioLike<std::remove_cvref_t<decltype(board.wifi())>>;
-    requires WifiRadioLike<std::remove_cvref_t<decltype(const_board.wifi())>>;
 };
 
 }  // namespace thermo::hal
