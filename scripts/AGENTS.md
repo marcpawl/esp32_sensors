@@ -27,6 +27,10 @@ Behaviour the help text does not explain:
   the host's read-only mounted `~/.ssh`, and publishes sshd on loopback
   port 2222 (`DEV_SSH_PORT` moves it). `up` and `down` are its host-only
   compose counterparts; `clion-archive` is host-only too.
+- `wifi` is host-only and selects the profiled, root-capable `wifi`
+  compose service. It joins arguments like `shell`, but runs them through
+  a login shell in that service. The service is opt-in and privileged, so
+  it is never used by builds, tests, CI, or CLion helpers.
 - `build`, `test-linux`, `test-esp32`, and `clang-tidy` fetch missing
   submodules first.
 - `build` and the test commands take directories only. `format`,

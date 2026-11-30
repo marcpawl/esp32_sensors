@@ -46,12 +46,14 @@ $ esptool --port /dev/ttyACM0
 ## Docker environment setup
 
 The development container uses the **prebuilt** image
-`marcpawl/esp-idf:20261127a`. It carries ESP-IDF v6.1 and the project tooling:
+`marcpawl/esp-idf:20261130a`. It carries ESP-IDF v6.1 and the project tooling:
 
 - `gh` and PyGithub for repository work
 - `esp-clang` for compiler checks
 - `pycodestyle` for Python checks
 - `gdb` for debugging the linux-target simulator inside the container
+- `hostapd`, `wpa_supplicant`, `iw`, `ip`, and `dnsmasq` for the opt-in
+  Linux WiFi integration
 
 The tag is pinned in `docker-compose.yml`, never moves, and is used by CI, so
 there is nothing to build on a fresh machine — just pull it.
@@ -229,6 +231,32 @@ Anything caching there breaks — ccache reports
 and `CCACHE_DIR=/tmp/.cache/ccache` for every uid except 1000 (uid 1000 owns
 `/home/dev` and keeps it, including the persisted cache volume). GitHub's
 runners are uid 1001, so CI depends on this.
+
+### Real Linux WiFi (`mac80211_hwsim`)
+
+The normal `dev` service has no WiFi privileges. The opt-in `wifi` service
+runs as root with host networking and the `NET_ADMIN`, `NET_RAW`, and
+`SYS_MODULE` capabilities, and mounts the host's `/lib/modules`. Treat it
+as host-level privilege and use it only on a trusted development machine.
+It never needs `sudo` inside the container.
+
+The `wifi_hwsim` executable brings up a SoftAP on `wlan0` and a station on
+`wlan1` through the same `espidfcpp::WifiRadio` API the firmware uses. The
+`hal_hwsim` backend maps the driver calls to `hostapd` and
+`wpa_supplicant`; all normal builds keep the deterministic stub. The
+backend uses fixed interface names, so `wlan0` and `wlan1` must be free on
+the host. Each `dev.py wifi` run is an ephemeral container, so its daemons
+are stopped when the command exits.
+
+The root aggregator builds the executable as the normal user, so the build
+tree stays writable. Only the run needs the privileged container:
+
+```console
+$ ./scripts/dev.py build components/simulator/exe/wifi_hwsim
+$ ./scripts/dev.py wifi \
+    "components/simulator/exe/wifi_hwsim/build_linux/wifi_hwsim.elf && \
+    sleep 2 && iw dev wlan0 station dump && iw dev wlan1 link"
+```
 
 ### Updating or publishing the dev image
 

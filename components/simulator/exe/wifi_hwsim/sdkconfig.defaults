@@ -1,0 +1,6 @@
+# Host (linux) target: the radio is a kernel virtual device, not a chip.
+CONFIG_IDF_TARGET="linux"
+
+CONFIG_COMPILER_OPTIMIZATION_NONE=y
+CONFIG_LOG_DEFAULT_LEVEL_DEBUG=y
+CONFIG_LOG_MAXIMUM_LEVEL_DEBUG=y

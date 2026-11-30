@@ -7,7 +7,7 @@
 #   scripts/dev.py ssh                          # SSH into a running container
 #
 # --- Which image? ---------------------------------------------------------
-# `dev` uses the PREBUILT image `marcpawl/esp-idf:20261127a`, which is the
+# `dev` uses the PREBUILT image `marcpawl/esp-idf:20261130a`, which is the
 # official ESP-IDF v6.1 image plus this project's tooling (gh, PyGithub,
 # esp-clang, pycodestyle). Pull it once with
 # `docker compose pull`; do not rebuild it.
@@ -45,7 +45,7 @@ services:
     # falls back to that build if the pull itself fails (bad tag, registry
     # outage), which is why CI runs `scripts/dev.py pull` as its own step
     # first: that step fails loudly instead of quietly rebuilding a toolchain.
-    image: marcpawl/esp-idf:20261127a
+    image: marcpawl/esp-idf:20261130a
     pull_policy: missing
 
     # Stable name for the dev container, so a prompt, `hostname`, and logs are
@@ -193,6 +193,45 @@ services:
     #   - "443:443"
 
     # Run an interactive login shell by default.
+    command: ["/bin/bash", "-l"]
+
+  # Opt-in real-WiFi container. `scripts/dev.py wifi` selects this profile;
+  # normal `up`, CI, and the build/test gates never see it. It runs as root,
+  # uses the host network namespace, and loads kernel modules, so it has
+  # host-level privilege. Treat it as a deliberate, local-only tool.
+  wifi:
+    profiles: ["wifi"]
+    image: marcpawl/esp-idf:20261130a
+    pull_policy: missing
+
+    # Root is intentional: module loading and nl80211 need it, and this keeps
+    # sudo out of the image and out of every command run here.
+    user: "0:0"
+    network_mode: host
+    init: true
+    stdin_open: true
+    tty: true
+
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - SYS_MODULE
+
+    volumes:
+      - ..:/project
+      # The host kernel's modules are required to load mac80211_hwsim.
+      - /lib/modules:/lib/modules:ro
+      # nl80211 state lives under /sys; read-only is enough for inspection.
+      - /sys:/sys:ro
+
+    environment:
+      UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+      ASAN_OPTIONS: "halt_on_error=1:abort_on_error=1:print_stacktrace=1"
+
+    # Skip the dev service's sshd: host networking would expose it on the
+    # host's loopback interface. The ESP-IDF entrypoint still sets the toolchain
+    # environment for every command.
+    entrypoint: ["/opt/esp/entrypoint.sh"]
     command: ["/bin/bash", "-l"]
 
 volumes:

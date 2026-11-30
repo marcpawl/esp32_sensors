@@ -16,6 +16,14 @@
 # `wifi_driver_stub.cpp` plays the same role for the WiFi driver, which is also
 # empty on `linux`. It supplies the mirrored `esp_wifi.h` and
 # `esp_wifi_default.h` so ESP-IDF wrappers keep their normal include spelling.
+# The opt-in hwsim project sets `THERMO_WIFI_BACKEND=HWSIM` and omits this one
+# source, so `hal_hwsim` can define the same C API without a duplicate symbol.
+
+if(THERMO_WIFI_BACKEND STREQUAL "HWSIM")
+    set(WIFI_DRIVER_SOURCE "")
+else()
+    set(WIFI_DRIVER_SOURCE "wifi_driver_stub.cpp")
+endif()
 
 idf_component_register(
     SRCS
@@ -23,7 +31,7 @@ idf_component_register(
         "chip_temperature_stub.cpp"
         "esp_timer_stub.cpp"
         "gpio_stub.cpp"
-        "wifi_driver_stub.cpp"
+        ${WIFI_DRIVER_SOURCE}
         "board_stub.cpp"
     INCLUDE_DIRS
         "include"

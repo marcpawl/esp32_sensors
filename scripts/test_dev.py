@@ -472,6 +472,9 @@ class ClionRunConfigTests(unittest.TestCase):
             "    build_linux \"--preview|set-target|linux\" \"build\")\n"
             "_idf_subproject(donny components/simulator/exe/donny\n"
             "    build_linux \"--preview|set-target|linux\" \"build\")\n"
+            "_idf_subproject(wifi-hwsim "
+            "components/simulator/exe/wifi_hwsim\n"
+            "    build_linux \"--preview|set-target|linux\" \"build\")\n"
             "_idf_subproject(test-esp_timer-stub "
             "components/hal/tests/esp_timer/stub\n"
             "    build_linux \"--preview|set-target|linux\" \"build\")\n"
@@ -491,6 +494,7 @@ class ClionRunConfigTests(unittest.TestCase):
 
         mk("components/utility/tests/test-utility", "test-utility", "linux")
         mk("components/simulator/exe/donny", "donny", "linux")
+        mk("components/simulator/exe/wifi_hwsim", "wifi_hwsim", "linux")
         mk(
             "components/hal/tests/esp_timer/stub",
             "esp32_sensors_esp_timer_stub_tests",
@@ -511,9 +515,18 @@ class ClionRunConfigTests(unittest.TestCase):
             {
                 "components/utility/tests/test-utility": "test-utility",
                 "components/simulator/exe/donny": "donny",
+                "components/simulator/exe/wifi_hwsim": "wifi-hwsim",
                 "components/hal/tests/esp_timer/stub": "test-esp_timer-stub",
             },
         )
+
+    def test_privileged_project_gets_no_run_configuration(self):
+        by_rel = {
+            descriptor["rel_dir"]: descriptor
+            for descriptor in dev._clion_linux_descriptors(self.root)
+        }
+        self.assertNotIn("components/simulator/exe/wifi_hwsim", by_rel)
+        self.assertIn("components/simulator/exe/donny", by_rel)
 
     def test_descriptors_capture_special_cases(self):
         by_id = {
@@ -1738,6 +1751,7 @@ class SubprojectBuildTests(unittest.TestCase):
                 ("components/hal/tests/test-hal-stub", "linux"),
                 ("components/hal/tests/test-hal-common", "linux"),
                 ("components/simulator/exe/donny", "linux"),
+                (dev.WIFI_HWSIM_DIR, "linux"),
                 ("components/hal/tests/esp_timer/stub", "linux"),
                 ("components/hal/tests/esp_timer/board", "esp32s3"),
                 (dev.UNIT_TESTS_LINUX_DIR, "linux"),
@@ -1756,6 +1770,7 @@ class SubprojectBuildTests(unittest.TestCase):
                 dev.ESP_TIMER_STUB_DIR,
                 dev.FIRMWARE_DIR,
                 dev.DONNY_DIR,
+                dev.WIFI_HWSIM_DIR,
                 dev.UNIT_TESTS_LINUX_DIR,
                 dev.UNIT_TESTS_ESP32_DIR,
             ],
@@ -2110,6 +2125,24 @@ class PlatformLayerOrderTests(unittest.TestCase):
         self.assertEqual(
             dev._ordered_by_layer([board, stub, common]),
             [common, board, stub],
+        )
+
+    def test_hwsim_backend_precedes_its_application(self):
+        paths = [
+            self._path("components/simulator/exe/wifi_hwsim"),
+            self._path("components/hal/hal_hwsim"),
+            self._path("components/hal/hal_stub"),
+        ]
+        self.assertEqual(
+            [
+                dev._repo_relative(path)
+                for path in dev._ordered_by_layer(paths)
+            ],
+            [
+                "components/hal/hal_stub",
+                "components/hal/hal_hwsim",
+                "components/simulator/exe/wifi_hwsim",
+            ],
         )
 
     def test_a_tied_layer_keeps_the_input_order(self):
@@ -2831,10 +2864,14 @@ class ClionRunConfigurationTests(unittest.TestCase):
             for name, config in self._cmake_run_configurations()
             if (config.get("RUN_PATH") or "").endswith(".elf")
         ]
+        # Privileged projects are built but never launched by CLion, so they
+        # deliberately have no run configuration.
         projects = [
             project
             for project in dev._discover_projects(dev.REPO_ROOT)
             if project.target == "linux"
+            and dev._repo_relative(project.directory)
+            not in dev.PRIVILEGED_LINUX_PROJECTS
         ]
         self.assertTrue(projects, "no linux projects discovered")
         self.assertEqual(len(elf_configs), len(projects))
@@ -2959,7 +2996,7 @@ class DevImageTests(unittest.TestCase):
     """
 
     def test_dev_image_is_the_pinned_prebuilt_tag(self):
-        self.assertEqual(dev.DEV_IMAGE, "marcpawl/esp-idf:20261127a")
+        self.assertEqual(dev.DEV_IMAGE, "marcpawl/esp-idf:20261130a")
 
     def test_compose_pins_the_same_image(self):
         compose = (dev.REPO_ROOT / "docker" / "docker-compose.yml").read_text()
@@ -3177,6 +3214,74 @@ class DevContainerDownTests(unittest.TestCase):
         runner.assert_called_once_with(
             dev._compose_command("down", "--remove-orphans"),
         )
+
+
+class WifiContainerCommandTests(unittest.TestCase):
+    """`dev.py wifi` uses the opt-in profile and leaves `--user` alone."""
+
+    def test_wifi_is_registered_and_has_help(self):
+        self.assertIn("wifi", dev.COMMANDS)
+        self.assertIs(dev.COMMANDS["wifi"], dev.cmd_wifi)
+        self.assertTrue((dev.cmd_wifi.__doc__ or "").strip())
+
+    def test_compose_defines_an_opt_in_root_service(self):
+        text = (dev.REPO_ROOT / "docker" / "docker-compose.yml").read_text()
+        self.assertIn('  wifi:\n', text)
+        self.assertIn('profiles: ["wifi"]', text)
+        self.assertIn('user: "0:0"', text)
+        self.assertIn("network_mode: host", text)
+        for capability in ("NET_ADMIN", "NET_RAW", "SYS_MODULE"):
+            self.assertIn(capability, text)
+        self.assertIn('entrypoint: ["/opt/esp/entrypoint.sh"]', text)
+
+    def test_image_carries_the_wireless_tools(self):
+        text = (dev.REPO_ROOT / "docker" / "Dockerfile").read_text()
+        for package in ("hostapd", "wpasupplicant", "iw", "iproute2",
+                        "dnsmasq", "kmod"):
+            self.assertIn(package, text)
+
+    def test_interactive_command_does_not_override_the_root_user(self):
+        self.assertEqual(
+            dev._wifi_command([]),
+            [
+                "docker", "compose", "-f", "docker/docker-compose.yml",
+                "--profile", "wifi", "run", "--rm", "wifi",
+            ],
+        )
+
+    def test_extra_arguments_run_through_a_login_shell(self):
+        self.assertEqual(
+            dev._wifi_command(["idf.py", "build", "|", "tee", "log"]),
+            [
+                "docker", "compose", "-f", "docker/docker-compose.yml",
+                "--profile", "wifi", "run", "--rm", "wifi", "bash", "-l",
+                "-c", "idf.py build | tee log",
+            ],
+        )
+
+    def test_wifi_refuses_to_run_inside_the_container(self):
+        err = io.StringIO()
+        with mock.patch.object(dev, "is_in_container", return_value=True), \
+                mock.patch.object(dev, "run") as runner, \
+                redirect_stderr(err):
+            rc = dev.cmd_wifi(["true"])
+        self.assertEqual(rc, 1)
+        runner.assert_not_called()
+        self.assertIn("run this on the host", err.getvalue())
+
+    def test_wifi_runs_the_helper_on_the_host(self):
+        with mock.patch.object(dev, "is_in_container", return_value=False), \
+                mock.patch.object(dev, "run", return_value=0) as runner:
+            self.assertEqual(dev.cmd_wifi(["true"]), 0)
+        runner.assert_called_once_with(
+            dev._wifi_command(["true"]),
+        )
+
+    def test_main_passes_an_empty_command_to_wifi(self):
+        prog = str(dev.REPO_ROOT / "scripts" / "dev.py")
+        with mock.patch.object(dev, "cmd_wifi", return_value=0) as command:
+            self.assertEqual(dev.main([prog, "wifi"]), 0)
+        command.assert_called_once_with([])
 
 
 class DevImageShellTests(unittest.TestCase):
@@ -4538,7 +4643,7 @@ class TidyConfigurationTests(unittest.TestCase):
         # Every discovered project is analyzable; a project that discovery
         # misses silently weakens the gate.
         self.assertEqual(
-            len(dev._discover_projects(dev.REPO_ROOT)), 8
+            len(dev._discover_projects(dev.REPO_ROOT)), 9
         )
 
     def test_every_discovered_project_has_a_target(self):

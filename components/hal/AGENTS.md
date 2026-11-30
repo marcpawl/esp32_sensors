@@ -5,13 +5,14 @@ host tests. Root guidance is in `../AGENTS.md`; layering rules are in the
 `platform_layers` skill. `hal_stub/AGENTS.md` covers the mirrored ESP-IDF
 headers.
 
-## The three components
+## Components
 
 | Component | Kind | Linked by | Provides |
 |---|---|---|---|
 | `hal_common` | header-only | everything | shared types and concepts |
 | `hal_board` | `.cpp` | the firmware | real, GPIO-backed drivers |
 | `hal_stub` | `.cpp` | host tests, simulator | pin-free software stubs |
+| `hal_hwsim` | `.cpp` | opt-in `wifi_hwsim` | real Linux WiFi backend |
 
 Hardware drivers live here, not in `mcgowan/src/`, so host tests can swap
 them for deterministic stubs.
@@ -52,10 +53,12 @@ excludes the other with `EXCLUDE_COMPONENTS` (set before `project()`).
 - **1-Wire returns fixed-capacity lists.** `RomIdList` and `ReadingList`
   are `utility::static_vector`s with `kMaxSensors` slots, so reads never
   allocate. More devices than capacity aborts rather than dropping one.
+
 - **WiFi is not a HAL device.** `espidfcpp::WifiRadio` owns the AP and the
   station; callers decide when each interface runs. `hal_stub` still mirrors
   the ESP-IDF WiFi driver and implements it in software so host tests of that
   wrapper need no radio.
+
 - **Boards name their concrete types differently on purpose.**
   `hal_board::Board` and `hal_stub::BoardStub` never guess what is on the
   include path; code that must work with either takes `hal::BoardLike`.

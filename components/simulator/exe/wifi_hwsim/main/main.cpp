@@ -1,0 +1,88 @@
+// Entry point for the opt-in Linux mac80211_hwsim WiFi integration.
+//
+// Calls the same `espidfcpp::WifiRadio` API as the firmware, but the project
+// links `hal_hwsim` instead of the deterministic WiFi driver stub. The AP and
+// station use two virtual radios so the host's real WiFi interface is never
+// touched.
+//
+// NOLINTBEGIN
+#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "esp_err.h"
+#include "esp_log.h"
+#pragma GCC diagnostic pop
+// NOLINTEND
+
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+
+#include "espidfcpp/wifi.hpp"
+#include "espidfcpp/wifi_types.hpp"
+#include "hal_hwsim/esp_wifi_hwsim.hpp"
+
+namespace {
+
+constexpr char kTag[] = "wifi_hwsim";
+constexpr char kSsid[] = "thermo-hwsim-ap";
+constexpr char kPassword[] = "thermo1234";
+
+enum class Status : std::uint8_t { failure = 0, success };
+
+int log_to_stderr(const char* format, va_list args)
+{
+    return std::vfprintf(stderr, format, args);
+}
+
+Status check(esp_err_t error, char const* operation) noexcept
+{
+    if (error == ESP_OK) {
+        return Status::success;
+    }
+    ESP_LOGE(kTag, "%s failed: %s", operation, esp_err_to_name(error));
+    return Status::failure;
+}
+
+}  // namespace
+
+extern "C" void app_main(void)
+{
+    esp_log_set_vprintf(&log_to_stderr);
+    esp_log_level_set("*", ESP_LOG_INFO);
+    ESP_LOGI(kTag, "starting mac80211_hwsim AP and station");
+
+    thermo::espidfcpp::AccessPointConfig const access_point{
+        .ssid = kSsid,
+        .password = kPassword,
+        .channel = 1,
+        .max_connections = 4,
+        .visibility = thermo::espidfcpp::SsidVisibility::visible,
+    };
+
+    thermo::espidfcpp::StationConfig station;
+    thermo::espidfcpp::copy_text(station.ssid, kSsid);
+    thermo::espidfcpp::copy_text(station.password, kPassword);
+
+    thermo::espidfcpp::WifiRadio radio;
+    if (check(radio.init(), "init") != Status::success ||
+        check(radio.start_ap(access_point), "start_ap") != Status::success ||
+        check(radio.start_station(station), "start_station") !=
+            Status::success) {
+        std::exit(EXIT_FAILURE);
+    }
+
+    auto const& state = thermo::hwsim::state();
+    ESP_LOGI(
+        kTag,
+        "radio up: mode=%d AP=%d station=%d AP starts=%u "
+        "station starts=%u",
+        static_cast<int>(state.mode),
+        state.access_point_running == thermo::hwsim::Active::active ? 1 : 0,
+        state.station_running == thermo::hwsim::Active::active ? 1 : 0,
+        static_cast<unsigned>(state.access_point_starts),
+        static_cast<unsigned>(state.station_starts));
+
+    // The linux port keeps its scheduler alive after app_main returns. Leave
+    // the daemons running, but let callers chain `iw` checks after this ELF.
+    std::exit(EXIT_SUCCESS);
+}

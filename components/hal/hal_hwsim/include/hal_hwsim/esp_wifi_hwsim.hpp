@@ -1,0 +1,33 @@
+// Observation surface for the opt-in Linux hwsim WiFi backend. The normal
+// stub keeps its own `hal_stub/esp_wifi_stub.hpp`; this header is only for the
+// project that selects `THERMO_WIFI_BACKEND=HWSIM`.
+#pragma once
+
+// NOLINTBEGIN
+#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "esp_wifi.h"
+#pragma GCC diagnostic pop
+// NOLINTEND
+
+#include <cstdint>
+
+namespace thermo::hwsim {
+
+enum class Active : std::uint8_t { inactive = 0, active };
+
+struct State {
+    Active initialized{Active::inactive};
+    wifi_mode_t mode{WIFI_MODE_NULL};
+    Active access_point_configured{Active::inactive};
+    Active station_configured{Active::inactive};
+    Active access_point_running{Active::inactive};
+    Active station_running{Active::inactive};
+    wifi_ap_config_t ap_config{};
+    wifi_sta_config_t station_config{};
+    std::uint32_t access_point_starts{0};
+    std::uint32_t station_starts{0};
+};
+
+[[nodiscard]] State const& state() noexcept;
+
+}  // namespace thermo::hwsim
