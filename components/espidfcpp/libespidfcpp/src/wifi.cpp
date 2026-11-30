@@ -24,10 +24,13 @@ constexpr const char* kTag = "wifi";
 
 // The vocabulary buffers must hold the driver's fields (plus the NUL for the
 // SSID), or the copies below would truncate.
-static_assert(AccessPointConfig{}.ssid.capacity() >= 32);
-static_assert(AccessPointConfig{}.password.capacity() >= 64);
-static_assert(sizeof(StationConfig{}.ssid) >= 32);
-static_assert(sizeof(StationConfig{}.password) >= 64);
+static_assert(AccessPointConfig{}.ssid.capacity() >=
+              sizeof(wifi_ap_config_t{}.ssid));
+static_assert(AccessPointConfig{}.password.capacity() >=
+              sizeof(wifi_ap_config_t{}.password));
+static_assert(sizeof(StationConfig{}.ssid) >= sizeof(wifi_sta_config_t{}.ssid));
+static_assert(sizeof(StationConfig{}.password) >=
+              sizeof(wifi_sta_config_t{}.password));
 
 bool g_stack_initialized = false;
 
