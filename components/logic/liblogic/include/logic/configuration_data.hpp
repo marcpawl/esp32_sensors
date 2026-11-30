@@ -12,8 +12,17 @@
 namespace thermo::logic {
 
 struct ConfigurationData {
-    utility::static_string<32> ap_ssid;
-    utility::static_string<64> ap_password;
+    struct WiFi {
+        struct AccessPoint {
+            utility::static_string<32> ssid;
+            utility::static_string<64> password;
+        } access_point_;
+
+        struct Station {
+            utility::static_string<32> ssid;
+            utility::static_string<64> password;
+        } station_;
+    } wifi_;
 };
 
 ConfigurationData read_configuration_data();

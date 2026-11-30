@@ -7,10 +7,12 @@
 //
 // Coverage:
 //
-//   * an empty namespace returning the empty-string defaults and remaining
-//     openable in read mode;
-//   * a write/read round trip and replacement of stored values;
-//   * empty strings and strings at each field's maximum capacity.
+//   * an empty namespace returning empty-string defaults (including the
+//     station credentials) and remaining openable in read mode;
+//   * write/read round trips and replacement of stored values for both the
+//     access point and the station;
+//   * empty strings and strings at each field's maximum capacity;
+//   * the `sta_ssid` and `sta_pass` NVS keys in both read and write directions.
 
 #include "logic/configuration_data.hpp"
 
@@ -24,6 +26,7 @@
 
 #include "espidfcpp/nvs.hpp"
 #include "unity.h"
+#include "utility/static_string.hpp"
 
 namespace {
 
@@ -32,9 +35,12 @@ using thermo::espidfcpp::NvsMode;
 using thermo::logic::ConfigurationData;
 using thermo::logic::read_configuration_data;
 using thermo::logic::write_configuration_data;
+using thermo::utility::static_string;
 
 constexpr char kNamespace[] = "thermo_cfg";
 constexpr char kApSsid[] = "ap_ssid";
+constexpr char kStaSsid[] = "sta_ssid";
+constexpr char kStaPass[] = "sta_pass";
 
 void erase_configuration_keys()
 {
@@ -58,13 +64,19 @@ TEST_CASE("configuration data: an empty namespace reads as empty strings",
     erase_configuration_keys();
 
     const auto data = read_configuration_data();
-    TEST_ASSERT_TRUE(data.ap_ssid.empty());
-    TEST_ASSERT_TRUE(data.ap_password.empty());
+    TEST_ASSERT_TRUE(data.wifi_.access_point_.ssid.empty());
+    TEST_ASSERT_TRUE(data.wifi_.access_point_.password.empty());
+    TEST_ASSERT_TRUE(data.wifi_.station_.ssid.empty());
+    TEST_ASSERT_TRUE(data.wifi_.station_.password.empty());
 
     // The read must leave the namespace present and openable in Read mode.
     Nvs<NvsMode::Read> verify{kNamespace};
     TEST_ASSERT_EQUAL_STRING("fallback",
                              verify.read<32>(kApSsid, "fallback").c_str());
+    TEST_ASSERT_EQUAL_STRING("fallback",
+                             verify.read<32>(kStaSsid, "fallback").c_str());
+    TEST_ASSERT_EQUAL_STRING("fallback",
+                             verify.read<64>(kStaPass, "fallback").c_str());
 }
 
 // --- Writing ----------------------------------------------------------------
@@ -74,13 +86,21 @@ TEST_CASE("configuration data: write and read round trip", "[configuration]")
     erase_configuration_keys();
 
     ConfigurationData written;
-    written.ap_ssid = "ThermoSetup";
-    written.ap_password = "setup1234";
+    written.wifi_.access_point_.ssid = "ThermoSetup";
+    written.wifi_.access_point_.password = "setup1234";
+    written.wifi_.station_.ssid = "HomeNetwork";
+    written.wifi_.station_.password = "station1234";
     write_configuration_data(written);
 
     const auto read_back = read_configuration_data();
-    TEST_ASSERT_EQUAL_STRING("ThermoSetup", read_back.ap_ssid.c_str());
-    TEST_ASSERT_EQUAL_STRING("setup1234", read_back.ap_password.c_str());
+    TEST_ASSERT_EQUAL_STRING("ThermoSetup",
+                             read_back.wifi_.access_point_.ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING("setup1234",
+                             read_back.wifi_.access_point_.password.c_str());
+    TEST_ASSERT_EQUAL_STRING("HomeNetwork",
+                             read_back.wifi_.station_.ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING("station1234",
+                             read_back.wifi_.station_.password.c_str());
 }
 
 TEST_CASE("configuration data: a second write replaces stored values",
@@ -89,17 +109,27 @@ TEST_CASE("configuration data: a second write replaces stored values",
     erase_configuration_keys();
 
     ConfigurationData written;
-    written.ap_ssid = "first-ssid";
-    written.ap_password = "first-password";
+    written.wifi_.access_point_.ssid = "first-ssid";
+    written.wifi_.access_point_.password = "first-password";
+    written.wifi_.station_.ssid = "first-station";
+    written.wifi_.station_.password = "first-station-password";
     write_configuration_data(written);
 
-    written.ap_ssid = "second-ssid";
-    written.ap_password = "second-password";
+    written.wifi_.access_point_.ssid = "second-ssid";
+    written.wifi_.access_point_.password = "second-password";
+    written.wifi_.station_.ssid = "second-station";
+    written.wifi_.station_.password = "second-station-password";
     write_configuration_data(written);
 
     const auto read_back = read_configuration_data();
-    TEST_ASSERT_EQUAL_STRING("second-ssid", read_back.ap_ssid.c_str());
-    TEST_ASSERT_EQUAL_STRING("second-password", read_back.ap_password.c_str());
+    TEST_ASSERT_EQUAL_STRING("second-ssid",
+                             read_back.wifi_.access_point_.ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING("second-password",
+                             read_back.wifi_.access_point_.password.c_str());
+    TEST_ASSERT_EQUAL_STRING("second-station",
+                             read_back.wifi_.station_.ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING("second-station-password",
+                             read_back.wifi_.station_.password.c_str());
 }
 
 TEST_CASE("configuration data: empty strings round trip", "[configuration]")
@@ -110,8 +140,10 @@ TEST_CASE("configuration data: empty strings round trip", "[configuration]")
     write_configuration_data(written);
 
     const auto read_back = read_configuration_data();
-    TEST_ASSERT_TRUE(read_back.ap_ssid.empty());
-    TEST_ASSERT_TRUE(read_back.ap_password.empty());
+    TEST_ASSERT_TRUE(read_back.wifi_.access_point_.ssid.empty());
+    TEST_ASSERT_TRUE(read_back.wifi_.access_point_.password.empty());
+    TEST_ASSERT_TRUE(read_back.wifi_.station_.ssid.empty());
+    TEST_ASSERT_TRUE(read_back.wifi_.station_.password.empty());
 }
 
 TEST_CASE("configuration data: maximum-capacity strings round trip",
@@ -120,20 +152,71 @@ TEST_CASE("configuration data: maximum-capacity strings round trip",
     erase_configuration_keys();
 
     ConfigurationData written;
-    for (std::size_t i = 0; i < written.ap_ssid.capacity(); ++i) {
-        written.ap_ssid.push_back('a');
+    for (std::size_t i = 0; i < written.wifi_.access_point_.ssid.capacity();
+         ++i) {
+        written.wifi_.access_point_.ssid.push_back('a');
     }
-    for (std::size_t i = 0; i < written.ap_password.capacity(); ++i) {
-        written.ap_password.push_back('p');
+    for (std::size_t i = 0; i < written.wifi_.access_point_.password.capacity();
+         ++i) {
+        written.wifi_.access_point_.password.push_back('p');
+    }
+    for (std::size_t i = 0; i < written.wifi_.station_.ssid.capacity(); ++i) {
+        written.wifi_.station_.ssid.push_back('s');
+    }
+    for (std::size_t i = 0; i < written.wifi_.station_.password.capacity();
+         ++i) {
+        written.wifi_.station_.password.push_back('t');
     }
     write_configuration_data(written);
 
     const auto read_back = read_configuration_data();
-    TEST_ASSERT_EQUAL_UINT(written.ap_ssid.size(), read_back.ap_ssid.size());
-    TEST_ASSERT_EQUAL_UINT(written.ap_password.size(),
-                           read_back.ap_password.size());
-    TEST_ASSERT_EQUAL_STRING(written.ap_ssid.c_str(),
-                             read_back.ap_ssid.c_str());
-    TEST_ASSERT_EQUAL_STRING(written.ap_password.c_str(),
-                             read_back.ap_password.c_str());
+    TEST_ASSERT_EQUAL_UINT(written.wifi_.access_point_.ssid.size(),
+                           read_back.wifi_.access_point_.ssid.size());
+    TEST_ASSERT_EQUAL_UINT(written.wifi_.access_point_.password.size(),
+                           read_back.wifi_.access_point_.password.size());
+    TEST_ASSERT_EQUAL_UINT(written.wifi_.station_.ssid.size(),
+                           read_back.wifi_.station_.ssid.size());
+    TEST_ASSERT_EQUAL_UINT(written.wifi_.station_.password.size(),
+                           read_back.wifi_.station_.password.size());
+    TEST_ASSERT_EQUAL_STRING(written.wifi_.access_point_.ssid.c_str(),
+                             read_back.wifi_.access_point_.ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING(written.wifi_.access_point_.password.c_str(),
+                             read_back.wifi_.access_point_.password.c_str());
+    TEST_ASSERT_EQUAL_STRING(written.wifi_.station_.ssid.c_str(),
+                             read_back.wifi_.station_.ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING(written.wifi_.station_.password.c_str(),
+                             read_back.wifi_.station_.password.c_str());
+}
+
+TEST_CASE("configuration data: station credentials use their NVS keys",
+          "[configuration]")
+{
+    erase_configuration_keys();
+
+    ConfigurationData written;
+    written.wifi_.station_.ssid = "OfficeWiFi";
+    written.wifi_.station_.password = "office-secret";
+    write_configuration_data(written);
+
+    {
+        Nvs<NvsMode::Read> verify{kNamespace};
+        TEST_ASSERT_EQUAL_STRING("OfficeWiFi",
+                                 verify.read<32>(kStaSsid, "missing").c_str());
+        TEST_ASSERT_EQUAL_STRING("office-secret",
+                                 verify.read<64>(kStaPass, "missing").c_str());
+    }
+
+    // Seed the keys through NVS directly: the reader must find them without
+    // going through write_configuration_data().
+    {
+        Nvs<NvsMode::ReadWrite> seed{kNamespace};
+        seed.write(kStaSsid, static_string<32>{"SeededNetwork"});
+        seed.write(kStaPass, static_string<64>{"seeded-secret"});
+    }
+
+    const auto read_back = read_configuration_data();
+    TEST_ASSERT_EQUAL_STRING("SeededNetwork",
+                             read_back.wifi_.station_.ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING("seeded-secret",
+                             read_back.wifi_.station_.password.c_str());
 }

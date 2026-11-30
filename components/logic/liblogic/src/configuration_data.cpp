@@ -14,8 +14,10 @@ namespace {
 
 // §5.2 NVS namespace and keys. They must match the firmware's stored config.
 constexpr char kNamespace[] = "thermo_cfg";
-constexpr char kApSsid[] = "ap_ssid";
-constexpr char kApPass[] = "ap_pass";
+constexpr char kAccessPointSsid[] = "ap_ssid";
+constexpr char kAccessPointPassword[] = "ap_pass";
+constexpr char kStationSsid[] = "sta_ssid";
+constexpr char kStationPassword[] = "sta_pass";
 
 }  // namespace
 
@@ -29,17 +31,20 @@ ConfigurationData read_configuration_data()
 
     ConfigurationData data;
     espidfcpp::Nvs<espidfcpp::NvsMode::Read> nvs(kNamespace);
-    data.ap_ssid = nvs.read<32>(kApSsid, "");
-    data.ap_password = nvs.read<64>(kApPass, "");
+    data.wifi_.access_point_.ssid = nvs.read<32>(kAccessPointSsid, "");
+    data.wifi_.access_point_.password = nvs.read<64>(kAccessPointPassword, "");
+    data.wifi_.station_.ssid = nvs.read<32>(kStationSsid, "");
+    data.wifi_.station_.password = nvs.read<64>(kStationPassword, "");
     return data;
 }
 
 void write_configuration_data(const ConfigurationData& data)
 {
     espidfcpp::Nvs<espidfcpp::NvsMode::ReadWrite> nvs(kNamespace);
-    nvs.write(kApSsid, data.ap_ssid);
-    nvs.write(kApPass, data.ap_password);
-    // ~Nvs() commits ReadWrite handles on scope exit.
+    nvs.write(kAccessPointSsid, data.wifi_.access_point_.ssid);
+    nvs.write(kAccessPointPassword, data.wifi_.access_point_.password);
+    nvs.write(kStationSsid, data.wifi_.station_.ssid);
+    nvs.write(kStationPassword, data.wifi_.station_.password);
 }
 
 }  // namespace thermo::logic
