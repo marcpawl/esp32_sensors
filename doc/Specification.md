@@ -536,6 +536,9 @@ Namespace: `thermo_cfg`
 |---|---|---|
 | `ap_ssid` | string | `ESP32-Thermo-XXXX` |
 | `ap_pass` | string | `configme123` |
+| `ap_channel` | u8 | `1` |
+| `ap_max_clients` | u8 | `4` |
+| `ap_visibility` | u8 | `1` (visible; `0` is hidden) |
 | `sta_ssid` | string | `""` |
 | `sta_pass` | string | `""` |
 | `dest_url` | string | `""` |

@@ -6,6 +6,8 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <cstdint>
+
 #include "espidfcpp/nvs.hpp"
 
 namespace thermo::logic {
@@ -16,6 +18,9 @@ namespace {
 constexpr char kNamespace[] = "thermo_cfg";
 constexpr char kAccessPointSsid[] = "ap_ssid";
 constexpr char kAccessPointPassword[] = "ap_pass";
+constexpr char kAccessPointChannel[] = "ap_channel";
+constexpr char kAccessPointMaxConnections[] = "ap_max_clients";
+constexpr char kAccessPointVisibility[] = "ap_visibility";
 constexpr char kStationSsid[] = "sta_ssid";
 constexpr char kStationPassword[] = "sta_pass";
 
@@ -33,6 +38,14 @@ ConfigurationData read_configuration_data()
     espidfcpp::Nvs<espidfcpp::NvsMode::Read> nvs(kNamespace);
     data.wifi_.access_point_.ssid = nvs.read<32>(kAccessPointSsid, "");
     data.wifi_.access_point_.password = nvs.read<64>(kAccessPointPassword, "");
+    data.wifi_.access_point_.channel = nvs.read<std::uint8_t>(
+        kAccessPointChannel, data.wifi_.access_point_.channel);
+    data.wifi_.access_point_.max_connections = nvs.read<std::uint8_t>(
+        kAccessPointMaxConnections, data.wifi_.access_point_.max_connections);
+    data.wifi_.access_point_.visibility =
+        static_cast<espidfcpp::SsidVisibility>(nvs.read<std::uint8_t>(
+            kAccessPointVisibility,
+            static_cast<std::uint8_t>(data.wifi_.access_point_.visibility)));
     data.wifi_.station_.ssid = nvs.read<32>(kStationSsid, "");
     data.wifi_.station_.password = nvs.read<64>(kStationPassword, "");
     return data;
@@ -43,6 +56,11 @@ void write_configuration_data(const ConfigurationData& data)
     espidfcpp::Nvs<espidfcpp::NvsMode::ReadWrite> nvs(kNamespace);
     nvs.write(kAccessPointSsid, data.wifi_.access_point_.ssid);
     nvs.write(kAccessPointPassword, data.wifi_.access_point_.password);
+    nvs.write(kAccessPointChannel, data.wifi_.access_point_.channel);
+    nvs.write(kAccessPointMaxConnections,
+              data.wifi_.access_point_.max_connections);
+    nvs.write(kAccessPointVisibility,
+              static_cast<std::uint8_t>(data.wifi_.access_point_.visibility));
     nvs.write(kStationSsid, data.wifi_.station_.ssid);
     nvs.write(kStationPassword, data.wifi_.station_.password);
 }

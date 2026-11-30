@@ -1,0 +1,42 @@
+// Observation API for the linux-only ESP-IDF WiFi driver fake.
+//
+// The fake is registered under the real ESP-IDF include paths, so wrapper
+// sources use the same `esp_wifi.h` spelling on both targets. This header is
+// stub-only and lets host tests reset and inspect the fake driver state.
+#pragma once
+
+// NOLINTBEGIN
+#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "esp_wifi.h"
+#pragma GCC diagnostic pop
+// NOLINTEND
+
+#include <cstdint>
+
+namespace thermo::wifi_stub {
+
+enum class DriverState : std::uint8_t { stopped = 0, started };
+
+struct State {
+    std::uint32_t init_calls{};
+    std::uint32_t set_mode_calls{};
+    std::uint32_t start_calls{};
+    std::uint32_t stop_calls{};
+    std::uint32_t set_ap_config_calls{};
+    std::uint32_t set_station_config_calls{};
+    std::uint32_t connect_calls{};
+    std::uint32_t disconnect_calls{};
+    std::uint32_t create_ap_netif_calls{};
+    std::uint32_t create_station_netif_calls{};
+
+    wifi_mode_t mode = WIFI_MODE_NULL;
+    wifi_ap_config_t ap_config{};
+    wifi_sta_config_t station_config{};
+    DriverState driver_state = DriverState::stopped;
+};
+
+void reset() noexcept;
+
+[[nodiscard]] State const& state() noexcept;
+
+}  // namespace thermo::wifi_stub

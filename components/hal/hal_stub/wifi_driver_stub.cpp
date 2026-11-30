@@ -1,0 +1,110 @@
+// Software implementation of the ESP-IDF WiFi driver calls used by
+// `espidfcpp::WifiRadio` on the linux target.
+#include "hal_stub/esp_wifi_stub.hpp"
+
+// NOLINTBEGIN
+#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "esp_wifi_default.h"
+#pragma GCC diagnostic pop
+
+// NOLINTEND
+
+namespace thermo::wifi_stub {
+namespace {
+
+State& mutable_state() noexcept
+{
+    static State state{};
+    return state;
+}
+
+char ap_netif{};
+char station_netif{};
+
+}  // namespace
+
+void reset() noexcept
+{
+    mutable_state() = State{};
+}
+
+State const& state() noexcept
+{
+    return mutable_state();
+}
+
+}  // namespace thermo::wifi_stub
+
+extern "C" esp_err_t esp_wifi_init(const wifi_init_config_t* config)
+{
+    (void)config;
+    ++thermo::wifi_stub::mutable_state().init_calls;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_wifi_stop(void)
+{
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.stop_calls;
+    if (state.driver_state == thermo::wifi_stub::DriverState::stopped) {
+        return ESP_ERR_WIFI_NOT_STARTED;
+    }
+    state.driver_state = thermo::wifi_stub::DriverState::stopped;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_wifi_set_mode(wifi_mode_t mode)
+{
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.set_mode_calls;
+    state.mode = mode;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_wifi_start(void)
+{
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.start_calls;
+    state.driver_state = thermo::wifi_stub::DriverState::started;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_wifi_set_config(wifi_interface_t interface,
+                                         wifi_config_t* conf)
+{
+    auto& state = thermo::wifi_stub::mutable_state();
+    if (interface == WIFI_IF_AP) {
+        ++state.set_ap_config_calls;
+        state.ap_config = conf->ap;
+    } else if (interface == WIFI_IF_STA) {
+        ++state.set_station_config_calls;
+        state.station_config = conf->sta;
+    } else {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_wifi_disconnect(void)
+{
+    ++thermo::wifi_stub::mutable_state().disconnect_calls;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_wifi_connect(void)
+{
+    ++thermo::wifi_stub::mutable_state().connect_calls;
+    return ESP_OK;
+}
+
+extern "C" esp_netif_t* esp_netif_create_default_wifi_ap(void)
+{
+    ++thermo::wifi_stub::mutable_state().create_ap_netif_calls;
+    return reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::ap_netif);
+}
+
+extern "C" esp_netif_t* esp_netif_create_default_wifi_sta(void)
+{
+    ++thermo::wifi_stub::mutable_state().create_station_netif_calls;
+    return reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::station_netif);
+}

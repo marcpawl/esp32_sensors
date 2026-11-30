@@ -20,11 +20,18 @@
 # `gpio.hpp` includes the GPIO driver header. On the chip it needs
 # `esp_driver_gpio`; on `linux` that component is empty, so the mock header
 # and definitions come from `hal_stub`.
+#
+# `wifi.cpp` calls the WiFi driver and the default WiFi netif API. On the chip
+# those come from `esp_wifi`, `esp_event` and `esp_netif`; on `linux` the real
+# WiFi component is empty, so `hal_stub` mirrors the headers and implements
+# the calls in software.
 
 if(IDF_TARGET STREQUAL "linux")
     set(GPIO_DEPENDENCY hal_stub)
+    set(WIFI_DEPENDENCY hal_stub)
 else()
     set(GPIO_DEPENDENCY esp_driver_gpio)
+    set(WIFI_DEPENDENCY esp_wifi)
 endif()
 
 idf_component_register(
@@ -36,6 +43,7 @@ idf_component_register(
         "src/nvs.cpp"
         "src/switch.cpp"
         "src/task.cpp"
+        "src/wifi.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES
@@ -47,6 +55,10 @@ idf_component_register(
         esp_hw_support
 	nvs_flash
         ${GPIO_DEPENDENCY}
+    PRIV_REQUIRES
+        esp_event
+        esp_netif
+        ${WIFI_DEPENDENCY}
 )
 
 # Headers are target sources so a CMake file-API client (CLion) attaches them
@@ -67,4 +79,6 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/espidfcpp/switch.hpp"
     "include/espidfcpp/task.hpp"
     "include/espidfcpp/timer.hpp"
+    "include/espidfcpp/wifi.hpp"
+    "include/espidfcpp/wifi_types.hpp"
 )

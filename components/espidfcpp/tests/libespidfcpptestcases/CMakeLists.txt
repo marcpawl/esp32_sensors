@@ -8,6 +8,9 @@
 # The GPIO cases need `esp_driver_gpio` on chip. On linux `hal_stub` supplies the
 # mirrored declarations and a software model of ISR registration; `freertos` is
 # available on both targets.
+#
+# The WiFi cases need the real driver on chip and the mirrored driver in
+# `hal_stub` on linux, so they are appended only for the host target.
 
 set(test_srcs
     "src/test_http_server_types.cpp"
@@ -26,6 +29,7 @@ if(IDF_TARGET STREQUAL "linux")
         "src/test_http_server.cpp"
         "src/test_timer.cpp"
         "src/fake_esp_timer.cpp"
+        "src/test_wifi.cpp"
     )
     set(GPIO_DEPENDENCY hal_stub)
 else()
