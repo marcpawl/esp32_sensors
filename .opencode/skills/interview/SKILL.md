@@ -44,8 +44,10 @@ For each bucket, in order:
 
 1. Present a plan before doing the work.
 2. Do the work for that bucket only.
-3. Summarise what changed and how it was verified.
-4. Stop at the checkpoint and wait for the user's review.
+3. Commit the bucket's changes for review, following the `git` skill: write
+   the message to a file and use `git commit -F`.
+4. Summarise what changed and how it was verified.
+5. Stop at the checkpoint and wait for the user's review.
 
 Do not continue from one bucket to the next without the user's go-ahead.
 
