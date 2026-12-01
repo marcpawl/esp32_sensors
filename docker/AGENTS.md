@@ -62,6 +62,21 @@ container.
 - The Dev Container reuses the same service and sshd, so `dev.py ssh` can
   enter the container CLion is attached to.
 
+## VS Code server cache
+
+`docker/docker-compose.yml` bind-mounts the host's
+`~/.cache/esp32dev/vscode-server` at `/home/dev/.vscode-server`, so Remote-SSH
+and the Dev Containers extension reuse the installed server after the
+container is recreated instead of downloading it again.
+
+It is a host directory, not a named volume. Docker creates a fresh named
+volume's directory as `root:root`, which is why the image pre-creates and
+chowns `.commandhistory` and `.espressif`; a bind mount keeps the host user's
+ownership without an image change. `dev.py` creates the directory before
+starting a container, because Docker would otherwise create a missing bind
+source as root. `dev.py vscode-archive` seeds it from a cached tarball; see
+`../doc/VSCode.md`.
+
 ## ccache and non-1000 uids
 
 A bind mount does not translate uids, so the container runs as the calling

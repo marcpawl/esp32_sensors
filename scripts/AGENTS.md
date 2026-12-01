@@ -15,7 +15,6 @@ Behaviour the help text does not explain:
 - `shell` joins its arguments with spaces and runs the result through
   `bash -c` without quoting them. Pass one quoted command, not several
   words that only look quoted:
-
   ```bash
   ./scripts/dev.py shell "gh pr create --title 'A multi-word title' --body-file .git/pr.md"
   ```
@@ -26,7 +25,14 @@ Behaviour the help text does not explain:
 - `ssh` is host-only: it reuses the long-running compose container, uses
   the host's read-only mounted `~/.ssh`, and publishes sshd on loopback
   port 2222 (`DEV_SSH_PORT` moves it). `up` and `down` are its host-only
-  compose counterparts; `clion-archive` is host-only too.
+  compose counterparts; `clion-archive` and `vscode-archive` are host-only
+  too.
+- `vscode-archive` fills the host cache that `docker-compose.yml`
+  bind-mounts as the container's `~/.vscode-server`. It takes the commit
+  from the `code` CLI on `PATH`, reuses a tarball in `~/Downloads`, and
+  never contacts the container. `up`, `ssh`, and every in-container
+  command also create the cache directory first, because Docker would
+  create it as root. See `../doc/VSCode.md`.
 - `wifi` is host-only and selects the profiled, privileged `wifi`
   compose service. It joins arguments like `shell`, but runs them through
   a login shell in that service. The service starts as root to receive its
@@ -79,7 +85,8 @@ Behaviour the help text does not explain:
   **`--quiet` / `DEV_QUIET=1`** forces quiet in a terminal. Flags beat
   environment variables.
 - **Interactive commands are exempt** and always stream: `flash`,
-  `monitor`, `menuconfig`, `shell`, `ssh`, and the CLion helpers.
+  `monitor`, `menuconfig`, `shell`, `ssh`, and the CLion and VS Code
+  helpers.
 - **The entrypoint banner is silenced in quiet mode** by bypassing
   `/opt/esp/entrypoint.sh` (it sources `export.sh`, whose ~18 lines print
   before `dev.py` can capture them) and sourcing the environment with its

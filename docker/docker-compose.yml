@@ -111,6 +111,21 @@ services:
       # the classic per-user location.
       - idf-bash-history:/home/dev/.commandhistory
       - idf-espressif-cache:/home/dev/.espressif
+      # Persist the VS Code server (Remote-SSH and the Dev Containers
+      # extension install it here). Without this, every recreated container
+      # downloads it again — minutes on a slow link. It is a HOST directory,
+      # not a named volume, because Docker would create a fresh named volume as
+      # root:root and the container user could not write into it; this way the
+      # directory belongs to the host user, who is also the container user.
+      # `scripts/dev.py` creates it before starting a container (Docker would
+      # otherwise create a missing bind source as root). `dev.py vscode-archive`
+      # seeds it from a tarball cached in ~/Downloads; see doc/VSCode.md.
+      #
+      # Deliberately not mounted at /tmp as well, unlike ~/.ssh below: the
+      # cache is private to the host user (mode 0750), so the uid that uses
+      # /tmp as HOME (see scripts/dev.py) would be denied instead of falling
+      # back to an ephemeral install. That uid keeps the old behaviour.
+      - ${HOME:?HOME must be set to persist the VS Code server}/.cache/esp32dev/vscode-server:/home/dev/.vscode-server
       # Share the host's SSH keys, so `git push` over SSH works from inside the
       # container (the key itself never leaves the host filesystem). READ-ONLY
       # on purpose: the container can authenticate but cannot modify or delete
