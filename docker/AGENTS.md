@@ -27,18 +27,22 @@ writable so ccache works.
 ## Opt-in WiFi container
 
 `./scripts/dev.py wifi [CMD...]` uses the profiled `wifi` service instead of
-`dev`. It runs as root on the host network with `NET_ADMIN`, `NET_RAW`, and
-`SYS_MODULE`, and mounts the host's `/lib/modules`, so no sudo is needed
-inside. That is host-level privilege: keep the profile opt-in and never use
-it for normal builds, CI, or CLion.
+`dev`. The service starts as root, because Docker grants `NET_ADMIN`,
+`NET_RAW`, and `SYS_MODULE` only to root; its `docker/wifi-entrypoint.sh`
+then drops to the owner of `/project` with those capabilities ambient. It
+shares the host network and mounts the host's `/lib/modules`, so no sudo is
+needed and files written in the work tree belong to the host user. That is
+host-level privilege: keep the profile opt-in and never use it for normal
+builds, CI, or CLion.
 
 The service exists for the `wifi_hwsim` executable. `hal_hwsim` maps the
 ESP-IDF WiFi C calls onto two `mac80211_hwsim` radios with `hostapd` and
 `wpa_supplicant`, leaving the host's real interface untouched. Its entrypoint
 uses the ESP-IDF environment but skips sshd, which would otherwise listen on
 the host network. The hostname is `devwifi`: host networking would otherwise
-make the container report the host's own name, so the prompt could not be
-told apart from the host's or from the normal `esp32dev` container.
+make the container report the host's own name, so the prompt (`dev@devwifi`)
+could not be told apart from the host's or from the normal `esp32dev`
+container.
 
 ## SSH into the container
 
