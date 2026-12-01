@@ -1513,7 +1513,9 @@ def _analyzer_build_dir(target: str) -> str:
     Separate from the normal tree so the analyzer's configure cannot leak into
     a later build, and vice versa.
     """
-    return TEST_ANALYZER_BUILD_DIR if target == "linux" else FW_ANALYZER_BUILD_DIR
+    if target == "linux":
+        return TEST_ANALYZER_BUILD_DIR
+    return FW_ANALYZER_BUILD_DIR
 
 
 def _analyzer_command(build_dir: Path) -> list[str]:
