@@ -91,13 +91,10 @@ std::string bounded_text(std::uint8_t const* data, std::size_t maximum) noexcept
     return std::string{reinterpret_cast<char const*>(data), length};
 }
 
-Result single_line(std::string const& value) noexcept
+bool has_line_break(std::string const& value) noexcept
 {
-    if (value.find('\n') != std::string::npos ||
-        value.find('\r') != std::string::npos) {
-        return Result::failure;
-    }
-    return Result::success;
+    return value.find('\n') != std::string::npos ||
+           value.find('\r') != std::string::npos;
 }
 
 std::string quoted(std::string const& value) noexcept
@@ -153,7 +150,7 @@ Result start_access_point(wifi_ap_config_t const& config) noexcept
     }
 
     std::string const ssid = bounded_text(config.ssid, sizeof(config.ssid));
-    if (single_line(ssid) != Result::success) {
+    if (has_line_break(ssid)) {
         ESP_LOGE(kTag, "AP SSID contains a line break");
         return Result::failure;
     }
@@ -170,7 +167,7 @@ Result start_access_point(wifi_ap_config_t const& config) noexcept
     if (config.password[0] != '\0') {
         std::string const password =
             bounded_text(config.password, sizeof(config.password));
-        if (single_line(password) != Result::success) {
+        if (has_line_break(password)) {
             ESP_LOGE(kTag, "AP password contains a line break");
             return Result::failure;
         }
@@ -202,8 +199,7 @@ Result start_station(wifi_sta_config_t const& config) noexcept
     std::string const ssid = bounded_text(config.ssid, sizeof(config.ssid));
     std::string const password =
         bounded_text(config.password, sizeof(config.password));
-    if (single_line(ssid) != Result::success ||
-        single_line(password) != Result::success) {
+    if (has_line_break(ssid) || has_line_break(password)) {
         ESP_LOGE(kTag, "station credentials contain a line break");
         return Result::failure;
     }
