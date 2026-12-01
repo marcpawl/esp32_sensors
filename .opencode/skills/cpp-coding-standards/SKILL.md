@@ -140,6 +140,9 @@ clang-format inserts the blank line after `#pragma GCC diagnostic pop` unless
 another pragma follows it; run `scripts/dev.py format` after editing an include
 block.
 
+The wrapper holds ESP-IDF C headers only. A C or C++ standard header belongs in
+step 7, never inside it.
+
 ### clang-tidy NOLINT
 
 Suppress a finding only when the analyzer is right but the code must stay as it
@@ -185,14 +188,14 @@ the **point in our source that reveals the diagnostic** — usually the
 `#include` that pulls the header in, sometimes the statement the analyzer names
 — in a diagnostic pragma that names the exact warning the compiler printed.
 
-A standard header gets its own small wrapper inside the standard-headers group,
+A `third_party/` header gets its own small wrapper in the project group,
 because the ESP-IDF wrapper ends before that group:
 
 ```cpp
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #pragma GCC diagnostic ignored "-Wanalyzer-malloc-leak"
-#include <string>
+#include "nlohmann/json.hpp"
 #pragma GCC diagnostic pop
 // NOLINTEND
 ```
