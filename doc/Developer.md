@@ -303,7 +303,7 @@ of the pinned tag. Run `docker compose pull` afterwards to restore it.)
 
 ## CLion
 
-See [CLion.md](CLion.md] on how CLion is supported in the project.
+See [CLion.md](CLion.md) on how CLion is supported in the project.
 
 ## VS Code
 
