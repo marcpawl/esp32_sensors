@@ -1253,13 +1253,37 @@ def compose_run(args: list[str]) -> int:
     the documented `docker compose run --rm dev <cmd>` workflow. The container
     runs as the calling user (see `_container_user`) with a writable `HOME`
     (see `_container_environment`).
+
+    In quiet mode the image's entrypoint is bypassed: `/opt/esp/entrypoint.sh`
+    sources `export.sh` before any command runs, and that script prints about
+    eighteen banner lines (`Setting IDF_PATH...`, `Done! You can now
+    compile...`) on both streams. `dev.py` cannot suppress output printed
+    before it starts, so the override sources the same environment with its
+    output discarded and then execs the command. `--progress quiet` drops the
+    `Container ... Creating/Created` lines compose itself prints. The image's
+    entrypoint only does this sourcing plus `IDF_GIT_SAFE_DIR`, so nothing else
+    is lost for an ephemeral `run --rm` container.
     """
     container_user = _container_user()
-    command = ["docker", "compose", "-f", "docker/docker-compose.yml", "run",
-               "--user", container_user,
-               *_container_environment(container_user),
-               "-e", f"{OUTPUT_ENV}={_forwarded_output()}",
-               "--rm", "dev"]
+    command = ["docker", "compose", "-f", "docker/docker-compose.yml"]
+    if _QUIET:
+        command.extend(("--progress", "quiet"))
+    command.extend((
+        "run",
+        "--user", container_user,
+        *_container_environment(container_user),
+        "-e", f"{OUTPUT_ENV}={_forwarded_output()}",
+        "--rm",
+    ))
+    if _QUIET:
+        command.extend(("--entrypoint", "/bin/bash"))
+    command.append("dev")
+    if _QUIET:
+        command.extend((
+            "-c",
+            '. "$IDF_PATH/export.sh" >/dev/null 2>&1; exec "$@"',
+            "sh",
+        ))
     command.extend(args)
     # The container copy owns the output contract: it captures the real work
     # and prints the summary or failure. Capturing here as well would nest two

@@ -4121,6 +4121,41 @@ class ContainerUserTests(unittest.TestCase):
         self.assertIn(f"{dev.OUTPUT_ENV}=live", live_command)
         self.assertTrue(live_echo)
 
+    def test_compose_run_silences_the_entrypoint_banner_when_quiet(self):
+        # `export.sh` prints ~18 banner lines before dev.py starts, so the
+        # quiet path sources it with its output discarded instead of running
+        # the image's entrypoint, and asks compose to skip its progress lines.
+        calls = []
+        original_run = dev.run
+        try:
+            dev.run = (
+                lambda cmd, cwd=dev.REPO_ROOT, echo=True:
+                calls.append(list(cmd)) or 0
+            )
+            dev._set_quiet(True)
+            dev.compose_run(["dev.py", "format-check"])
+            dev._set_quiet(False)
+            dev.compose_run(["dev.py", "format-check"])
+        finally:
+            dev.run = original_run
+            dev._set_quiet(False)
+        quiet, live = calls
+        self.assertEqual(
+            quiet[quiet.index("--progress") + 1], "quiet"
+        )
+        self.assertEqual(
+            quiet[quiet.index("--entrypoint") + 1], "/bin/bash"
+        )
+        script = quiet[quiet.index("-c") + 1]
+        self.assertIn('"$IDF_PATH/export.sh" >/dev/null 2>&1', script)
+        self.assertIn('exec "$@"', script)
+        self.assertEqual(
+            quiet[quiet.index("-c") + 2:], ["sh", "dev.py", "format-check"]
+        )
+        # The live path keeps the image entrypoint and compose's own progress.
+        self.assertNotIn("--entrypoint", live)
+        self.assertNotIn("--progress", live)
+
 
 def _compose_home_bind_mounts() -> dict[str, tuple[str, str]]:
     """The host `$HOME` bind mounts in docker-compose.yml, keyed by target.
