@@ -78,8 +78,20 @@ for pushed branches and disables auto-merge (`gh pr merge --disable-auto`)
 when it is enabled. It is a safety gate: if the destination is GitHub and
 any required `gh` interaction fails (missing `gh`, bad auth, API/JSON
 error, or an unparseable GitHub remote), the hook blocks the push. Fix the
-reported issue and retry; in the dev container, pass `GH_TOKEN` as described
-above.
+reported issue and retry.
+
+Inside the container `gh` has no login of its own, so pass the host's token
+through compose for the push. Without it the hook reports
+`HTTP 401: Requires authentication` and blocks the push:
+
+```bash
+GH_TOKEN="$(gh auth token)" ./scripts/dev.py shell \
+  "git push origin BRANCH"
+```
+
+`gh auth token` runs on the host, where the keyring is reachable; see
+"Run git and gh in the container" above. The same wrapper is needed for
+`gh` commands run by hand, but `git commit` and `git log` do not need it.
 
 ## One commit per task step
 
