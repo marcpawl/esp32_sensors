@@ -210,9 +210,10 @@ DEV_SSH_PUBLIC_KEYS = (
 )
 DEV_SSH_START_TIMEOUT_SECONDS = 30.0
 
-# Opt-in, root-capable compose service for real Linux WiFi work. It is behind
-# a compose profile so `up`, CLion, CI, and every normal build keep using the
-# unprivileged `dev` service.
+# Opt-in, privileged compose service for real Linux WiFi work. It is behind a
+# compose profile so `up`, CLion, CI, and every normal build keep using the
+# unprivileged `dev` service. It starts as root for its capabilities and then
+# drops to the work tree's owner.
 WIFI_SERVICE = "wifi"
 
 # `clion-archive` seeds the remote backend archive that the Toolbox agent
@@ -2745,10 +2746,11 @@ def _compose_command(*args: str) -> list[str]:
 def _wifi_command(extra: list[str]) -> list[str]:
     """`docker compose` argv for the opt-in WiFi service. Pure (testable).
 
-    The service is root-capable and uses host networking, so it is behind a
+    The service is privileged and uses host networking, so it is behind a
     compose profile and is never selected by the normal `dev` helpers. No
-    `--user` is passed: the service's `user: "0:0"` is the point, because it
-    removes the need for sudo inside the container.
+    `--user` is passed: the service's `user: "0:0"` lets its entrypoint
+    receive the capabilities, and `docker/wifi-entrypoint.sh` then drops to
+    the work tree's owner before running the command.
     """
     command = _compose_command("--profile", WIFI_SERVICE, "run", "--rm",
                                WIFI_SERVICE)
@@ -2758,12 +2760,14 @@ def _wifi_command(extra: list[str]) -> list[str]:
 
 
 def cmd_wifi(extra: list[str]) -> int:
-    """Run a command in the opt-in root-capable WiFi container.
+    """Run a command in the opt-in, privileged WiFi container.
 
     With no arguments this opens an interactive login shell in the `wifi`
     service. Arguments are joined verbatim and run through `bash -l -c`, just
-    like `shell`, so pipes and shell syntax work. Host-only: compose is not
-    available inside the container, and the profile must stay opt-in.
+    like `shell`, so pipes and shell syntax work. The container starts as
+    root for its capabilities and drops to the work tree's owner, so the
+    command runs as the host user. Host-only: compose is not available inside
+    the container, and the profile must stay opt-in.
 
         scripts/dev.py wifi "idf.py -C .../wifi_hwsim build"
     """
