@@ -19,6 +19,27 @@
 
 namespace thermo::logic {
 
+namespace {
+
+// The HTTP server's handlers are plain function pointers with no user context,
+// and the firmware has one `Application`, so the configuration the page renders
+// is published here for the duration of Configure mode.
+ConfigurationData const* g_configuration_data = nullptr;
+
+espidfcpp::HttpResponse config_web_page(
+    espidfcpp::HttpHandlerContext<configuration_page::kPageCapacity>& ctx)
+{
+    if (g_configuration_data == nullptr) {
+        return {.status = espidfcpp::HttpStatus::kServiceUnavailable,
+                .content_type = "text/plain"};
+    }
+    configuration_page::render_form(*g_configuration_data,
+                                    ConfigurationErrors{}, ctx.body);
+    return {.status = espidfcpp::HttpStatus::kOk, .content_type = "text/html"};
+}
+
+}  // namespace
+
 Application::Application(Board& board) : board_(board), led_task_(board) {}
 
 void Application::update_mode()
@@ -60,22 +81,26 @@ void Application::initialize_state()
 
     led_task_.set_state(LedState::kConfig);
 
-    esp_err_t error = wifi_radio_.start_ap(configuration_data_.wifi_.access_point_);
+    esp_err_t error =
+        wifi_radio_.start_ap(configuration_data_.wifi_.access_point_);
     if (error != ESP_OK) {
         ESP_LOGE(kTag, "Failed to start AP");
         logic::reboot();
     }
-    ESP_LOGI(kTag, "AP started %s", configuration_data_.wifi_.access_point_.ssid);
+    ESP_LOGI(kTag, "AP started %s",
+             configuration_data_.wifi_.access_point_.ssid);
 
     // Try to have the station connect, failure is acceptable since the remote
     // device might not be available.
     error = wifi_radio_.start_station(configuration_data_.wifi_.station_);
     if (error == ESP_OK) {
-        ESP_LOGI(kTag, "Wifi station started %s", configuration_data_.wifi_.station_.ssid);
+        ESP_LOGI(kTag, "Wifi station started %s",
+                 configuration_data_.wifi_.station_.ssid);
     } else {
         ESP_LOGW(kTag, "Failed to start station");
     }
 
+    g_configuration_data = &configuration_data_;
     http_server_.set_port(8080);
     http_server_.register_route("/", config_web_page);
 
@@ -90,10 +115,12 @@ void Application::initialize_state()
     ESP_LOGI(kTag, "run_state");
     led_task_.set_state(LedState::kRun);
 
-    esp_err_t error = wifi_radio_.start_station(configuration_data_.wifi_.station_);
+    esp_err_t error =
+        wifi_radio_.start_station(configuration_data_.wifi_.station_);
     if (error != ESP_OK) {
         char err_buf[64];
-        ESP_LOGE(kTag, "Failed to start station %d %s", error, esp_err_to_name_r(error, err_buf, sizeof(err_buf)));
+        ESP_LOGE(kTag, "Failed to start station %d %s", error,
+                 esp_err_to_name_r(error, err_buf, sizeof(err_buf)));
     }
 
     do {

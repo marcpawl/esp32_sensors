@@ -84,8 +84,6 @@ using thermo::utility::static_string;
 template<std::size_t BodyCapacity>
 class HttpServer {
   public:
-    using HttpHandler = HttpHandler<BodyCapacity>;
-
     HttpServer() noexcept = default;
     ~HttpServer();
 

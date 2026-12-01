@@ -40,8 +40,10 @@ ConfigurationData read_configuration_data()
 
     ConfigurationData data;
     espidfcpp::Nvs<espidfcpp::NvsMode::Read> nvs(kNamespace);
-    data.wifi_.access_point_.ssid = nvs.read<32>(kAccessPointSsid, kAccessPointSsid_default);
-    data.wifi_.access_point_.password = nvs.read<64>(kAccessPointPassword, kAccessPointPassword_default);
+    data.wifi_.access_point_.ssid =
+        nvs.read<32>(kAccessPointSsid, kAccessPointSsid_default);
+    data.wifi_.access_point_.password =
+        nvs.read<64>(kAccessPointPassword, kAccessPointPassword_default);
     data.wifi_.access_point_.channel = nvs.read<std::uint8_t>(
         kAccessPointChannel, data.wifi_.access_point_.channel);
     data.wifi_.access_point_.max_connections = nvs.read<std::uint8_t>(

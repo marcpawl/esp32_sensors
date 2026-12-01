@@ -20,6 +20,7 @@
 #include "espidfcpp/wifi.hpp"
 #include "logic/board.hpp"
 #include "logic/configuration_data.hpp"
+#include "logic/configuration_page.hpp"
 #include "logic/led_task.hpp"
 #include "logic/mode.hpp"
 
@@ -58,7 +59,8 @@ class Application {
     espidfcpp::WifiRadio wifi_radio_;
 
     // Maximum size of http pages.
-    constexpr static size_t http_server_body_size = 4096;
+    constexpr static size_t http_server_body_size =
+        configuration_page::kPageCapacity;
     espidfcpp::HttpServer<http_server_body_size> http_server_;
     LedTask led_task_;
 };

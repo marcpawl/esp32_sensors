@@ -22,6 +22,8 @@ idf_component_register(
     SRCS
         "src/application.cpp"
         "src/configuration_data.cpp"
+        "src/configuration_page.cpp"
+        "src/configuration_validation.cpp"
         "src/temp_format.cpp"
         "src/rtc_buffer.cpp"
         "src/self_signed_cert.cpp"
@@ -56,6 +58,8 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/application.hpp"
     "include/logic/board.hpp"
     "include/logic/configuration_data.hpp"
+    "include/logic/configuration_page.hpp"
+    "include/logic/configuration_validation.hpp"
     "include/logic/interrupt_handle.hpp"
     "include/logic/led_manager.hpp"
     "include/logic/led_task.hpp"
