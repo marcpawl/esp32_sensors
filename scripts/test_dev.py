@@ -203,6 +203,60 @@ class FailureFilterTests(unittest.TestCase):
         self.assertEqual(dev._filter_ninja_failure([]), [])
 
 
+class TidyFailureFilterTests(unittest.TestCase):
+    """`_filter_tidy_failure` — progress and counters out, findings in."""
+
+    def test_keeps_only_findings(self):
+        lines = [
+            "Running clang-tidy for 104 files out of 104 in compilation "
+            "database ...",
+            "[  1/104][0.8s] clang-tidy --exclude-header-filter=^/project/ "
+            "-p=/tmp/x -quiet --warnings-as-errors=* /project/a.cpp",
+            "8540 warnings generated.",
+            "/project/a.cpp:12:3: warning: narrowing conversion "
+            "[bugprone-narrowing-conversions]",
+            "/project/a.cpp:12:3: note: FIX-IT applied suggested code changes",
+            "1 warning generated.",
+        ]
+        self.assertEqual(
+            dev._filter_tidy_failure(lines),
+            [
+                "/project/a.cpp:12:3: warning: narrowing conversion "
+                "[bugprone-narrowing-conversions]",
+                "/project/a.cpp:12:3: note: FIX-IT applied suggested code "
+                "changes",
+            ],
+        )
+
+    def test_keeps_a_finding_without_a_location(self):
+        self.assertEqual(
+            dev._filter_tidy_failure(["error: too many errors emitted"]),
+            ["error: too many errors emitted"],
+        )
+
+    def test_keeps_the_runner_own_error(self):
+        line = "Error while processing /project/a.cpp."
+        self.assertEqual(dev._filter_tidy_failure([line]), [line])
+
+    def test_falls_back_to_the_tail_when_nothing_looks_like_a_finding(self):
+        lines = [f"progress {number}" for number in range(60)]
+        filtered = dev._filter_tidy_failure(lines)
+        self.assertIn(f"last {dev.FAILURE_TAIL_LINES} line(s)", filtered[0])
+        self.assertEqual(filtered[1:], lines[-dev.FAILURE_TAIL_LINES:])
+
+    def test_an_empty_stream_filters_to_nothing(self):
+        self.assertEqual(dev._filter_tidy_failure([]), [])
+
+
+class PluralTests(unittest.TestCase):
+    """`_plural` — the count detail in a summary line."""
+
+    def test_singular_and_plural(self):
+        self.assertEqual(dev._plural(1, "file"), "1 file")
+        self.assertEqual(dev._plural(0, "file"), "0 files")
+        self.assertEqual(dev._plural(2, "source"), "2 sources")
+
+
 class QuietRunTaskTests(unittest.TestCase):
     """`run_task` — the success/failure contract, exercised end to end."""
 
@@ -248,6 +302,87 @@ class QuietRunTaskTests(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertEqual(
             err, "build: failed (exit 1)\na.cpp: analyzer failed (1)\n"
+        )
+
+
+class QuietSummaryTests(unittest.TestCase):
+    """The commands print exactly one line when quiet and successful."""
+
+    def setUp(self):
+        dev._set_quiet(True)
+        self.addCleanup(dev._set_quiet, False)
+
+    def test_format(self):
+        out = io.StringIO()
+        with (
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(
+                dev, "_escalated_scopes", side_effect=lambda scopes, *_: scopes
+            ),
+            mock.patch.object(dev, "source_files",
+                              return_value=["a.cpp", "b.cpp"]),
+            mock.patch.object(dev, "run_task", return_value=0),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(dev.cmd_format(["components"]), 0)
+        self.assertRegex(out.getvalue(), r"^format: ok \(2 files, .+\)\n$")
+
+    def test_format_check(self):
+        out = io.StringIO()
+        with (
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(
+                dev, "_escalated_scopes", side_effect=lambda scopes, *_: scopes
+            ),
+            mock.patch.object(dev, "source_files", return_value=["a.cpp"]),
+            mock.patch.object(dev, "run_task", return_value=0),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(dev.cmd_format_check(["components"]), 0)
+        self.assertRegex(
+            out.getvalue(), r"^format-check: ok \(1 file, .+\)\n$"
+        )
+
+    def test_pycodestyle(self):
+        out = io.StringIO()
+        with (
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(dev, "python_sources", return_value=["a.py"]),
+            mock.patch.object(dev, "run_task", return_value=0),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(dev.cmd_pycodestyle(), 0)
+        self.assertRegex(
+            out.getvalue(), r"^pycodestyle: ok \(1 source, .+\)\n$"
+        )
+
+    def test_clang_tidy(self):
+        units = [{"file": "/project/components/a.cpp"}]
+        directories = [dev.REPO_ROOT / "components"]
+        out = io.StringIO()
+        with (
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(
+                dev, "_escalated_scopes", return_value=directories
+            ),
+            mock.patch.object(dev, "_ensure_submodules", return_value=0),
+            mock.patch.object(dev, "_project_at", return_value=None),
+            mock.patch.object(
+                dev, "_discover_tidy_databases", return_value=[]
+            ),
+            mock.patch.object(dev, "_tidy_units_under", return_value=units),
+            mock.patch.object(dev, "_unique_tidy_units", return_value=units),
+            mock.patch.object(dev, "_tidy_database"),
+            mock.patch.object(dev, "_tidy_jobs", return_value=1),
+            mock.patch.object(
+                dev, "_tidy_run_command", return_value=["runner"]
+            ),
+            mock.patch.object(dev, "run_task", return_value=0),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(dev.cmd_clang_tidy(directories), 0)
+        self.assertRegex(
+            out.getvalue(), r"^clang-tidy: ok \(1 source, .+\)\n$"
         )
 
 
@@ -5063,7 +5198,7 @@ class TidyCommandTests(unittest.TestCase):
         jobs.assert_called_once_with(1, False)
         runner.assert_called_once()
         self.assertEqual(runner.call_args.args[1:], (3, False))
-        run.assert_called_once_with(["runner"])
+        run.assert_called_once_with(["runner"], cwd=dev.REPO_ROOT)
 
     def test_cmd_clang_tidy_analyzes_units_in_layer_order(self):
         paths = [

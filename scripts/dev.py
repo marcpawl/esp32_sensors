@@ -867,8 +867,19 @@ def cmd_pycodestyle() -> int:
     if not files:
         print("pycodestyle: no Python sources to check", file=sys.stderr)
         return 1
-    print(f"pycodestyle: checking {len(files)} Python sources")
-    return run(_pycodestyle_command(files))
+    if not _quiet():
+        print(f"pycodestyle: checking {len(files)} Python sources")
+    started = time.monotonic()
+    rc = run_task(
+        _pycodestyle_command(files), "pycodestyle", _filter_all
+    )
+    if rc != 0:
+        return rc
+    _report_success(
+        "pycodestyle", _plural(len(files), "source"),
+        time.monotonic() - started,
+    )
+    return 0
 
 
 def _run_env() -> dict[str, str]:
@@ -1047,6 +1058,18 @@ def _capture(
     return proc.wait(), lines
 
 
+def _tail_of(lines: list[str]) -> list[str]:
+    """The last `FAILURE_TAIL_LINES` of an unrecognised stream. Pure.
+
+    Used when a tool fails without printing a marker we understand (a crash,
+    an abort): dropping everything would leave the caller with only a header.
+    """
+    if not lines:
+        return []
+    tail = lines[-FAILURE_TAIL_LINES:]
+    return [f"(no failure marker; last {len(tail)} line(s))", *tail]
+
+
 def _filter_ninja_failure(lines: list[str]) -> list[str]:
     """The failing unit's material from a captured ninja/CMake run.
 
@@ -1065,15 +1088,45 @@ def _filter_ninja_failure(lines: list[str]) -> list[str]:
             or "CMake Error" in line
         ):
             return lines[index:]
-    if not lines:
-        return []
-    tail = lines[-FAILURE_TAIL_LINES:]
-    return [f"(no failure marker; last {len(tail)} line(s))", *tail]
+    return _tail_of(lines)
 
 
 def _filter_all(lines: list[str]) -> list[str]:
     """Keep a tool's whole report when it only prints findings. Pure."""
     return lines
+
+
+_TIDY_DIAGNOSTIC = re.compile(
+    r"^(?:.*?:\d+:\d+: )?(?:fatal error|error|warning|note): "
+)
+
+
+def _is_tidy_diagnostic(line: str) -> bool:
+    """Whether a captured `run-clang-tidy` line reports a finding. Pure.
+
+    `run-clang-tidy` interleaves worker progress (`[ 12/104][0.8s] ...`), each
+    worker's replayed compiler argv, `N warnings generated` counters and, for
+    findings, `file:line:col: warning|error: ...` lines plus `note: Fix-its`.
+    Only the findings name a file and a severity, so they are what survives.
+    """
+    stripped = line.strip()
+    if not stripped:
+        return False
+    if stripped.startswith("Error while processing "):
+        return True
+    return _TIDY_DIAGNOSTIC.match(stripped) is not None
+
+
+def _filter_tidy_failure(lines: list[str]) -> list[str]:
+    """Only clang-tidy's findings from a failed run. Pure (testable).
+
+    Findings are the fix: dropping progress and the replayed compiler commands
+    leaves the diagnostics that name a file, a line and a check. If nothing
+    matches (the runner itself failed, e.g. a bad compile database), the tail
+    of the output is kept instead.
+    """
+    kept = [line for line in lines if _is_tidy_diagnostic(line)]
+    return kept or _tail_of(lines)
 
 
 def _report_failure(
@@ -1899,10 +1952,15 @@ def _build_project_directories(directories: list[Path]) -> int:
     return 0
 
 
+def _plural(count: int, noun: str) -> str:
+    """`1 file`, `2 files`: the count detail of a summary line. Pure."""
+    ending = "" if count == 1 else "s"
+    return f"{count} {noun}{ending}"
+
+
 def _project_count(directories: list[Path]) -> str:
     """The `N project(s)` detail of a build summary. Pure (testable)."""
-    count = len(directories)
-    return f"{count} project" if count == 1 else f"{count} projects"
+    return _plural(len(directories), "project")
 
 
 def _analyze_project_directories(directories: list[Path]) -> int:
@@ -2303,12 +2361,19 @@ def cmd_format(arguments: list[str]) -> int:
         return 1
     scopes = escalated
 
-    for file in source_files(scopes):
-        cmd = ["clang-format", "-i", file]
-        rc = run(cmd)
+    started = time.monotonic()
+    files = source_files(scopes)
+    for file in files:
+        rc = run_task(
+            ["clang-format", "-i", file], f"format {file}", _filter_all
+        )
         if rc != 0:
-            print(f"Format failed: {file}", file=sys.stderr)
+            if not _quiet():
+                print(f"Format failed: {file}", file=sys.stderr)
             return 1
+    _report_success(
+        "format", _plural(len(files), "file"), time.monotonic() - started
+    )
     return 0
 
 
@@ -2333,12 +2398,22 @@ def cmd_format_check(arguments: list[str]) -> int:
         return 1
     scopes = escalated
 
-    for file in source_files(scopes):
-        cmd = ["clang-format", "--dry-run", "--Werror", file]
-        rc = run(cmd)
+    started = time.monotonic()
+    files = source_files(scopes)
+    for file in files:
+        rc = run_task(
+            ["clang-format", "--dry-run", "--Werror", file],
+            f"format-check {file}",
+            _filter_all,
+        )
         if rc != 0:
-            print(f"Format check failed: {file}", file=sys.stderr)
+            if not _quiet():
+                print(f"Format check failed: {file}", file=sys.stderr)
             return 1
+    _report_success(
+        "format-check", _plural(len(files), "file"),
+        time.monotonic() - started,
+    )
     return 0
 
 
@@ -2905,8 +2980,21 @@ def cmd_clang_tidy(scopes: list[Path], fix: bool = False) -> int:
         suffix = (
             " (applying fixes, serialized)" if fix else f" with {jobs} jobs"
         )
-        print(f"clang-tidy: analyzing {len(units)} C++ sources{suffix}")
-        return run(_tidy_run_command(tmp_dir, jobs, fix))
+        if not _quiet():
+            print(f"clang-tidy: analyzing {len(units)} C++ sources{suffix}")
+        started = time.monotonic()
+        rc = run_task(
+            _tidy_run_command(tmp_dir, jobs, fix),
+            "clang-tidy",
+            _filter_tidy_failure,
+        )
+    if rc != 0:
+        return rc
+    _report_success(
+        "clang-tidy", _plural(len(units), "source"),
+        time.monotonic() - started,
+    )
+    return 0
 
 
 def _tidy_header_filter() -> str:
@@ -4195,7 +4283,12 @@ def _run_staged_format_check(tmp_dir: Path, files: list[str]) -> int:
     The paths stay repo-relative and `cwd` is the temp tree, so clang-format
     resolves each file's style from the copies `_materialize_staged` wrote.
     """
-    return run(("clang-format", *FORMAT_ARGS, *files), cwd=tmp_dir)
+    return run_task(
+        ["clang-format", *FORMAT_ARGS, *files],
+        "format-check-staged",
+        _filter_all,
+        cwd=tmp_dir,
+    )
 
 
 def cmd_format_check_staged(arguments: list[str]) -> int:
@@ -4218,12 +4311,17 @@ def cmd_format_check_staged(arguments: list[str]) -> int:
     if not files:
         return 0
 
+    started = time.monotonic()
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         _materialize_staged(files, tmp_dir)
         rc = _run_staged_format_check(tmp_dir, files)
 
     if rc == 0:
+        _report_success(
+            "format-check-staged", _plural(len(files), "file"),
+            time.monotonic() - started,
+        )
         return 0
 
     print("", file=sys.stderr)
@@ -4366,6 +4464,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # are expanded by dev.py. `--fix` forwards to clang-tidy, which then
     # rewrites the sources in place.
     tidy_parser = subparsers.choices["clang-tidy"]
+    _add_output_flags(tidy_parser)
     tidy_parser.add_argument(
         "--fix",
         action="store_true",
@@ -4383,6 +4482,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # The format commands take optional directories or files, defaulting to
     # the current directory (see `_format_scopes`).
     for name in ("format", "format-check", "format-check-staged"):
+        _add_output_flags(subparsers.choices[name])
         subparsers.choices[name].add_argument(
             "directories",
             nargs="*",
@@ -4390,6 +4490,8 @@ def _build_parser() -> argparse.ArgumentParser:
             help="directories or C/C++ files (globs allowed); omit for the "
                  "current directory",
         )
+
+    _add_output_flags(subparsers.choices["pycodestyle"])
 
     clean_parser = subparsers.choices["clean"]
     clean_parser.add_argument(
