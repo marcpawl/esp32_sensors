@@ -13,7 +13,8 @@
 #                   flash|monitor|menuconfig|test-linux|test-esp32|self-check|\
 #                   format|format-check|format-check-staged|pycodestyle|\
 #                   clang-tidy|install-hooks|shell|ssh|clion-archive|\
-#                   clion-compdb|clion-manual-test|clion-run-configs]
+#                   vscode-archive|clion-compdb|clion-manual-test|\
+#                   clion-run-configs]
 #   scripts/dev.py --help        # full help, including per-command details
 #
 # Environment:
@@ -43,16 +44,21 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import platform
 import queue
 import re
 import shlex
+import shutil
 import socket
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import time
 from typing import Callable, Iterable, Mapping, NamedTuple, TypeVar
+import urllib.error
+import urllib.request
 
 from clion_manual_test import (
     CLION_LAUNCHER_ENV,
@@ -242,6 +248,46 @@ CLION_ARCHIVE_PATTERN = "CLion-*.tar.gz"
 # argument. The optional version suffix and `-` cover `clion1` and
 # `clion-radler`.
 CLION_PROCESS_MARKER = re.compile(r"/clion(?:[0-9]+)?(?:/|$|[\s-])")
+
+# VS Code's Remote-SSH and Dev Containers clients install the server into the
+# container's `~/.vscode-server`, which is ephemeral: a recreated container
+# downloads it again (minutes, on a slow link). docker-compose.yml mounts this
+# host directory at both places the container's `$HOME` can point to, so the
+# installed server survives. `vscode-archive` seeds it from a cached tarball.
+# The directory is relative to the host's home, like HOME_CACHE_DIR.
+VSCODE_SERVER_CACHE = ".cache/esp32dev/vscode-server"
+
+# The commit-specific server archive a VS Code client would download. The
+# quality segment is the CLI's machine name (`quality_download_segment` in
+# vscode's cli/src/update_service.rs); the archive's top-level directory is
+# `vscode-server-linux-<arch>`.
+VSCODE_SERVER_URL = (
+    "https://update.code.visualstudio.com/commit:"
+    "{commit}/server-linux-{arch}/{quality}"
+)
+
+# The CLI caches a server as `cli/servers/<Quality>-<commit>/server`, where
+# `<Quality>` is the Display spelling from vscode's cli/src/options.rs while
+# the URL uses its machine name. Keyed by whatever a `product.json` or a
+# command-line option may say.
+VSCODE_QUALITIES = {
+    "stable": ("Stable", "stable"),
+    "insider": ("Insiders", "insider"),
+    "insiders": ("Insiders", "insider"),
+    "exploration": ("Exploration", "exploration"),
+}
+
+# `code --version` prints the platform as x64/arm64/armhf, the same token the
+# server archive uses; the other spellings are what `platform.machine()` gives.
+VSCODE_ARCHITECTURES = {
+    "x64": "x64",
+    "arm64": "arm64",
+    "armhf": "armhf",
+    "x86_64": "x64",
+    "amd64": "x64",
+    "aarch64": "arm64",
+    "armv7l": "armhf",
+}
 
 # ESP-IDF's locations in the dev image: `IDF_PATH` is a Docker ENV in the
 # official base image, and `/opt/esp/entrypoint.sh` exports `IDF_TOOLS_PATH`
@@ -1275,6 +1321,44 @@ def _container_environment(container_user: str) -> list[str]:
     ]
 
 
+def _vscode_server_host_dir(home: Path | None = None) -> Path:
+    """The host directory bind-mounted as the container's `~/.vscode-server`.
+
+    Pure. `docker-compose.yml` mounts it at the image user's home; the cache
+    is private to the host user, so it is not offered to a uid whose container
+    `$HOME` is `/tmp` (see `_container_home`).
+    """
+    return (home or Path.home()) / VSCODE_SERVER_CACHE
+
+
+def _ensure_vscode_server_host_dir(home: Path | None = None) -> Path | None:
+    """Create the VS Code server cache with the caller's ownership.
+
+    Docker creates a missing bind-mount source as `root:root`, which the
+    container user (the caller's uid) cannot write, so the directory has to
+    exist before the container starts. A directory that is not writable — for
+    example one an earlier container let Docker create — is reported instead
+    of failing later as a VS Code install error. Returns the directory, or
+    None when it is unusable; a caller still starts the container, because the
+    cache is an optimisation and must never block a build.
+    """
+    path = _vscode_server_host_dir(home)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        print(f"warning: {path}: {error}", file=sys.stderr)
+        return None
+    if not os.access(path, os.W_OK | os.X_OK):
+        print(
+            f"warning: {path} is not writable by uid {os.getuid()}; VS Code "
+            "cannot install its server there. Fix it with `sudo chown -R "
+            f"{os.getuid()}:{os.getgid()} {path}`.",
+            file=sys.stderr,
+        )
+        return None
+    return path
+
+
 def compose_run(args: list[str]) -> int:
     """Run a command inside the `dev` service defined by docker-compose.yml.
 
@@ -1293,6 +1377,7 @@ def compose_run(args: list[str]) -> int:
     entrypoint only does this sourcing plus `IDF_GIT_SAFE_DIR`, so nothing else
     is lost for an ephemeral `run --rm` container.
     """
+    _ensure_vscode_server_host_dir()
     container_user = _container_user()
     command = ["docker", "compose", "-f", "docker/docker-compose.yml"]
     if _QUIET:
@@ -1490,6 +1575,7 @@ def cmd_up() -> int:
     if is_in_container():
         print("up: run this on the host; inside use `shell`.", file=sys.stderr)
         return 1
+    _ensure_vscode_server_host_dir()
     return run(_compose_command("up", "-d", DEV_SSH_SERVICE))
 
 
@@ -3450,6 +3536,7 @@ def _ensure_ssh_service() -> tuple[int, int | None]:
     `ssh_port` is None when compose published no port or the container never
     started serving SSH, after printing the reason.
     """
+    _ensure_vscode_server_host_dir()
     rc = run(_compose_command("up", "-d", DEV_SSH_SERVICE))
     if rc != 0:
         return rc, None
@@ -3660,6 +3747,361 @@ def cmd_clion_archive(archive: str | None) -> int:
     print(f"clion-archive: seeded {destination}")
     print(
         "Reconnect CLion; it will reuse this archive instead of downloading."
+    )
+    return 0
+
+
+class _VscodeInstall(NamedTuple):
+    """The parts of a local VS Code install that select a server archive."""
+
+    executable: Path
+    commit: str
+    quality: str
+    arch: str
+
+
+def _vscode_version_fields(output: str) -> tuple[str | None, str | None]:
+    """The commit and platform token in `code --version` output. Pure.
+
+    The output is three lines: the version, the 40-hex commit, and the
+    platform (`x64`, `arm64`, ...). Anything else is not a VS Code CLI, so the
+    commit is only accepted when it has that shape.
+    """
+    lines = [line.strip() for line in output.splitlines() if line.strip()]
+    commit = lines[1] if len(lines) > 1 else ""
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        return None, None
+    arch = (
+        VSCODE_ARCHITECTURES.get(lines[2].lower()) if len(lines) > 2 else None
+    )
+    return commit, arch
+
+
+def _vscode_product_quality(product_file: Path) -> str | None:
+    """The quality named by a VS Code `product.json`, or None. Pure I/O."""
+    try:
+        product = json.loads(product_file.read_text())
+    except (OSError, ValueError):
+        return None
+    quality = product.get("quality")
+    return quality.strip().lower() if isinstance(quality, str) else None
+
+
+def _host_server_arch(machine: str | None = None) -> str | None:
+    """The server archive platform for this host, or None. Pure."""
+    return VSCODE_ARCHITECTURES.get((machine or platform.machine()).lower())
+
+
+def _vscode_install(
+    executable: str, machine: str | None = None
+) -> _VscodeInstall | None:
+    """Read commit, quality and arch from the VS Code at `executable`.
+
+    `code --version` gives the commit and platform, but not the quality, which
+    comes from the installation's `resources/app/product.json` (`<root>/bin/
+    code` -> `<root>/resources/app/product.json`). The quality defaults to
+    stable when that file cannot be read, because a stable client is what the
+    repository's image and docs assume.
+    """
+    try:
+        result = subprocess.run(
+            [executable, "--version"],
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    if result.returncode != 0:
+        return None
+    commit, arch = _vscode_version_fields(result.stdout)
+    arch = arch or _host_server_arch(machine)
+    if commit is None or arch is None:
+        return None
+    root = Path(executable).resolve().parents[1]
+    quality = (
+        _vscode_product_quality(root / "resources" / "app" / "product.json")
+        or "stable"
+    )
+    return _VscodeInstall(Path(executable), commit, quality, arch)
+
+
+def _local_vscode_install(machine: str | None = None) -> _VscodeInstall | None:
+    """The first VS Code CLI on PATH, with its commit, quality and arch."""
+    for name in ("code", "code-insiders"):
+        executable = shutil.which(name)
+        if executable:
+            install = _vscode_install(executable, machine)
+            if install is not None:
+                return install
+    return None
+
+
+def _vscode_quality(value: str) -> tuple[str, str] | None:
+    """The cache folder name and URL segment for a quality. Pure."""
+    return VSCODE_QUALITIES.get(value.strip().lower())
+
+
+def _vscode_server_url(commit: str, arch: str, url_quality: str) -> str:
+    """The commit-specific server archive URL. Pure."""
+    return VSCODE_SERVER_URL.format(
+        commit=commit, arch=arch, quality=url_quality
+    )
+
+
+def _vscode_archive_path(downloads: Path, commit: str, arch: str) -> Path:
+    """The cached host tarball for one commit and platform. Pure."""
+    return downloads / f"vscode-server-linux-{arch}-{commit}.tar.gz"
+
+
+def _vscode_cached_server_dir(
+    cache: Path, folder_quality: str, commit: str
+) -> Path:
+    """The CLI's cache entry for a server, whose `server/` it will reuse. Pure.
+
+    The CLI's DownloadCache treats `<Quality>-<commit>` as present as soon as
+    the directory exists, without checking its contents, so this command must
+    only ever create it whole (see `cmd_vscode_archive`).
+    """
+    return cache / "cli" / "servers" / f"{folder_quality}-{commit}"
+
+
+def _download_progress(done: int, total: int) -> str:
+    """A one-line progress report for a download. Pure."""
+    if total <= 0:
+        return f"{done / 1e6:.1f} MB"
+    return f"{done * 100 // total}% of {total / 1e6:.0f} MB"
+
+
+def _download_file(url: str, destination: Path) -> int:
+    """Stream `url` into `destination` through a sibling `.part` file.
+
+    The download is renamed only once complete, so a broken transfer never
+    looks like a cached archive. `dev.py` is stdlib-only, so `urllib` fetches
+    the URL (following Microsoft's redirect to the CDN) rather than `curl`.
+    """
+    part = destination.with_name(destination.name + ".part")
+    last = -1
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response, \
+                part.open("wb") as stream:
+            total = int(response.headers.get("Content-Length") or 0)
+            done = 0
+            for chunk in iter(lambda: response.read(1 << 20), b""):
+                stream.write(chunk)
+                done += len(chunk)
+                percent = done * 10 // total if total else 0
+                if percent != last:
+                    last = percent
+                    print(
+                        f"vscode-archive: {_download_progress(done, total)}",
+                        file=sys.stderr,
+                        end="\r",
+                    )
+        if last >= 0:
+            print("", file=sys.stderr)
+        os.replace(part, destination)
+    except (OSError, urllib.error.URLError) as error:
+        part.unlink(missing_ok=True)
+        print(f"vscode-archive: download failed: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _extract_server_archive(archive: Path, payload: Path) -> int:
+    """Extract a server tarball's payload into `payload`; 0 on success.
+
+    The archive contains one `vscode-server-linux-<arch>/` directory, which is
+    stripped: the CLI expects the files directly in `<entry>/server`. Members
+    are checked so a malformed archive cannot write outside `payload`, and the
+    tarfile data filter additionally rejects devices and escaping links.
+    """
+    members = []
+    try:
+        with tarfile.open(archive, "r:gz") as tar:
+            for member in tar.getmembers():
+                parts = Path(member.name).parts
+                if len(parts) < 2:
+                    continue  # the archive's single top-level directory
+                if member.name.startswith("/") or ".." in parts:
+                    raise ValueError(f"unsafe member {member.name}")
+                member.name = str(Path(*parts[1:]))
+                members.append(member)
+            tar.extractall(payload, members=members, filter="data")
+    except (OSError, tarfile.TarError, ValueError) as error:
+        print(
+            f"vscode-archive: cannot extract {archive.name}: {error}",
+            file=sys.stderr,
+        )
+        return 1
+    if not members:
+        print(f"vscode-archive: {archive.name} is empty", file=sys.stderr)
+        return 1
+    return 0
+
+
+def _server_archive_commit(payload: Path) -> str | None:
+    """The commit recorded in an extracted server's product.json, or None."""
+    try:
+        product = json.loads((payload / "product.json").read_text())
+    except (OSError, ValueError):
+        return None
+    commit = product.get("commit")
+    return commit if isinstance(commit, str) else None
+
+
+def cmd_vscode_archive(
+    commit: str | None = None,
+    quality: str | None = None,
+    force: bool = False,
+    home: Path | None = None,
+) -> int:
+    """Seed the container's VS Code server cache from a cached tarball.
+
+    Remote-SSH and the Dev Containers extension install the server into the
+    container's `~/.vscode-server`, which `docker-compose.yml` bind-mounts from
+    the host so it survives container recreation. This command fills a fresh
+    cache without waiting for the client's download:
+
+        scripts/dev.py vscode-archive
+        scripts/dev.py vscode-archive --force
+        scripts/dev.py vscode-archive --commit <sha> --quality insider
+
+    The commit, quality and architecture come from the `code` (or
+    `code-insiders`) CLI on PATH, so the seeded server matches the client that
+    will connect. `--commit` overrides the commit and `--quality` the quality;
+    both are needed only when no VS Code CLI is installed.
+
+    The archive is cached in `~/Downloads/vscode-server-linux-<arch>-<commit>
+    .tar.gz` and reused on later runs. It is extracted into a staging
+    directory and renamed into place only after its `product.json` names the
+    requested commit, because the VS Code CLI trusts an existing cache entry
+    without checking it. `--force` replaces an entry that is already there.
+
+    Host-only, like `clion-archive`: it needs the host's Downloads directory
+    and writes the host directory that is bind-mounted into the container.
+    `home` overrides the host home (the tests pass a temporary one).
+    """
+    if is_in_container():
+        print(
+            "vscode-archive: run this on the host. Inside the container use "
+            "`shell`.",
+            file=sys.stderr,
+        )
+        return 1
+
+    install = _local_vscode_install()
+    if commit is None:
+        if install is None:
+            print(
+                "vscode-archive: no VS Code CLI on PATH (code or "
+                "code-insiders); install it, or pass --commit SHA.",
+                file=sys.stderr,
+            )
+            return 1
+        commit = install.commit
+    commit = commit.strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        print(
+            f"vscode-archive: {commit!r} is not a 40-hex commit",
+            file=sys.stderr,
+        )
+        return 1
+
+    quality_name = quality or (install.quality if install else "stable")
+    resolved_quality = _vscode_quality(quality_name)
+    if resolved_quality is None:
+        print(
+            f"vscode-archive: unknown quality {quality_name!r}; use one of "
+            f"{', '.join(sorted(VSCODE_QUALITIES))}.",
+            file=sys.stderr,
+        )
+        return 1
+    folder_quality, url_quality = resolved_quality
+
+    arch = install.arch if install else _host_server_arch()
+    if arch is None:
+        print(
+            "vscode-archive: this host's architecture has no VS Code server "
+            "(supported: x64, arm64, armhf).",
+            file=sys.stderr,
+        )
+        return 1
+
+    cache = _ensure_vscode_server_host_dir(home)
+    if cache is None:
+        return 1
+    entry = _vscode_cached_server_dir(cache, folder_quality, commit)
+    server = entry / "server"
+
+    if server.is_dir() and not force:
+        print(f"vscode-archive: already seeded {server}")
+        print("Reconnect VS Code; it will reuse this server.")
+        return 0
+
+    downloads = (home or Path.home()) / "Downloads"
+    try:
+        downloads.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        print(f"vscode-archive: {downloads}: {error}", file=sys.stderr)
+        return 1
+    archive = _vscode_archive_path(downloads, commit, arch)
+
+    if archive.is_file():
+        print(f"vscode-archive: reusing {archive}")
+    else:
+        url = _vscode_server_url(commit, arch, url_quality)
+        print(f"vscode-archive: downloading {url}", flush=True)
+        print(f"vscode-archive: saving to {archive}", flush=True)
+        if _download_file(url, archive) != 0:
+            return 1
+        print(
+            f"vscode-archive: cached {archive.name} "
+            f"({archive.stat().st_size / 1e6:.0f} MB)"
+        )
+
+    if entry.exists() and not force:
+        print(
+            f"vscode-archive: {entry} exists but has no complete server; "
+            "rerun with --force to replace it.",
+            file=sys.stderr,
+        )
+        return 1
+
+    staging = entry.with_name(f"{entry.name}.staging-{os.getpid()}")
+    shutil.rmtree(staging, ignore_errors=True)
+    try:
+        (staging / "server").mkdir(parents=True)
+        if _extract_server_archive(archive, staging / "server") != 0:
+            return 1
+        seeded = _server_archive_commit(staging / "server")
+        if seeded != commit:
+            print(
+                f"vscode-archive: {archive.name} contains commit {seeded}, "
+                f"expected {commit}; delete it to download it again.",
+                file=sys.stderr,
+            )
+            return 1
+        if not (staging / "server" / "bin" / "code-server").is_file():
+            print(
+                f"vscode-archive: {archive.name} has no "
+                "server/bin/code-server",
+                file=sys.stderr,
+            )
+            return 1
+        # Only now discard the old entry: a failed download or extraction must
+        # leave a working cache alone, because the CLI trusts what it finds.
+        if entry.exists():
+            shutil.rmtree(entry)
+        entry.parent.mkdir(parents=True, exist_ok=True)
+        os.replace(staging, entry)
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+    print(f"vscode-archive: seeded {server}")
+    print(
+        "Reconnect VS Code; it will reuse this server instead of downloading "
+        "it."
     )
     return 0
 
@@ -4483,6 +4925,7 @@ COMMANDS = {
     "shell": cmd_shell,
     "ssh": cmd_ssh,
     "clion-archive": cmd_clion_archive,
+    "vscode-archive": cmd_vscode_archive,
     "clion-compdb": cmd_clion_compdb,
     "clion-manual-test": cmd_clion_manual_test,
     "clion-run-configs": cmd_clion_run_configs,
@@ -4668,6 +5111,27 @@ def _build_parser() -> argparse.ArgumentParser:
         help="CLion-*.tar.gz to copy; omit to use the only one in ~/Downloads",
     )
 
+    vscode_parser = subparsers.choices["vscode-archive"]
+    vscode_parser.add_argument(
+        "--commit",
+        default=None,
+        metavar="SHA",
+        help="40-hex commit to seed; omit to use the commit of the VS Code "
+             "CLI on PATH",
+    )
+    vscode_parser.add_argument(
+        "--quality",
+        default=None,
+        metavar="QUALITY",
+        help="stable, insider, or exploration; omit to use the quality of the "
+             "VS Code CLI on PATH",
+    )
+    vscode_parser.add_argument(
+        "--force",
+        action="store_true",
+        help="replace a server that is already in the cache",
+    )
+
     return parser
 
 
@@ -4681,6 +5145,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         return cmd_wifi(args.args)
     if args.command == "clion-archive":
         return cmd_clion_archive(args.archive)
+    if args.command == "vscode-archive":
+        return cmd_vscode_archive(args.commit, args.quality, args.force)
     if args.command == "build":
         return cmd_build(args.directories, analyzer=args.analyzer)
     if args.command == "test-linux":
