@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Run GCC's analyzer over one ESP-IDF project's compile database.
 
-`dev.py build --analyzer` configures the project with
-`-DTHERMO_GCC_ANALYZER=ON`, which adds `-fanalyzer` and `-Werror` to this
-repository's own C++ targets. This driver then replays only those compile
-commands with `-S -o <devnull>` instead of `-c -o <object>`.
+`dev.py build --analyzer` configures the project's dedicated
+`build_*_analyzer` tree with `-DTHERMO_GCC_ANALYZER=ON`, which adds
+`-fanalyzer` and `-Werror` to this repository's own C++ targets. This driver
+then replays only those compile commands with `-S -o <devnull>` instead of
+`-c -o <object>`.
 
 `-fsyntax-only` would exit earlier, but GCC's analyzer runs on GIMPLE and
 reports nothing with it. `-S` is the first stage that keeps the analyzer's
