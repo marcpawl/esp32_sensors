@@ -204,14 +204,18 @@ services:
     image: marcpawl/esp-idf:20261130a
     pull_policy: missing
 
-    # Root is intentional: module loading and nl80211 need it, and this keeps
-    # sudo out of the image and out of every command run here.
+    # Root is required for the entrypoint to receive the NET_ADMIN, NET_RAW,
+    # and SYS_MODULE capabilities: Docker grants them only to root. The
+    # `docker/wifi-entrypoint.sh` wrapper immediately drops to the owner of
+    # /project with those capabilities ambient, so commands run as the host
+    # user and leave no root-owned files behind, while module loading,
+    # hostapd, and wpa_supplicant still work.
     user: "0:0"
     network_mode: host
 
     # Host networking would otherwise leave the container reporting the host's
     # own name, so a shell in here would look like the host. Pin it so the
-    # prompt reads root@devwifi and the environment is unmistakable.
+    # prompt reads dev@devwifi and the environment is unmistakable.
     hostname: devwifi
     init: true
     stdin_open: true
@@ -235,8 +239,9 @@ services:
 
     # Skip the dev service's sshd: host networking would expose it on the
     # host's loopback interface. The ESP-IDF entrypoint still sets the toolchain
-    # environment for every command.
-    entrypoint: ["/opt/esp/entrypoint.sh"]
+    # environment for every command, but the wrapper runs it as the work tree's
+    # owner instead of root.
+    entrypoint: ["/bin/bash", "/project/docker/wifi-entrypoint.sh"]
     command: ["/bin/bash", "-l"]
 
 volumes:

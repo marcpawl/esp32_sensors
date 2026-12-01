@@ -3244,7 +3244,34 @@ class WifiContainerCommandTests(unittest.TestCase):
         self.assertIn("network_mode: host", text)
         for capability in ("NET_ADMIN", "NET_RAW", "SYS_MODULE"):
             self.assertIn(capability, text)
-        self.assertIn('entrypoint: ["/opt/esp/entrypoint.sh"]', text)
+        self.assertIn(
+            'entrypoint: ["/bin/bash", "/project/docker/wifi-entrypoint.sh"]',
+            text,
+        )
+
+    def test_wifi_entrypoint_drops_to_the_project_owner(self):
+        script = (
+            dev.REPO_ROOT / "docker" / "wifi-entrypoint.sh"
+        ).read_text()
+        self.assertIn("stat -c '%u' /project", script)
+        self.assertIn("stat -c '%g' /project", script)
+        self.assertIn('--reuid="$target_uid"', script)
+        self.assertIn('--regid="$target_gid"', script)
+        self.assertIn("--clear-groups", script)
+        self.assertIn('exec /opt/esp/entrypoint.sh "$@"', script)
+
+    def test_wifi_entrypoint_keeps_the_hwsim_capabilities_ambient(self):
+        script = (
+            dev.REPO_ROOT / "docker" / "wifi-entrypoint.sh"
+        ).read_text()
+        self.assertIn(
+            "--inh-caps=+net_admin,+net_raw,+sys_module", script
+        )
+        self.assertIn(
+            "--ambient-caps=+net_admin,+net_raw,+sys_module", script
+        )
+        for capability in ("net_admin", "net_raw", "sys_module"):
+            self.assertIn(capability, script)
 
     def test_compose_gives_the_wifi_container_its_own_hostname(self):
         # Host networking otherwise reports the host's name, so the prompt
@@ -3261,7 +3288,9 @@ class WifiContainerCommandTests(unittest.TestCase):
                         "dnsmasq", "kmod"):
             self.assertIn(package, text)
 
-    def test_interactive_command_does_not_override_the_root_user(self):
+    def test_interactive_command_leaves_the_drop_to_the_entrypoint(self):
+        # The container must start as root so the wrapper receives the
+        # capabilities; it then drops to the work tree's owner itself.
         self.assertEqual(
             dev._wifi_command([]),
             [
