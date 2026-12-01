@@ -60,8 +60,8 @@ extern "C" void app_main(void)
     };
 
     thermo::espidfcpp::StationConfig station;
-    thermo::espidfcpp::copy_text(station.ssid, kSsid);
-    thermo::espidfcpp::copy_text(station.password, kPassword);
+    station.ssid = kSsid;
+    station.password = kPassword;
 
     thermo::espidfcpp::WifiRadio radio;
     if (check(radio.init(), "init") != Status::success ||

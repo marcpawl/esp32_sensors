@@ -33,7 +33,6 @@
 
 namespace {
 
-using thermo::espidfcpp::copy_text;
 using thermo::espidfcpp::Nvs;
 using thermo::espidfcpp::NvsMode;
 using thermo::espidfcpp::SsidPresence;
@@ -66,8 +65,8 @@ void erase_configuration_keys()
 void set_station_credentials(ConfigurationData& data, char const* ssid,
                              char const* password)
 {
-    copy_text(data.wifi_.station_.ssid, ssid);
-    copy_text(data.wifi_.station_.password, password);
+    data.wifi_.station_.ssid = ssid;
+    data.wifi_.station_.password = password;
 }
 
 }  // namespace

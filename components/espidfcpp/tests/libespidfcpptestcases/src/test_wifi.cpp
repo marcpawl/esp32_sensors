@@ -25,7 +25,6 @@
 namespace {
 
 using thermo::espidfcpp::AccessPointConfig;
-using thermo::espidfcpp::copy_text;
 using thermo::espidfcpp::SsidPresence;
 using thermo::espidfcpp::SsidVisibility;
 using thermo::espidfcpp::StationConfig;
@@ -45,8 +44,8 @@ AccessPointConfig make_ap_config()
 StationConfig make_station_config()
 {
     StationConfig config;
-    copy_text(config.ssid, "home-net");
-    copy_text(config.password, "hunter2hunter2");
+    config.ssid = "home-net";
+    config.password = "hunter2hunter2";
     return config;
 }
 

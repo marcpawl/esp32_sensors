@@ -25,7 +25,6 @@
 
 namespace {
 
-using thermo::espidfcpp::copy_text;
 using thermo::espidfcpp::SsidVisibility;
 using thermo::espidfcpp::WifiRadio;
 using thermo::logic::ConfigurationData;
@@ -44,8 +43,8 @@ constexpr char kStationPassword[] = "home-secret";
 void set_station_credentials(ConfigurationData& data, char const* ssid,
                              char const* password)
 {
-    copy_text(data.wifi_.station_.ssid, ssid);
-    copy_text(data.wifi_.station_.password, password);
+    data.wifi_.station_.ssid = ssid;
+    data.wifi_.station_.password = password;
 }
 
 }  // namespace
@@ -114,7 +113,7 @@ TEST_CASE("wifi configuration: an empty station SSID skips the station",
 
     ConfigurationData data;
     data.wifi_.access_point_.ssid = kApSsid;
-    copy_text(data.wifi_.station_.password, kStationPassword);
+    data.wifi_.station_.password = kStationPassword;
     WifiRadio radio;
 
     TEST_ASSERT_EQUAL(ESP_OK, configure_wifi(radio, data));
