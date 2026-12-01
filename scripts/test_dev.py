@@ -5277,6 +5277,15 @@ class TidyGateTests(unittest.TestCase):
         tidy = workflow.index("python3 ./scripts/dev.py clang-tidy")
         self.assertLess(build, tidy)
 
+    def test_ci_needs_no_clean_between_the_gates(self):
+        # The analyzer owns separate build_*_analyzer trees, so it neither
+        # disturbs the sanitizer build nor depends on it (issue #193).
+        workflow = (
+            dev.REPO_ROOT / ".github" / "workflows" / "ci.yml"
+        ).read_text()
+        self.assertIn("python3 ./scripts/dev.py build --analyzer", workflow)
+        self.assertNotIn("python3 ./scripts/dev.py clean", workflow)
+
 
 class StagedFormatCheckTests(unittest.TestCase):
     """`format-check-staged` must reproduce the style `format` would apply.
