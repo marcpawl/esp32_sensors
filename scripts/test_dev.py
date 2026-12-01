@@ -26,6 +26,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from unittest import mock
@@ -3804,6 +3805,255 @@ class VscodeServerPersistenceTests(unittest.TestCase):
                     dev, "_ensure_vscode_server_host_dir") as ensured:
             self.assertEqual(dev._ensure_ssh_service(), (0, 2222))
         ensured.assert_called_once_with()
+
+
+class VscodeArchiveTests(unittest.TestCase):
+    """`dev.py vscode-archive` seeds the VS Code server cache from a tarball.
+
+    The VS Code CLI treats `cli/servers/<Quality>-<commit>` as installed as
+    soon as the directory exists, without checking it, so the command must
+    only create a complete entry and must never trust a mismatched archive.
+    """
+
+    COMMIT = "661626d0e72f97806550790a98fb87116c9db825"
+
+    def _archive(
+        self, directory: Path, commit: str, name: str | None = None
+    ) -> Path:
+        """A minimal server tarball, shaped like the CDN's."""
+        name = name or f"vscode-server-linux-x64-{commit}.tar.gz"
+        path = directory / name
+        files = {
+            "product.json": json.dumps(
+                {"commit": commit, "quality": "stable"}
+            ),
+            "bin/code-server": "#!/bin/sh\nexit 0\n",
+        }
+        with tarfile.open(path, "w:gz") as tar:
+            for member, text in files.items():
+                data = text.encode()
+                info = tarfile.TarInfo(f"vscode-server-linux-x64/{member}")
+                info.size = len(data)
+                info.mode = 0o755
+                tar.addfile(info, io.BytesIO(data))
+        return path
+
+    def _seed(self, home: Path, **kwargs) -> tuple[int, str, str]:
+        """Run the command against a temporary home, capturing its output."""
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = dev.cmd_vscode_archive(home=home, **kwargs)
+        return rc, out.getvalue(), err.getvalue()
+
+    def _server(self, home: Path) -> Path:
+        return (
+            home / dev.VSCODE_SERVER_CACHE / "cli" / "servers"
+            / f"Stable-{self.COMMIT}" / "server"
+        )
+
+    def test_is_registered_and_has_help(self):
+        self.assertIn("vscode-archive", dev.COMMANDS)
+        self.assertIs(
+            dev.COMMANDS["vscode-archive"], dev.cmd_vscode_archive
+        )
+        self.assertTrue((dev.cmd_vscode_archive.__doc__ or "").strip())
+
+    def test_help_names_its_options(self):
+        output = subprocess.run(
+            (sys.executable, str(dev.REPO_ROOT / "scripts" / "dev.py"),
+             "vscode-archive", "--help"),
+            cwd=dev.REPO_ROOT, capture_output=True, text=True, check=True,
+        ).stdout
+        for option in ("--commit", "--quality", "--force"):
+            self.assertIn(option, output)
+
+    def test_url_is_the_commit_specific_archive(self):
+        self.assertEqual(
+            dev._vscode_server_url(self.COMMIT, "x64", "stable"),
+            "https://update.code.visualstudio.com/commit:"
+            f"{self.COMMIT}/server-linux-x64/stable",
+        )
+
+    def test_quality_names_match_the_cli_cache_and_url(self):
+        self.assertEqual(dev._vscode_quality("stable"), ("Stable", "stable"))
+        self.assertEqual(
+            dev._vscode_quality("Insider"), ("Insiders", "insider")
+        )
+        self.assertEqual(
+            dev._vscode_quality("insiders"), ("Insiders", "insider")
+        )
+        self.assertEqual(
+            dev._vscode_quality("exploration"),
+            ("Exploration", "exploration"),
+        )
+        self.assertIsNone(dev._vscode_quality("nightly"))
+
+    def test_version_output_gives_commit_and_platform(self):
+        output = f"1.148.0\n{self.COMMIT}\nx64\n"
+        self.assertEqual(
+            dev._vscode_version_fields(output), (self.COMMIT, "x64")
+        )
+        self.assertEqual(dev._vscode_version_fields("garbage"), (None, None))
+
+    def test_architecture_tokens(self):
+        self.assertEqual(dev._host_server_arch("x86_64"), "x64")
+        self.assertEqual(dev._host_server_arch("aarch64"), "arm64")
+        self.assertIsNone(dev._host_server_arch("riscv64"))
+
+    def test_archive_and_cache_paths(self):
+        downloads = Path("/d")
+        self.assertEqual(
+            dev._vscode_archive_path(downloads, self.COMMIT, "x64"),
+            downloads / f"vscode-server-linux-x64-{self.COMMIT}.tar.gz",
+        )
+        self.assertEqual(
+            dev._vscode_cached_server_dir(Path("/c"), "Stable", self.COMMIT),
+            Path("/c") / "cli" / "servers" / f"Stable-{self.COMMIT}",
+        )
+
+    def test_install_uses_the_cli_and_its_product_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "bin").mkdir()
+            executable = root / "bin" / "code"
+            executable.write_text("#!/bin/sh\n")
+            product = root / "resources" / "app"
+            product.mkdir(parents=True)
+            (product / "product.json").write_text(
+                json.dumps({"quality": "insider"})
+            )
+            completed = subprocess.CompletedProcess(
+                [str(executable)], 0,
+                f"1.148.0\n{self.COMMIT}\nx64\n", "",
+            )
+            with mock.patch.object(
+                    dev.subprocess, "run", return_value=completed):
+                install = dev._vscode_install(str(executable))
+        self.assertEqual(install.commit, self.COMMIT)
+        self.assertEqual(install.quality, "insider")
+        self.assertEqual(install.arch, "x64")
+
+    def test_seeds_from_a_cached_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            downloads = home / "Downloads"
+            downloads.mkdir()
+            archive = self._archive(downloads, self.COMMIT)
+            with mock.patch.object(dev, "_download_file") as downloader:
+                rc, out, err = self._seed(home, commit=self.COMMIT)
+        self.assertEqual(rc, 0, err)
+        downloader.assert_not_called()
+        self.assertIn(f"reusing {archive}", out)
+        self.assertIn("seeded", out)
+
+    def test_seeds_the_payload_without_the_archive_root(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "Downloads").mkdir()
+            self._archive(home / "Downloads", self.COMMIT)
+            rc, _, err = self._seed(home, commit=self.COMMIT)
+            self.assertEqual(rc, 0, err)
+            server = self._server(home)
+            self.assertTrue((server / "bin" / "code-server").is_file())
+            self.assertTrue((server / "product.json").is_file())
+            self.assertFalse((server / "vscode-server-linux-x64").exists())
+            # No staging directory may be left behind.
+            self.assertEqual(
+                [p.name for p in server.parent.parent.iterdir()
+                 if ".staging-" in p.name],
+                [],
+            )
+
+    def test_downloads_when_no_archive_is_cached(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+
+            def download(url, destination):
+                self.assertEqual(
+                    url, dev._vscode_server_url(self.COMMIT, "x64", "stable")
+                )
+                self._archive(
+                    destination.parent, self.COMMIT, destination.name
+                )
+                return 0
+
+            with mock.patch.object(
+                        dev, "_download_file", side_effect=download), \
+                    mock.patch.object(
+                        dev, "_host_server_arch", return_value="x64"):
+                rc, out, err = self._seed(home, commit=self.COMMIT)
+            self.assertEqual(rc, 0, err)
+            self.assertIn("downloading", out)
+            self.assertTrue((self._server(home) / "product.json").is_file())
+
+    def test_a_seeded_server_is_reused_without_downloading(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "Downloads").mkdir()
+            self._archive(home / "Downloads", self.COMMIT)
+            with mock.patch.object(dev, "_download_file") as downloader:
+                self._seed(home, commit=self.COMMIT)
+                rc, out, err = self._seed(home, commit=self.COMMIT)
+        self.assertEqual(rc, 0, err)
+        downloader.assert_not_called()
+        self.assertIn("already seeded", out)
+
+    def test_refuses_an_archive_for_another_commit(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "Downloads").mkdir()
+            self._archive(
+                home / "Downloads", "0" * 40,
+                f"vscode-server-linux-x64-{self.COMMIT}.tar.gz",
+            )
+            rc, _, err = self._seed(home, commit=self.COMMIT)
+            self.assertEqual(rc, 1)
+            self.assertIn("contains commit", err)
+            # The cache entry must not appear: the CLI would trust it.
+            self.assertFalse(self._server(home).parent.exists())
+
+    def test_force_replaces_an_incomplete_entry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "Downloads").mkdir()
+            self._archive(home / "Downloads", self.COMMIT)
+            entry = self._server(home).parent
+            entry.mkdir(parents=True)
+            (entry / "junk").write_text("broken")
+            rc, _, err = self._seed(home, commit=self.COMMIT)
+            self.assertEqual(rc, 1)
+            self.assertIn("--force", err)
+            rc, _, err = self._seed(home, commit=self.COMMIT, force=True)
+            self.assertEqual(rc, 0, err)
+            self.assertFalse((entry / "junk").exists())
+            self.assertTrue((entry / "server" / "product.json").is_file())
+
+    def test_refuses_to_run_inside_the_container(self):
+        err = io.StringIO()
+        with mock.patch.object(
+                dev, "is_in_container", return_value=True), \
+                redirect_stderr(err):
+            rc = dev.cmd_vscode_archive(home=Path("/nonexistent"))
+        self.assertEqual(rc, 1)
+        self.assertIn("run this on the host", err.getvalue())
+
+    def test_requires_a_commit_when_no_cli_is_installed(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(
+                    dev, "_local_vscode_install", return_value=None):
+            err = io.StringIO()
+            with redirect_stderr(err):
+                rc = dev.cmd_vscode_archive(home=Path(tmp))
+        self.assertEqual(rc, 1)
+        self.assertIn("--commit", err.getvalue())
+
+    def test_rejects_a_commit_that_is_not_hex(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            err = io.StringIO()
+            with redirect_stderr(err):
+                rc = dev.cmd_vscode_archive(home=Path(tmp), commit="main")
+        self.assertEqual(rc, 1)
+        self.assertIn("40-hex", err.getvalue())
 
 
 class WifiContainerCommandTests(unittest.TestCase):
