@@ -16,6 +16,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include "espidfcpp/http_server.hpp"
 #include "espidfcpp/wifi.hpp"
 #include "logic/board.hpp"
 #include "logic/configuration_data.hpp"
@@ -55,6 +56,10 @@ class Application {
     Mode mode_{Mode::kInvalid};
     ConfigurationData configuration_data_;
     espidfcpp::WifiRadio wifi_radio_;
+
+    // Maximum size of http pages.
+    constexpr static size_t http_server_body_size = 4096;
+    espidfcpp::HttpServer<http_server_body_size> http_server_;
     LedTask led_task_;
 };
 

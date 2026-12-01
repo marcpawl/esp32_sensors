@@ -25,6 +25,9 @@ constexpr char kAccessPointVisibility[] = "ap_visibility";
 constexpr char kStationSsid[] = "sta_ssid";
 constexpr char kStationPassword[] = "sta_pass";
 
+constexpr char kAccessPointSsid_default[] = "thermo";
+constexpr char kAccessPointPassword_default[] = "thermo";
+
 }  // namespace
 
 ConfigurationData read_configuration_data()
@@ -37,8 +40,8 @@ ConfigurationData read_configuration_data()
 
     ConfigurationData data;
     espidfcpp::Nvs<espidfcpp::NvsMode::Read> nvs(kNamespace);
-    data.wifi_.access_point_.ssid = nvs.read<32>(kAccessPointSsid, "");
-    data.wifi_.access_point_.password = nvs.read<64>(kAccessPointPassword, "");
+    data.wifi_.access_point_.ssid = nvs.read<32>(kAccessPointSsid, kAccessPointSsid_default);
+    data.wifi_.access_point_.password = nvs.read<64>(kAccessPointPassword, kAccessPointPassword_default);
     data.wifi_.access_point_.channel = nvs.read<std::uint8_t>(
         kAccessPointChannel, data.wifi_.access_point_.channel);
     data.wifi_.access_point_.max_connections = nvs.read<std::uint8_t>(

@@ -45,21 +45,27 @@ class WifiRadio {
     // Configures and starts the SoftAP from `config`. If the AP is already
     // running it is stopped and restarted with the new configuration. A failed
     // start leaves the AP reported as stopped.
-    esp_err_t start_ap(AccessPointConfig const& config) noexcept;
+    [[nodiscard]] esp_err_t start_ap(AccessPointConfig const& config) noexcept;
 
     // Stops the SoftAP. Succeeds if the AP was not running. The station, if
     // running, is unaffected.
-    esp_err_t stop_ap() noexcept;
+    [[nodiscard]] esp_err_t stop_ap() noexcept;
 
     // Configures the station from `config` and starts it connecting. If the
     // station is already running it is disconnected and restarted with the
     // new configuration. An empty SSID is rejected with `ESP_ERR_INVALID_ARG`.
     // A failed start leaves the station reported as stopped.
-    esp_err_t start_station(StationConfig const& config) noexcept;
+    [[nodiscard]] esp_err_t start_station(StationConfig const& config) noexcept;
 
     // Disconnects and stops the station interface. Succeeds if it was not
     // running. The AP, if running, is unaffected.
-    esp_err_t stop_station() noexcept;
+    [[nodiscard]] esp_err_t stop_station() noexcept;
+
+    // Are we currently connected and acting as a station?
+    [[nodiscard]] constexpr bool is_station_active_() const noexcept
+    {
+        return station_enabled_ == InterfaceState::active;
+    }
 
   private:
     enum class InterfaceState : std::uint8_t { inactive = 0, active };

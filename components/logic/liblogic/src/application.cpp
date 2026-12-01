@@ -40,12 +40,7 @@ void Application::initialize_state()
 
     configuration_data_ = read_configuration_data();
 
-    esp_err_t const wifi_err = configure_wifi(wifi_radio_, configuration_data_);
-    if (wifi_err != ESP_OK) {
-        ESP_LOGE(kTag, "WiFi configuration failed: %s",
-                 esp_err_to_name(wifi_err));
-        std::abort();
-    }
+    wifi_radio_.init();
 
     auto after = std::chrono::steady_clock::now();
     auto duration = after - before;
@@ -65,6 +60,25 @@ void Application::initialize_state()
 
     led_task_.set_state(LedState::kConfig);
 
+    esp_err_t error = wifi_radio_.start_ap(configuration_data_.wifi_.access_point_);
+    if (error != ESP_OK) {
+        ESP_LOGE(kTag, "Failed to start AP");
+        logic::reboot();
+    }
+    ESP_LOGI(kTag, "AP started %s", configuration_data_.wifi_.access_point_.ssid);
+
+    // Try to have the station connect, failure is acceptable since the remote
+    // device might not be available.
+    error = wifi_radio_.start_station(configuration_data_.wifi_.station_);
+    if (error == ESP_OK) {
+        ESP_LOGI(kTag, "Wifi station started %s", configuration_data_.wifi_.station_.ssid);
+    } else {
+        ESP_LOGW(kTag, "Failed to start station");
+    }
+
+    http_server_.set_port(8080);
+    http_server_.register_route("/", config_web_page);
+
     do {
         espidfcpp::vTaskDelay(std::chrono::seconds{5});
     } while (false);
@@ -75,6 +89,13 @@ void Application::initialize_state()
 {
     ESP_LOGI(kTag, "run_state");
     led_task_.set_state(LedState::kRun);
+
+    esp_err_t error = wifi_radio_.start_station(configuration_data_.wifi_.station_);
+    if (error != ESP_OK) {
+        char err_buf[64];
+        ESP_LOGE(kTag, "Failed to start station %d %s", error, esp_err_to_name_r(error, err_buf, sizeof(err_buf)));
+    }
+
     do {
         espidfcpp::vTaskDelay(std::chrono::seconds{5});
     } while (false);
