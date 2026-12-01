@@ -36,6 +36,11 @@ State const& state() noexcept
     return mutable_state();
 }
 
+void fail_init() noexcept
+{
+    mutable_state().init_fails = true;
+}
+
 void fail_stop() noexcept
 {
     mutable_state().stop_fails = true;
@@ -61,14 +66,27 @@ void fail_connect() noexcept
     mutable_state().connect_fails = true;
 }
 
+void fail_create_ap_netif() noexcept
+{
+    mutable_state().create_ap_netif_fails = true;
+}
+
+void fail_create_station_netif() noexcept
+{
+    mutable_state().create_station_netif_fails = true;
+}
+
 void clear_failures() noexcept
 {
     State& state = mutable_state();
+    state.init_fails = false;
     state.stop_fails = false;
     state.deinit_fails = false;
     state.disconnect_fails = false;
     state.set_config_fails = false;
     state.connect_fails = false;
+    state.create_ap_netif_fails = false;
+    state.create_station_netif_fails = false;
 }
 
 }  // namespace thermo::wifi_stub
@@ -78,6 +96,9 @@ extern "C" esp_err_t esp_wifi_init(const wifi_init_config_t* config)
     (void)config;
     auto& state = thermo::wifi_stub::mutable_state();
     ++state.init_calls;
+    if (state.init_fails) {
+        return ESP_FAIL;
+    }
     state.initialized = true;
     return ESP_OK;
 }
@@ -167,13 +188,21 @@ extern "C" esp_err_t esp_wifi_connect(void)
 
 extern "C" esp_netif_t* esp_netif_create_default_wifi_ap(void)
 {
-    ++thermo::wifi_stub::mutable_state().create_ap_netif_calls;
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.create_ap_netif_calls;
+    if (state.create_ap_netif_fails) {
+        return nullptr;
+    }
     return reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::ap_netif);
 }
 
 extern "C" esp_netif_t* esp_netif_create_default_wifi_sta(void)
 {
-    ++thermo::wifi_stub::mutable_state().create_station_netif_calls;
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.create_station_netif_calls;
+    if (state.create_station_netif_fails) {
+        return nullptr;
+    }
     return reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::station_netif);
 }
 
