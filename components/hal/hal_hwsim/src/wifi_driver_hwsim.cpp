@@ -207,10 +207,12 @@ Result start_station(wifi_sta_config_t const& config) noexcept
         return Result::failure;
     }
 
-    std::string body =
-        std::string{"ctrl_interface="} + kSupplicantControl +
-        "\nctrl_interface_group=0\nupdate_config=1\nnetwork={\n    ssid=\"" +
-        quoted(ssid) + "\"\n";
+    // No `ctrl_interface_group`: the hwsim flow runs as the work tree's owner,
+    // so wpa_supplicant cannot chown the control socket to group 0. Left
+    // unset, it keeps the caller's group, which wpa_cli shares.
+    std::string body = std::string{"ctrl_interface="} + kSupplicantControl +
+                       "\nupdate_config=1\nnetwork={\n    ssid=\"" +
+                       quoted(ssid) + "\"\n";
     if (password.empty()) {
         body += "    key_mgmt=NONE\n";
     } else {
