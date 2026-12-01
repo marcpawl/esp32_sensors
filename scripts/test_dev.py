@@ -248,6 +248,70 @@ class TidyFailureFilterTests(unittest.TestCase):
         self.assertEqual(dev._filter_tidy_failure([]), [])
 
 
+class UnittestFailureFilterTests(unittest.TestCase):
+    """`_filter_unittest_failure` — failing tests only, tracebacks included."""
+
+    def test_drops_progress_and_keeps_from_the_first_block(self):
+        lines = [
+            "test_a (m.C.test_a) ... ok",
+            "test_b (m.C.test_b) ... FAIL",
+            "",
+            "==============================================================",
+            "FAIL: test_b (m.C.test_b)",
+            "--------------------------------------------------------------",
+            "Traceback (most recent call last):",
+            '  File "x.py", line 1, in test_b',
+            "AssertionError: 1 != 2",
+            "",
+            "--------------------------------------------------------------",
+            "Ran 2 tests in 0.1s",
+            "",
+            "FAILED (failures=1)",
+        ]
+        self.assertEqual(dev._filter_unittest_failure(lines), lines[4:])
+
+    def test_keeps_error_blocks(self):
+        lines = [
+            "test_a (m.C.test_a) ... ERROR",
+            "ERROR: test_a (m.C.test_a)",
+            "Traceback (most recent call last):",
+            "ModuleNotFoundError: no module named 'x'",
+            "Ran 1 test in 0.1s",
+            "FAILED (errors=1)",
+        ]
+        self.assertEqual(dev._filter_unittest_failure(lines), lines[1:])
+
+    def test_a_crash_falls_back_to_the_tail(self):
+        lines = [
+            "test_a (m.C.test_a) ... ",
+            "Segmentation fault (core dumped)",
+        ]
+        self.assertEqual(
+            dev._filter_unittest_failure(lines),
+            [f"(no failure marker; last {len(lines)} line(s))", *lines],
+        )
+
+    def test_an_empty_stream_filters_to_nothing(self):
+        self.assertEqual(dev._filter_unittest_failure([]), [])
+
+
+class UnittestCountTests(unittest.TestCase):
+    """`_unittest_count` — the `N tests` detail of a self-check summary."""
+
+    def test_parses_the_ran_line(self):
+        self.assertEqual(
+            dev._unittest_count(["Ran 493 tests in 14.3s"]), "493 tests"
+        )
+
+    def test_a_single_test_is_singular(self):
+        self.assertEqual(
+            dev._unittest_count(["Ran 1 test in 0.1s"]), "1 test"
+        )
+
+    def test_missing_count_falls_back_to_a_bare_noun(self):
+        self.assertEqual(dev._unittest_count([]), "tests")
+
+
 class PluralTests(unittest.TestCase):
     """`_plural` — the count detail in a summary line."""
 
@@ -438,6 +502,23 @@ class QuietSummaryTests(unittest.TestCase):
         self.assertRegex(
             out.getvalue(), r"^test-linux: ok \(1 suite, .+\)\n$"
         )
+
+    def test_self_check(self):
+        out = io.StringIO()
+        with (
+            mock.patch.object(dev, "is_in_container", return_value=False),
+            mock.patch.object(
+                dev, "_capture",
+                return_value=(0, ["Ran 493 tests in 14.3s"]),
+            ) as capture,
+            redirect_stdout(out),
+        ):
+            self.assertEqual(dev.cmd_self_check(), 0)
+        self.assertRegex(
+            out.getvalue(), r"^self-check: ok \(493 tests, .+\)\n$"
+        )
+        # Quiet mode drops -v: the progress lines would only be filtered out.
+        self.assertNotIn("-v", capture.call_args.args[0])
 
 
 class BuildShellCommandTests(unittest.TestCase):

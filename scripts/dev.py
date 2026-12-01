@@ -1152,6 +1152,35 @@ def _filter_unity_failure(lines: list[str]) -> list[str]:
     return kept or _tail_of(lines)
 
 
+_UNITTEST_FAILURE = re.compile(r"^(?:FAIL|ERROR): ")
+_UNITTEST_COUNT = re.compile(r"^Ran (\d+) tests? in ")
+
+
+def _filter_unittest_failure(lines: list[str]) -> list[str]:
+    """Only the failing tests and their tracebacks. Pure (testable).
+
+    `unittest` prints a progress line per test and then, after a rule, one
+    `FAIL: test_x (module.Class)` or `ERROR: ...` block per failure with its
+    traceback, ending in `Ran N tests` and a `FAILED (...)` summary. Everything
+    from the first block onwards is the failure; the progress lines above it
+    are dropped. A runner that dies before reporting has no block, so its tail
+    is kept.
+    """
+    for index, line in enumerate(lines):
+        if _UNITTEST_FAILURE.match(line):
+            return lines[index:]
+    return _tail_of(lines)
+
+
+def _unittest_count(lines: list[str]) -> str:
+    """The `N tests` detail of a `self-check` summary. Pure (testable)."""
+    for line in reversed(lines):
+        match = _UNITTEST_COUNT.match(line)
+        if match is not None:
+            return _plural(int(match.group(1)), "test")
+    return "tests"
+
+
 def _report_failure(
     label: str,
     returncode: int,
@@ -2398,7 +2427,23 @@ def cmd_self_check() -> int:
             file=sys.stderr,
         )
         return 1
-    return run(["python3", "-m", "unittest", "-v", *SELF_CHECK_MODULES])
+    args = ["python3", "-m", "unittest"]
+    if not _quiet():
+        # A human at a terminal keeps the per-test progress; quiet mode drops
+        # it, so the verbose flag would only enlarge a crash fallback.
+        args.append("-v")
+    args.extend(SELF_CHECK_MODULES)
+    if not _quiet():
+        return run(args)
+    started = time.monotonic()
+    rc, lines = _capture(args, "self-check")
+    if rc != 0:
+        _report_failure("self-check", rc, lines, _filter_unittest_failure)
+        return rc
+    _report_success(
+        "self-check", _unittest_count(lines), time.monotonic() - started
+    )
+    return 0
 
 
 def _format_scopes(arguments: list[str]) -> list[Path] | None:
@@ -4569,6 +4614,7 @@ def _build_parser() -> argparse.ArgumentParser:
         )
 
     _add_output_flags(subparsers.choices["pycodestyle"])
+    _add_output_flags(subparsers.choices["self-check"])
 
     clean_parser = subparsers.choices["clean"]
     clean_parser.add_argument(
