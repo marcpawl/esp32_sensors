@@ -1,0 +1,162 @@
+// Application of a posted configuration form (§5.1.1).
+//
+// Pure merge and parse logic: no NVS access and no ESP-IDF dependency, so the
+// host tests exercise exactly what Configure mode runs.
+#include "logic/configuration_submission.hpp"
+
+// NOLINTBEGIN
+#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#pragma GCC diagnostic pop
+// NOLINTEND
+
+#include <string_view>
+
+#include <cstddef>
+#include <cstdint>
+
+#include "espidfcpp/wifi_types.hpp"
+#include "logic/configuration_page.hpp"
+#include "utility/static_string.hpp"
+
+namespace thermo::logic::configuration_submission {
+namespace {
+
+using espidfcpp::HttpField;
+using espidfcpp::HttpRequest;
+
+void add_error(ConfigurationErrors& errors, ConfigurationField field,
+               std::string_view message) noexcept
+{
+    // One message per field: `validate_configuration()` may repeat a parse
+    // error, and the page only needs the first.
+    for (const auto& error : errors) {
+        if (error.field == field) {
+            return;
+        }
+    }
+    errors.try_push_back(ConfigurationError{field, message});
+}
+
+template<std::size_t N>
+void assign_text(thermo::utility::static_string<N>& destination,
+                 std::string_view value, ConfigurationField field,
+                 std::string_view message, ConfigurationErrors& errors) noexcept
+{
+    // The form field is larger than some configuration fields, so a long value
+    // must be reported rather than asserted on by `static_string`.
+    if (value.size() > N) {
+        add_error(errors, field, message);
+        return;
+    }
+    destination.clear();
+    destination.append(value.data(), value.size());
+}
+
+void apply_text(ConfigurationData& candidate, ConfigurationField field,
+                std::string_view value, ConfigurationErrors& errors) noexcept
+{
+    auto& access_point = candidate.wifi_.access_point_;
+    auto& station = candidate.wifi_.station_;
+    switch (field) {
+        case ConfigurationField::kAccessPointSsid:
+            assign_text(access_point.ssid, value, field, kSsidMessage, errors);
+            break;
+        case ConfigurationField::kAccessPointPassword:
+            assign_text(access_point.password, value, field, kPasswordMessage,
+                        errors);
+            break;
+        case ConfigurationField::kStationSsid:
+            assign_text(station.ssid, value, field, kStationSsidMessage,
+                        errors);
+            break;
+        case ConfigurationField::kStationPassword:
+            assign_text(station.password, value, field, kPasswordMessage,
+                        errors);
+            break;
+        case ConfigurationField::kAccessPointChannel:
+        case ConfigurationField::kAccessPointVisibility:
+            // Handled by `apply_value`; unreachable here.
+            break;
+    }
+}
+
+void apply_value(ConfigurationData& candidate, ConfigurationField field,
+                 std::string_view value, ConfigurationErrors& errors) noexcept
+{
+    auto& access_point = candidate.wifi_.access_point_;
+    switch (field) {
+        case ConfigurationField::kAccessPointChannel: {
+            const auto channel = espidfcpp::parse_int<std::uint8_t>(value);
+            if (!channel) {
+                add_error(errors, field, kChannelMessage);
+                return;
+            }
+            access_point.channel = *channel;
+            return;
+        }
+        case ConfigurationField::kAccessPointVisibility:
+            if (value == "visible") {
+                access_point.visibility = espidfcpp::SsidVisibility::visible;
+            } else if (value == "hidden") {
+                access_point.visibility = espidfcpp::SsidVisibility::hidden;
+            } else {
+                add_error(errors, field, kVisibilityMessage);
+            }
+            return;
+        case ConfigurationField::kAccessPointSsid:
+        case ConfigurationField::kAccessPointPassword:
+        case ConfigurationField::kStationSsid:
+        case ConfigurationField::kStationPassword:
+            apply_text(candidate, field, value, errors);
+            return;
+    }
+}
+
+}  // namespace
+
+ConfigurationSubmission apply_submission(ConfigurationData const& current,
+                                         HttpRequest const& request) noexcept
+{
+    ConfigurationSubmission result;
+    result.candidate = current;
+
+    if (request.fields_truncated) {
+        result.status = SubmissionStatus::kMalformed;
+        return result;
+    }
+
+    std::uint8_t seen = 0;
+    for (const HttpField& field : request.fields) {
+        const std::string_view name(field.name.c_str(), field.name.size());
+        const std::string_view value(field.value.c_str(), field.value.size());
+
+        const auto parsed =
+            configuration_page::configuration_field_from_name(name);
+        if (!parsed) {
+            result.status = SubmissionStatus::kMalformed;
+            return result;
+        }
+
+        const auto index = static_cast<std::size_t>(*parsed);
+        const auto bit = static_cast<std::uint8_t>(std::uint8_t{1} << index);
+        if ((seen & bit) != 0) {
+            result.status = SubmissionStatus::kMalformed;
+            return result;
+        }
+        seen = static_cast<std::uint8_t>(seen | bit);
+
+        result.changed_fields.push_back(*parsed);
+        apply_value(result.candidate, *parsed, value, result.errors);
+    }
+
+    const auto validation = validate_configuration(result.candidate);
+    for (const auto& error : validation.errors) {
+        add_error(result.errors, error.field, error.message);
+    }
+
+    result.status = result.errors.empty() ? SubmissionStatus::kOk
+                                          : SubmissionStatus::kInvalid;
+    return result;
+}
+
+}  // namespace thermo::logic::configuration_submission

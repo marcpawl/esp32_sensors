@@ -33,7 +33,6 @@ ConfigurationData make_valid()
     data.wifi_.access_point_.ssid = "Thermo";
     data.wifi_.access_point_.password = "thermo12";
     data.wifi_.access_point_.channel = 6;
-    data.wifi_.access_point_.max_connections = 4;
     data.wifi_.access_point_.visibility = SsidVisibility::visible;
     data.wifi_.station_.ssid = "";
     data.wifi_.station_.password = "";
@@ -150,29 +149,6 @@ TEST_CASE("configuration validation: channel boundaries",
     TEST_ASSERT_FALSE(validate_configuration(data).ok());
 }
 
-// --- Access point client limit ----------------------------------------------
-
-TEST_CASE("configuration validation: max connections boundaries",
-          "[configuration_validation]")
-{
-    auto data = make_valid();
-    data.wifi_.access_point_.max_connections = static_cast<std::uint8_t>(
-        thermo::logic::kMinAccessPointConnections - 1);
-    TEST_ASSERT_FALSE(validate_configuration(data).ok());
-
-    data.wifi_.access_point_.max_connections =
-        thermo::logic::kMinAccessPointConnections;
-    TEST_ASSERT_TRUE(validate_configuration(data).ok());
-
-    data.wifi_.access_point_.max_connections =
-        thermo::logic::kMaxAccessPointConnections;
-    TEST_ASSERT_TRUE(validate_configuration(data).ok());
-
-    data.wifi_.access_point_.max_connections = static_cast<std::uint8_t>(
-        thermo::logic::kMaxAccessPointConnections + 1);
-    TEST_ASSERT_FALSE(validate_configuration(data).ok());
-}
-
 // --- Access point visibility -------------------------------------------------
 
 TEST_CASE("configuration validation: both visibility values are accepted",
@@ -269,24 +245,21 @@ TEST_CASE("configuration validation: every bad field is reported",
     data.wifi_.access_point_.ssid = "";
     data.wifi_.access_point_.password = "";
     data.wifi_.access_point_.channel = 0;
-    data.wifi_.access_point_.max_connections = 0;
     data.wifi_.access_point_.visibility = static_cast<SsidVisibility>(7);
     data.wifi_.station_.ssid = "OfficeWiFi";
     data.wifi_.station_.password = "";
 
     const auto result = validate_configuration(data);
     TEST_ASSERT_FALSE(result.ok());
-    // Every invalid field is reported: AP SSID, AP password, channel, client
-    // limit, visibility, and the station password (the station SSID is set but
-    // its password is empty).
-    TEST_ASSERT_EQUAL_UINT(6, result.errors.size());
+    // Every invalid field is reported: AP SSID, AP password, channel,
+    // visibility, and the station password (the station SSID is set but its
+    // password is empty).
+    TEST_ASSERT_EQUAL_UINT(5, result.errors.size());
     TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kAccessPointSsid));
     TEST_ASSERT_TRUE(
         has_error(result, ConfigurationField::kAccessPointPassword));
     TEST_ASSERT_TRUE(
         has_error(result, ConfigurationField::kAccessPointChannel));
-    TEST_ASSERT_TRUE(
-        has_error(result, ConfigurationField::kAccessPointMaxConnections));
     TEST_ASSERT_TRUE(
         has_error(result, ConfigurationField::kAccessPointVisibility));
     TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kStationPassword));

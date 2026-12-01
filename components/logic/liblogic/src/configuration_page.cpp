@@ -22,7 +22,7 @@ namespace thermo::logic::configuration_page {
 namespace {
 
 constexpr std::string_view kFieldNames[kConfigurationFieldCount] = {
-    "ap_ssid",       "ap_password", "ap_channel",   "ap_max_connections",
+    "ap_ssid",       "ap_password", "ap_channel",
     "ap_visibility", "sta_ssid",    "sta_password",
 };
 
@@ -155,6 +155,7 @@ body{font-family:system-ui,sans-serif;margin:2rem;max-width:40rem}
 label{display:block;margin-top:.75rem}
 input,select{width:100%;padding:.4rem;box-sizing:border-box}
 .error{color:#b00020;margin:.25rem 0 0}
+.fixed{margin:.5rem 0 0;color:#555}
 fieldset{margin-top:1rem}
 button{margin-top:1.5rem;padding:.5rem 1.5rem}
 </style>
@@ -192,17 +193,8 @@ button{margin-top:1.5rem;padding:.5rem 1.5rem}
 )html";
     append_field_error(out, errors, ConfigurationField::kAccessPointChannel);
 
-    out += R"html(<label for="ap_max_connections">Maximum clients</label>
-<input id="ap_max_connections" name="ap_max_connections" type="number" min=")html";
-    append_uint(out, kMinAccessPointConnections);
-    out += R"html(" max=")html";
-    append_uint(out, kMaxAccessPointConnections);
-    out += R"html(" required value=")html";
-    append_uint(out, access_point.max_connections);
-    out += R"html(">
+    out += R"html(<p class="fixed">Clients: one at a time</p>
 )html";
-    append_field_error(out, errors,
-                       ConfigurationField::kAccessPointMaxConnections);
 
     append_visibility(out, data, errors);
 

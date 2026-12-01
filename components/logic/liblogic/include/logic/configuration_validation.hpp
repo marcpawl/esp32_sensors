@@ -28,23 +28,22 @@ namespace thermo::logic {
 // rules cannot drift apart.
 inline constexpr std::uint8_t kMinWifiChannel = 1;
 inline constexpr std::uint8_t kMaxWifiChannel = 13;
-inline constexpr std::uint8_t kMinAccessPointConnections = 1;
-inline constexpr std::uint8_t kMaxAccessPointConnections = 4;
+
+// The messages the validator (and the submission parser, for a value it cannot
+// even represent) attach to a rejected field.
+inline constexpr std::string_view kSsidMessage = "SSID must be 1-32 characters";
+inline constexpr std::string_view kStationSsidMessage =
+    "Station SSID must be at most 32 characters";
+inline constexpr std::string_view kPasswordMessage =
+    "Password must be 8-63 characters";
+inline constexpr std::string_view kChannelMessage = "Channel must be 1-13";
+inline constexpr std::string_view kVisibilityMessage =
+    "Visibility must be visible or hidden";
 
 // The editable configuration fields, in page order. The form renderer and the
 // submission parser both key their per-field data off this enum.
-enum class ConfigurationField : std::uint8_t {
-    kAccessPointSsid,
-    kAccessPointPassword,
-    kAccessPointChannel,
-    kAccessPointMaxConnections,
-    kAccessPointVisibility,
-    kStationSsid,
-    kStationPassword,
-};
-
-// Number of values in `ConfigurationField`.
-inline constexpr std::size_t kConfigurationFieldCount = 7;
+// (`ConfigurationField` and `kConfigurationFieldCount` are defined next to the
+// data they describe, in `configuration_data.hpp`.)
 
 // One rejected field. `message` is a string literal, so it outlives the result.
 struct ConfigurationError {
@@ -69,7 +68,6 @@ struct ConfigurationValidationResult {
 //   * AP SSID: 1-32 characters;
 //   * AP password: 8-63 characters;
 //   * channel: 1-13;
-//   * max connections: 1-4;
 //   * visibility: one of the two enumerated values;
 //   * station SSID: 0-32 characters (empty means "no station");
 //   * station password: 8-63 characters, or empty when the station SSID is

@@ -46,7 +46,6 @@ ConfigurationData make_data()
     data.wifi_.access_point_.ssid = "Thermo";
     data.wifi_.access_point_.password = "thermo12";
     data.wifi_.access_point_.channel = 6;
-    data.wifi_.access_point_.max_connections = 4;
     data.wifi_.access_point_.visibility = SsidVisibility::hidden;
     data.wifi_.station_.ssid = "OfficeWiFi";
     data.wifi_.station_.password = "station12";
@@ -78,22 +77,29 @@ TEST_CASE("configuration page: current values are prefilled",
     TEST_ASSERT_TRUE(contains(page, R"(value="thermo12")"));
     TEST_ASSERT_TRUE(contains(page, R"(name="ap_channel")"));
     TEST_ASSERT_TRUE(contains(page, R"(value="6")"));
-    TEST_ASSERT_TRUE(contains(page, R"(name="ap_max_connections")"));
     TEST_ASSERT_TRUE(contains(page, R"(name="sta_ssid")"));
     TEST_ASSERT_TRUE(contains(page, R"(value="OfficeWiFi")"));
     TEST_ASSERT_TRUE(contains(page, R"(name="sta_password")"));
     TEST_ASSERT_TRUE(contains(page, R"(value="station12")"));
 }
 
-TEST_CASE("configuration page: the channel and client limits are rendered",
+TEST_CASE("configuration page: the channel limits are rendered",
           "[configuration_page]")
 {
     Page page;
     render_form(make_data(), ConfigurationErrors{}, page);
     TEST_ASSERT_TRUE(contains(page, R"(min="1" max="13")"));
-    TEST_ASSERT_TRUE(contains(page, R"(min="1" max="4")"));
     TEST_ASSERT_TRUE(contains(page, R"(maxlength="32")"));
     TEST_ASSERT_TRUE(contains(page, R"(minlength="8" maxlength="63")"));
+}
+
+TEST_CASE("configuration page: the client limit is fixed at one",
+          "[configuration_page]")
+{
+    Page page;
+    render_form(make_data(), ConfigurationErrors{}, page);
+    TEST_ASSERT_FALSE(contains(page, R"(name="ap_max_connections")"));
+    TEST_ASSERT_TRUE(contains(page, "Clients: one at a time"));
 }
 
 TEST_CASE("configuration page: the current visibility is selected",
