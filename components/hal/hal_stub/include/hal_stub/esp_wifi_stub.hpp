@@ -39,22 +39,29 @@ struct State {
     bool initialized = false;
     // Failure injection for the abort cases: each makes the matching call fail
     // without changing the stub's bookkeeping.
+    bool init_fails = false;
     bool stop_fails = false;
     bool deinit_fails = false;
     bool disconnect_fails = false;
     bool set_config_fails = false;
     bool connect_fails = false;
+    bool create_ap_netif_fails = false;
+    bool create_station_netif_fails = false;
 };
 
 void reset() noexcept;
 
 // Inject a failure into the named driver call until `reset()` or
 // `clear_failures()`.
+void fail_init() noexcept;
 void fail_stop() noexcept;
 void fail_deinit() noexcept;
 void fail_disconnect() noexcept;
 void fail_set_config() noexcept;
 void fail_connect() noexcept;
+// Make the matching default-netif creator return null.
+void fail_create_ap_netif() noexcept;
+void fail_create_station_netif() noexcept;
 
 // Clears the injected failures while keeping the observed call counters.
 void clear_failures() noexcept;

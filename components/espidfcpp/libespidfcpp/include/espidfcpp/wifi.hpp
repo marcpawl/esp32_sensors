@@ -38,9 +38,9 @@ class WifiRadio {
     WifiRadio& operator=(WifiRadio&&) = delete;
 
     // Initializes netif + the default event loop, creates the default AP and
-    // station interfaces, and installs the WiFi driver. Idempotent; returns
-    // the first error without changing state on failure.
-    esp_err_t init() noexcept;
+    // station interfaces, and installs the WiFi driver. Idempotent; aborts
+    // on error.
+    void init() noexcept;
 
     // Configures and starts the SoftAP from `config`. If the AP is already
     // running it is stopped and restarted with the new configuration. A failed

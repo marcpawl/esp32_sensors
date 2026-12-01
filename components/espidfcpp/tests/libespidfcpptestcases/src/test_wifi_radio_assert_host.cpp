@@ -1,4 +1,4 @@
-// Linux-only abort cases for WiFi teardown.
+// Linux-only abort cases for WiFi init and teardown.
 //
 // Each case forks and execs the standalone wifi_radio_assert program, so an
 // expected abort cannot take down the Unity runner. The process helpers are not
@@ -16,6 +16,28 @@ const assert_test_support::AssertProgramPath& assert_program()
 }
 
 }  // namespace
+
+TEST_CASE("espidfcpp WifiRadio: an init that cannot install the driver aborts",
+          "[espidfcpp_wifi][assert]")
+{
+    TEST_ASSERT_TRUE(assert_test_support::assert_program_aborted(
+        assert_program(), "init_failure"));
+}
+
+TEST_CASE("espidfcpp WifiRadio: an init that cannot create the AP netif aborts",
+          "[espidfcpp_wifi][assert]")
+{
+    TEST_ASSERT_TRUE(assert_test_support::assert_program_aborted(
+        assert_program(), "ap_netif_creation_failure"));
+}
+
+TEST_CASE(
+    "espidfcpp WifiRadio: an init that cannot create the station netif aborts",
+    "[espidfcpp_wifi][assert]")
+{
+    TEST_ASSERT_TRUE(assert_test_support::assert_program_aborted(
+        assert_program(), "station_netif_creation_failure"));
+}
 
 TEST_CASE("espidfcpp WifiRadio: a destructor that cannot stop aborts",
           "[espidfcpp_wifi][assert]")

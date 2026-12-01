@@ -16,8 +16,6 @@
 // NOLINTEND
 
 #include <cassert>
-#include <cstdint>
-#include <cstdlib>
 #include <cstring>
 
 namespace thermo::espidfcpp {
@@ -119,24 +117,24 @@ WifiRadio::~WifiRadio() noexcept
     destroy_default_netif(station_netif_);
 }
 
-esp_err_t WifiRadio::init() noexcept
+void WifiRadio::init() noexcept
 {
     if (!g_stack_initialized) {
         esp_err_t err = esp_netif_init();
         if (err != ESP_OK) {
             ESP_LOGE(kTag, "esp_netif_init failed: %s", esp_err_to_name(err));
-            return err;
+            abort();
         }
         err = esp_event_loop_create_default();
         if (err != ESP_OK) {
             ESP_LOGE(kTag, "event loop init failed: %s", esp_err_to_name(err));
-            return err;
+            abort();
         }
         g_stack_initialized = true;
     }
     if (initialized_ == InterfaceState::inactive) {
-        // Keep a handle that a previous, partially failed `init()` created, so
-        // a retry neither leaks it nor asks the driver for it twice.
+        // Create each default interface once per instance, so a repeated
+        // `init()` neither leaks it nor asks the driver for it twice.
         if (ap_netif_ == nullptr) {
             ap_netif_ = esp_netif_create_default_wifi_ap();
         }
@@ -145,17 +143,16 @@ esp_err_t WifiRadio::init() noexcept
         }
         if (ap_netif_ == nullptr || station_netif_ == nullptr) {
             ESP_LOGE(kTag, "failed to create default WiFi interfaces");
-            return ESP_FAIL;
+            abort();
         }
         wifi_init_config_t const init_config = WIFI_INIT_CONFIG_DEFAULT();
         esp_err_t const err = esp_wifi_init(&init_config);
         if (err != ESP_OK) {
             ESP_LOGE(kTag, "esp_wifi_init failed: %s", esp_err_to_name(err));
-            return err;
+            abort();
         }
         initialized_ = InterfaceState::active;
     }
-    return ESP_OK;
 }
 
 esp_err_t WifiRadio::start_ap(AccessPointConfig const& config) noexcept
