@@ -319,6 +319,12 @@ DEFAULT_TARGET = "esp32s3"
 FW_BUILD_DIR = "build_esp32s3"
 TEST_BUILD_DIR = "build_linux"
 ROOT_BUILD_DIR = "build_root"
+# `build --analyzer` owns a separate tree per project. Sharing a tree with a
+# normal build lets the analyzer's reconfigure rewrite the same CMake cache,
+# ninja files, and generated config, which is why a `clean` used to be needed
+# between the two. Keeping the trees apart makes either order safe.
+FW_ANALYZER_BUILD_DIR = "build_esp32s3_analyzer"
+TEST_ANALYZER_BUILD_DIR = "build_linux_analyzer"
 
 # The root aggregator rejects subproject names that no longer exist. Pass the
 # current list on every configure so a `build_root` cache from an older
@@ -1501,6 +1507,15 @@ def _analyzer_define(analyzer: bool) -> str:
     return f"-DTHERMO_GCC_ANALYZER={'ON' if analyzer else 'OFF'}"
 
 
+def _analyzer_build_dir(target: str) -> str:
+    """The build directory `build --analyzer` owns for `target`. Pure.
+
+    Separate from the normal tree so the analyzer's configure cannot leak into
+    a later build, and vice versa.
+    """
+    return TEST_ANALYZER_BUILD_DIR if target == "linux" else FW_ANALYZER_BUILD_DIR
+
+
 def _analyzer_command(build_dir: Path) -> list[str]:
     """The driver argv that analyzes one configured build tree. Pure."""
     return [sys.executable, str(REPO_ROOT / ANALYZER_SCRIPT), str(build_dir)]
@@ -1561,15 +1576,17 @@ def _build_project_directory(directory: Path) -> int:
 def _analyze_project_directory(directory: Path) -> int:
     """Analyze one project directory without building or linking it.
 
-    `reconfigure` refreshes `compile_commands.json` with
-    `-DTHERMO_GCC_ANALYZER=ON`; the driver then replays only the analyzer's
-    compile commands with their output redirected to the null device. A
-    `linux` project still needs its target pinned first, just as a build
-    does.
+    The analyzer owns a dedicated build tree (see `_analyzer_build_dir`), so
+    reconfiguring it with `-DTHERMO_GCC_ANALYZER=ON` cannot disturb a normal
+    build. `reconfigure` refreshes that tree's `compile_commands.json`; the
+    driver then replays only the analyzer's compile commands with their output
+    redirected to the null device. A `linux` project still needs its target
+    pinned first, just as a build does. The tree is reused between runs, so
+    only its configuration is refreshed.
     """
     target = _project_target(directory)
     relative = _repo_relative(directory)
-    build_dir = TEST_BUILD_DIR if target == "linux" else FW_BUILD_DIR
+    build_dir = _analyzer_build_dir(target)
     define = _analyzer_define(True)
     if target == "linux" and _needs_set_target(directory / build_dir, target):
         rc = run(_idf(relative, build_dir, define, "--preview",

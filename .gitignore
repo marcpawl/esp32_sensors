@@ -18,6 +18,10 @@
 build_root/
 build_esp32s3/
 build_linux/
+# `build --analyzer` trees. They are separate from the normal builds above so
+# the two gates never share a CMake cache; `dev.py clean` removes them too.
+build_esp32s3_analyzer/
+build_linux_analyzer/
 # CLion's own CMake build tree (see .idea/cmake.xml).
 cmake-build-*/
 components/hal/tests/test-hal-stub/build_linux/

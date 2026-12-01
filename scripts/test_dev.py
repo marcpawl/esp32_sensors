@@ -1982,7 +1982,7 @@ class SubprojectBuildTests(unittest.TestCase):
         )).analyzer)
 
     def test_analyzer_command_runs_the_driver_on_the_build_tree(self):
-        build_dir = dev.REPO_ROOT / "mcgowan" / dev.FW_BUILD_DIR
+        build_dir = dev.REPO_ROOT / "mcgowan" / dev.FW_ANALYZER_BUILD_DIR
         self.assertEqual(
             dev._analyzer_command(build_dir),
             [
@@ -1991,6 +1991,14 @@ class SubprojectBuildTests(unittest.TestCase):
                 str(build_dir),
             ],
         )
+
+    def test_analyzer_build_dir_is_separate_from_the_normal_tree(self):
+        self.assertEqual(dev._analyzer_build_dir("linux"),
+                         dev.TEST_ANALYZER_BUILD_DIR)
+        self.assertEqual(dev._analyzer_build_dir("esp32s3"),
+                         dev.FW_ANALYZER_BUILD_DIR)
+        self.assertNotEqual(dev.TEST_ANALYZER_BUILD_DIR, dev.TEST_BUILD_DIR)
+        self.assertNotEqual(dev.FW_ANALYZER_BUILD_DIR, dev.FW_BUILD_DIR)
 
     def test_analyzer_build_reconfigures_then_runs_only_the_driver(self):
         calls = []
@@ -2009,12 +2017,14 @@ class SubprojectBuildTests(unittest.TestCase):
                               analyzer=True),
                 0,
             )
-        build_dir = dev.REPO_ROOT / "mcgowan" / dev.FW_BUILD_DIR
+        build_dir = (
+            dev.REPO_ROOT / "mcgowan" / dev.FW_ANALYZER_BUILD_DIR
+        )
         self.assertEqual(
             calls,
             [
                 dev._idf(
-                    "mcgowan", dev.FW_BUILD_DIR,
+                    "mcgowan", dev.FW_ANALYZER_BUILD_DIR,
                     "-DTHERMO_GCC_ANALYZER=ON", "reconfigure",
                 ),
                 dev._analyzer_command(build_dir),
