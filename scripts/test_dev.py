@@ -257,6 +257,46 @@ class PluralTests(unittest.TestCase):
         self.assertEqual(dev._plural(2, "source"), "2 sources")
 
 
+class UnityFailureFilterTests(unittest.TestCase):
+    """`_filter_unity_failure` — passing tests out, failing ones in."""
+
+    def test_keeps_failing_assertions_and_the_summary(self):
+        lines = [
+            "Running hal gpio: pins compare by value...",
+            "./main/test_hal_gpio.cpp:49:hal gpio: pins compare by value:PASS",
+            "./main/test_hal_gpio.cpp:59:hal gpio: conversion:FAIL: "
+            "Expected 1 Was 2",
+            "./main/test_hal_gpio.cpp:72:hal gpio: cheap value:PASS",
+            "-----------------------",
+            "3 Tests 1 Failures 0 Ignored",
+            "FAIL",
+        ]
+        self.assertEqual(
+            dev._filter_unity_failure(lines),
+            [
+                "./main/test_hal_gpio.cpp:59:hal gpio: conversion:FAIL: "
+                "Expected 1 Was 2",
+                "3 Tests 1 Failures 0 Ignored",
+                "FAIL",
+            ],
+        )
+
+    def test_a_crash_falls_back_to_the_tail(self):
+        lines = [
+            "Running hal gpio: pins compare by value...",
+            "./main/test_hal_gpio.cpp:49:hal gpio: pins compare by value:PASS",
+            "abort() was called at PC 0x400d1234",
+            "Backtrace: 0x400d1234 0x400d5678",
+        ]
+        self.assertEqual(
+            dev._filter_unity_failure(lines),
+            [f"(no failure marker; last {len(lines)} line(s))", *lines],
+        )
+
+    def test_an_empty_stream_filters_to_nothing(self):
+        self.assertEqual(dev._filter_unity_failure([]), [])
+
+
 class QuietRunTaskTests(unittest.TestCase):
     """`run_task` — the success/failure contract, exercised end to end."""
 
@@ -383,6 +423,20 @@ class QuietSummaryTests(unittest.TestCase):
             self.assertEqual(dev.cmd_clang_tidy(directories), 0)
         self.assertRegex(
             out.getvalue(), r"^clang-tidy: ok \(1 source, .+\)\n$"
+        )
+
+    def test_test_linux(self):
+        suite = dev.REPO_ROOT / "components" / "utility"
+        out = io.StringIO()
+        with (
+            mock.patch.object(dev, "_ensure_submodules", return_value=0),
+            mock.patch.object(dev, "_needs_set_target", return_value=False),
+            mock.patch.object(dev, "run_task", return_value=0),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(dev._run_suites([(suite, "x.elf")]), 0)
+        self.assertRegex(
+            out.getvalue(), r"^test-linux: ok \(1 suite, .+\)\n$"
         )
 
 

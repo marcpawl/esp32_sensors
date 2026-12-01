@@ -1129,6 +1129,29 @@ def _filter_tidy_failure(lines: list[str]) -> list[str]:
     return kept or _tail_of(lines)
 
 
+_UNITY_FAILURE = re.compile(r":FAIL(?::|$)")
+_UNITY_SUMMARY = re.compile(r"\d+ Tests \d+ Failures")
+
+
+def _filter_unity_failure(lines: list[str]) -> list[str]:
+    """Only the failing assertions from a captured Unity suite. Pure.
+
+    Unity prints one line per test, ending in `:PASS`, `:FAIL` or `:IGNORE`.
+    A green suite is a wall of `PASS` lines; a red one is the `:FAIL` lines
+    plus the `N Tests N Failures N Ignored` summary. A suite that died before
+    asserting (abort, crash, missing board) has neither, so its tail is kept
+    rather than leaving only the header.
+    """
+    kept = [
+        line
+        for line in lines
+        if _UNITY_FAILURE.search(line)
+        or _UNITY_SUMMARY.search(line)
+        or line.strip() == "FAIL"
+    ]
+    return kept or _tail_of(lines)
+
+
 def _report_failure(
     label: str,
     returncode: int,
@@ -2094,28 +2117,47 @@ def _run_suites(suites: list[tuple[Path, str]]) -> int:
     if rc != 0:
         return rc
     assert suites, "no host test suites selected"
+    started = time.monotonic()
     for directory, elf in suites:
         relative = _repo_relative(directory)
-        commands = []
+        steps: list[tuple[list[str], str, Callable[[list[str]], list[str]]]]
+        steps = []
         if _needs_set_target(directory / TEST_BUILD_DIR, "linux"):
-            commands.append(
+            steps.append((
                 _idf(relative, TEST_BUILD_DIR, "--preview",
-                     "set-target", "linux")
-            )
-        commands.extend((
+                     "set-target", "linux"),
+                f"test-linux set-target {relative}",
+                _filter_ninja_failure,
+            ))
+        steps.append((
             _idf(relative, TEST_BUILD_DIR, "build"),
-            [f"./{relative}/{TEST_BUILD_DIR}/{elf}"],
+            f"test-linux build {relative}",
+            _filter_ninja_failure,
         ))
-        for cmd in commands:
-            rc = run(cmd)
+        steps.append((
+            [f"./{relative}/{TEST_BUILD_DIR}/{elf}"],
+            f"test-linux {relative}",
+            _filter_unity_failure,
+        ))
+        for cmd, label, failure_filter in steps:
+            rc = run_task(cmd, label, failure_filter)
             if rc != 0:
-                print(f"FAILED: host tests '{relative}'", file=sys.stderr)
+                if not _quiet():
+                    print(
+                        f"FAILED: host tests '{relative}'", file=sys.stderr
+                    )
                 return 1
 
-    print(
-        "SUCCESS: host tests passed "
-        f"({', '.join(_repo_relative(d) for d, _ in suites)})"
-    )
+    if _quiet():
+        _report_success(
+            "test-linux", _plural(len(suites), "suite"),
+            time.monotonic() - started,
+        )
+    else:
+        print(
+            "SUCCESS: host tests passed "
+            f"({', '.join(_repo_relative(d) for d, _ in suites)})"
+        )
     return 0
 
 
@@ -2268,6 +2310,7 @@ def cmd_test_esp32(arguments: list[str] | None = None) -> int:
     rc = _ensure_submodules()
     if rc != 0:
         return rc
+    started = time.monotonic()
     for project in projects:
         relative = _repo_relative(project.directory)
         script = project.directory / "test.py"
@@ -2282,9 +2325,17 @@ def cmd_test_esp32(arguments: list[str] | None = None) -> int:
         rc = _build_project_directory(project.directory)
         if rc != 0:
             return rc
-        rc = run([sys.executable, str(script)])
+        rc = run_task(
+            [sys.executable, str(script)],
+            f"test-esp32 {relative}",
+            _filter_unity_failure,
+        )
         if rc != 0:
             return rc
+    _report_success(
+        "test-esp32", _plural(len(projects), "suite"),
+        time.monotonic() - started,
+    )
     return 0
 
 
@@ -4441,6 +4492,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # `test-linux` runs the host suites it discovers; `test-esp32` builds and
     # runs the on-target ones. Both take optional directories.
     test_linux_parser = subparsers.choices["test-linux"]
+    _add_output_flags(test_linux_parser)
     test_linux_parser.add_argument(
         "directories",
         nargs="*",
@@ -4449,6 +4501,7 @@ def _build_parser() -> argparse.ArgumentParser:
              "is built and run); omit for the current directory",
     )
     test_esp32_parser = subparsers.choices["test-esp32"]
+    _add_output_flags(test_esp32_parser)
     test_esp32_parser.add_argument(
         "directories",
         nargs="*",
