@@ -21,11 +21,12 @@
 # `esp_driver_gpio`; on `linux` that component is empty, so the mock header
 # and definitions come from `hal_stub`.
 #
-# `wifi.cpp` calls the WiFi driver and the default WiFi netif API. On the chip
-# those come from `esp_wifi`, `esp_event` and `esp_netif`; on `linux` the real
-# WiFi component is empty, so `hal_stub` mirrors the headers. Its software
-# driver is the default; the opt-in `wifi_hwsim` project selects `hal_hwsim`
-# instead with `THERMO_WIFI_BACKEND=HWSIM`.
+# `wifi.cpp` calls the WiFi driver and the default WiFi netif API, and
+# `wifi.hpp` names `esp_netif_t`, so `esp_netif` is a public requirement. On the
+# chip the driver and netif come from `esp_wifi`, `esp_event` and `esp_netif`;
+# on `linux` the real WiFi component is empty, so `hal_stub` mirrors the
+# headers. Its software driver is the default; the opt-in `wifi_hwsim` project
+# selects `hal_hwsim` instead with `THERMO_WIFI_BACKEND=HWSIM`.
 
 if(IDF_TARGET STREQUAL "linux")
     set(GPIO_DEPENDENCY hal_stub)
@@ -59,10 +60,10 @@ idf_component_register(
         esp_timer
         esp_hw_support
 	nvs_flash
+        esp_netif
         ${GPIO_DEPENDENCY}
     PRIV_REQUIRES
         esp_event
-        esp_netif
         ${WIFI_DEPENDENCY}
 )
 

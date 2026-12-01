@@ -91,13 +91,10 @@ std::string bounded_text(std::uint8_t const* data, std::size_t maximum) noexcept
     return std::string{reinterpret_cast<char const*>(data), length};
 }
 
-Result single_line(std::string const& value) noexcept
+bool has_line_break(std::string const& value) noexcept
 {
-    if (value.find('\n') != std::string::npos ||
-        value.find('\r') != std::string::npos) {
-        return Result::failure;
-    }
-    return Result::success;
+    return value.find('\n') != std::string::npos ||
+           value.find('\r') != std::string::npos;
 }
 
 std::string quoted(std::string const& value) noexcept
@@ -153,7 +150,7 @@ Result start_access_point(wifi_ap_config_t const& config) noexcept
     }
 
     std::string const ssid = bounded_text(config.ssid, sizeof(config.ssid));
-    if (single_line(ssid) != Result::success) {
+    if (has_line_break(ssid)) {
         ESP_LOGE(kTag, "AP SSID contains a line break");
         return Result::failure;
     }
@@ -170,7 +167,7 @@ Result start_access_point(wifi_ap_config_t const& config) noexcept
     if (config.password[0] != '\0') {
         std::string const password =
             bounded_text(config.password, sizeof(config.password));
-        if (single_line(password) != Result::success) {
+        if (has_line_break(password)) {
             ESP_LOGE(kTag, "AP password contains a line break");
             return Result::failure;
         }
@@ -185,6 +182,7 @@ Result start_access_point(wifi_ap_config_t const& config) noexcept
         Result::success) {
         return Result::failure;
     }
+    // Wait a bit to give the kernel a chance to perform the updates.
     vTaskDelay(pdMS_TO_TICKS(300));
     state.access_point_running = Active::active;
     ++state.access_point_starts;
@@ -201,8 +199,7 @@ Result start_station(wifi_sta_config_t const& config) noexcept
     std::string const ssid = bounded_text(config.ssid, sizeof(config.ssid));
     std::string const password =
         bounded_text(config.password, sizeof(config.password));
-    if (single_line(ssid) != Result::success ||
-        single_line(password) != Result::success) {
+    if (has_line_break(ssid) || has_line_break(password)) {
         ESP_LOGE(kTag, "station credentials contain a line break");
         return Result::failure;
     }
@@ -316,6 +313,25 @@ extern "C" esp_err_t esp_wifi_init(const wifi_init_config_t* config)
         return ESP_FAIL;
     }
     state.initialized = thermo::hwsim::Active::active;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_wifi_deinit(void)
+{
+    auto& state = thermo::hwsim::detail::mutable_state();
+    if (state.initialized == thermo::hwsim::Active::inactive) {
+        return ESP_ERR_WIFI_NOT_INIT;
+    }
+    state.mode = WIFI_MODE_NULL;
+    if (thermo::hwsim::detail::sync_interfaces() !=
+        thermo::hwsim::detail::Result::success) {
+        ESP_LOGE(thermo::hwsim::detail::kTag,
+                 "deinit could not stop the WiFi daemons");
+        return ESP_FAIL;
+    }
+    // Leave `mac80211_hwsim` loaded: it is host-wide state, and unloading it
+    // would disturb any other user of the virtual radios.
+    state = thermo::hwsim::State{};
     return ESP_OK;
 }
 
@@ -450,4 +466,11 @@ extern "C" esp_netif_t* esp_netif_create_default_wifi_sta(void)
 {
     return reinterpret_cast<esp_netif_t*>(
         &thermo::hwsim::detail::station_netif);
+}
+
+// The backend's netifs are placeholders, so there is nothing to release; the
+// daemons were already stopped by `esp_wifi_deinit`.
+extern "C" void esp_netif_destroy_default_wifi(void* esp_netif)
+{
+    (void)esp_netif;
 }

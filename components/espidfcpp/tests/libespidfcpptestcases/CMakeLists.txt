@@ -30,6 +30,7 @@ if(IDF_TARGET STREQUAL "linux")
         "src/test_timer.cpp"
         "src/fake_esp_timer.cpp"
         "src/test_wifi.cpp"
+        "src/test_wifi_radio_assert_host.cpp"
     )
     set(GPIO_DEPENDENCY hal_stub)
 else()
@@ -45,12 +46,18 @@ idf_component_register(
         libespidfcpp
         ${GPIO_DEPENDENCY}
         freertos
+        # The fork+exec abort harness (`assert_test_support.hpp`) and its
+        # Unity-side helper are shared with the container cases.
+        libutilitytestcases
     WHOLE_ARCHIVE
 )
 
 # Headers are target sources so a CMake file-API client (CLion) attaches them
 # to this target; CMake adds no compile step for a header.
-target_sources(${COMPONENT_LIB} PRIVATE "src/fake_esp_timer.hpp")
+target_sources(${COMPONENT_LIB} PRIVATE
+    "src/fake_esp_timer.hpp"
+    "src/wifi_radio_assert_cases.hpp"
+)
 
 # GCC's analyzer cannot model how std::optional initialises its payload from
 # Lock's move constructor, and reports a use of an uninitialized value while
@@ -69,4 +76,28 @@ if(IDF_TARGET STREQUAL "linux")
     set_source_files_properties(
         "src/test_http_server.cpp"
         PROPERTIES COMPILE_OPTIONS "-Wno-analyzer-use-of-uninitialized-value")
+
+    # The Unity cases fork+exec this program to verify that a teardown error
+    # aborts, without aborting the runner itself. It is a plain host executable
+    # (no IDF runtime), emitted beside the consolidated test ELF so the cases
+    # can locate it via /proc/self/exe.
+    add_executable(wifi_radio_assert "src/test_wifi_radio_assert.cpp")
+    target_link_libraries(wifi_radio_assert PRIVATE
+        idf::libespidfcpp
+        idf::hal_stub
+        idf::libutilitytestcases
+    )
+    target_include_directories(wifi_radio_assert PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/src"
+    )
+    set_target_properties(wifi_radio_assert PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+    )
+    # Plain executables are outside the project's component flag loops, so
+    # configure them here. The sanitizer helpers also put both runtimes on each
+    # link line, because the programs link instrumented components.
+    thermo_enable_gcc_analyzer(wifi_radio_assert)
+    thermo_enable_compiler_warnings(wifi_radio_assert)
+    thermo_enable_ubsan(wifi_radio_assert)
+    thermo_enable_asan(wifi_radio_assert)
 endif()

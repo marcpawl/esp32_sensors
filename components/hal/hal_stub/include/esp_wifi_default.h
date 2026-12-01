@@ -19,6 +19,9 @@ extern "C" {
 
 esp_netif_t* esp_netif_create_default_wifi_ap(void);
 esp_netif_t* esp_netif_create_default_wifi_sta(void);
+// The real declaration is `void*`, not `esp_netif_t*`, so the mirror keeps
+// the same signature.
+void esp_netif_destroy_default_wifi(void* esp_netif);
 
 // NOLINTEND
 

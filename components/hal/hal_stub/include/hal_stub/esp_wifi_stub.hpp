@@ -19,6 +19,7 @@ enum class DriverState : std::uint8_t { stopped = 0, started };
 
 struct State {
     std::uint32_t init_calls{};
+    std::uint32_t deinit_calls{};
     std::uint32_t set_mode_calls{};
     std::uint32_t start_calls{};
     std::uint32_t stop_calls{};
@@ -28,14 +29,35 @@ struct State {
     std::uint32_t disconnect_calls{};
     std::uint32_t create_ap_netif_calls{};
     std::uint32_t create_station_netif_calls{};
+    std::uint32_t destroy_ap_netif_calls{};
+    std::uint32_t destroy_station_netif_calls{};
 
     wifi_mode_t mode = WIFI_MODE_NULL;
     wifi_ap_config_t ap_config{};
     wifi_sta_config_t station_config{};
     DriverState driver_state = DriverState::stopped;
+    bool initialized = false;
+    // Failure injection for the abort cases: each makes the matching call fail
+    // without changing the stub's bookkeeping.
+    bool stop_fails = false;
+    bool deinit_fails = false;
+    bool disconnect_fails = false;
+    bool set_config_fails = false;
+    bool connect_fails = false;
 };
 
 void reset() noexcept;
+
+// Inject a failure into the named driver call until `reset()` or
+// `clear_failures()`.
+void fail_stop() noexcept;
+void fail_deinit() noexcept;
+void fail_disconnect() noexcept;
+void fail_set_config() noexcept;
+void fail_connect() noexcept;
+
+// Clears the injected failures while keeping the observed call counters.
+void clear_failures() noexcept;
 
 [[nodiscard]] State const& state() noexcept;
 
