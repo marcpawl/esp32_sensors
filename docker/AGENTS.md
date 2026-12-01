@@ -36,7 +36,9 @@ The service exists for the `wifi_hwsim` executable. `hal_hwsim` maps the
 ESP-IDF WiFi C calls onto two `mac80211_hwsim` radios with `hostapd` and
 `wpa_supplicant`, leaving the host's real interface untouched. Its entrypoint
 uses the ESP-IDF environment but skips sshd, which would otherwise listen on
-the host network.
+the host network. The hostname is `devwifi`: host networking would otherwise
+make the container report the host's own name, so the prompt could not be
+told apart from the host's or from the normal `esp32dev` container.
 
 ## SSH into the container
 

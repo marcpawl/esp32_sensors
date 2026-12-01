@@ -208,6 +208,11 @@ services:
     # sudo out of the image and out of every command run here.
     user: "0:0"
     network_mode: host
+
+    # Host networking would otherwise leave the container reporting the host's
+    # own name, so a shell in here would look like the host. Pin it so the
+    # prompt reads root@devwifi and the environment is unmistakable.
+    hostname: devwifi
     init: true
     stdin_open: true
     tty: true
