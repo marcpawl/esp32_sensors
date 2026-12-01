@@ -38,7 +38,23 @@ State const& state() noexcept
 extern "C" esp_err_t esp_wifi_init(const wifi_init_config_t* config)
 {
     (void)config;
-    ++thermo::wifi_stub::mutable_state().init_calls;
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.init_calls;
+    state.initialized = true;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_wifi_deinit(void)
+{
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.deinit_calls;
+    if (!state.initialized) {
+        return ESP_ERR_WIFI_NOT_INIT;
+    }
+    if (state.driver_state == thermo::wifi_stub::DriverState::started) {
+        return ESP_ERR_WIFI_NOT_STOPPED;
+    }
+    state.initialized = false;
     return ESP_OK;
 }
 
@@ -107,4 +123,19 @@ extern "C" esp_netif_t* esp_netif_create_default_wifi_sta(void)
 {
     ++thermo::wifi_stub::mutable_state().create_station_netif_calls;
     return reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::station_netif);
+}
+
+// The stub's netifs are placeholders, not real `esp_netif` objects, so this
+// records the request instead of calling the linux `esp_netif_destroy`, which
+// would dereference them.
+extern "C" void esp_netif_destroy_default_wifi(void* esp_netif)
+{
+    auto& state = thermo::wifi_stub::mutable_state();
+    if (esp_netif ==
+        reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::ap_netif)) {
+        ++state.destroy_ap_netif_calls;
+    } else if (esp_netif == reinterpret_cast<esp_netif_t*>(
+                                 &thermo::wifi_stub::station_netif)) {
+        ++state.destroy_station_netif_calls;
+    }
 }

@@ -319,6 +319,23 @@ extern "C" esp_err_t esp_wifi_init(const wifi_init_config_t* config)
     return ESP_OK;
 }
 
+extern "C" esp_err_t esp_wifi_deinit(void)
+{
+    auto& state = thermo::hwsim::detail::mutable_state();
+    if (state.initialized == thermo::hwsim::Active::inactive) {
+        return ESP_ERR_WIFI_NOT_INIT;
+    }
+    state.mode = WIFI_MODE_NULL;
+    if (thermo::hwsim::detail::sync_interfaces() !=
+        thermo::hwsim::detail::Result::success) {
+        return ESP_FAIL;
+    }
+    // Leave `mac80211_hwsim` loaded: it is host-wide state, and unloading it
+    // would disturb any other user of the virtual radios.
+    state = thermo::hwsim::State{};
+    return ESP_OK;
+}
+
 extern "C" esp_err_t esp_wifi_stop(void)
 {
     if (thermo::hwsim::detail::mutable_state().initialized ==
@@ -450,4 +467,11 @@ extern "C" esp_netif_t* esp_netif_create_default_wifi_sta(void)
 {
     return reinterpret_cast<esp_netif_t*>(
         &thermo::hwsim::detail::station_netif);
+}
+
+// The backend's netifs are placeholders, so there is nothing to release; the
+// daemons were already stopped by `esp_wifi_deinit`.
+extern "C" void esp_netif_destroy_default_wifi(void* esp_netif)
+{
+    (void)esp_netif;
 }
