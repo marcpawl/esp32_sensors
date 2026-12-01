@@ -243,6 +243,14 @@ CLION_ARCHIVE_PATTERN = "CLion-*.tar.gz"
 # `clion-radler`.
 CLION_PROCESS_MARKER = re.compile(r"/clion(?:[0-9]+)?(?:/|$|[\s-])")
 
+# VS Code's Remote-SSH and Dev Containers clients install the server into the
+# container's `~/.vscode-server`, which is ephemeral: a recreated container
+# downloads it again (minutes, on a slow link). docker-compose.yml mounts this
+# host directory at both places the container's `$HOME` can point to, so the
+# installed server survives. `vscode-archive` seeds it from a cached tarball.
+# The directory is relative to the host's home, like HOME_CACHE_DIR.
+VSCODE_SERVER_CACHE = ".cache/esp32dev/vscode-server"
+
 # ESP-IDF's locations in the dev image: `IDF_PATH` is a Docker ENV in the
 # official base image, and `/opt/esp/entrypoint.sh` exports `IDF_TOOLS_PATH`
 # before the container's command starts. sshd starts listening with a cleared
@@ -1275,6 +1283,44 @@ def _container_environment(container_user: str) -> list[str]:
     ]
 
 
+def _vscode_server_host_dir(home: Path | None = None) -> Path:
+    """The host directory bind-mounted as the container's `~/.vscode-server`.
+
+    Pure. `docker-compose.yml` mounts it at the image user's home; the cache
+    is private to the host user, so it is not offered to a uid whose container
+    `$HOME` is `/tmp` (see `_container_home`).
+    """
+    return (home or Path.home()) / VSCODE_SERVER_CACHE
+
+
+def _ensure_vscode_server_host_dir(home: Path | None = None) -> Path | None:
+    """Create the VS Code server cache with the caller's ownership.
+
+    Docker creates a missing bind-mount source as `root:root`, which the
+    container user (the caller's uid) cannot write, so the directory has to
+    exist before the container starts. A directory that is not writable — for
+    example one an earlier container let Docker create — is reported instead
+    of failing later as a VS Code install error. Returns the directory, or
+    None when it is unusable; a caller still starts the container, because the
+    cache is an optimisation and must never block a build.
+    """
+    path = _vscode_server_host_dir(home)
+    try:
+        path.mkdir(parents=True, exist_ok=True)
+    except OSError as error:
+        print(f"warning: {path}: {error}", file=sys.stderr)
+        return None
+    if not os.access(path, os.W_OK | os.X_OK):
+        print(
+            f"warning: {path} is not writable by uid {os.getuid()}; VS Code "
+            "cannot install its server there. Fix it with `sudo chown -R "
+            f"{os.getuid()}:{os.getgid()} {path}`.",
+            file=sys.stderr,
+        )
+        return None
+    return path
+
+
 def compose_run(args: list[str]) -> int:
     """Run a command inside the `dev` service defined by docker-compose.yml.
 
@@ -1293,6 +1339,7 @@ def compose_run(args: list[str]) -> int:
     entrypoint only does this sourcing plus `IDF_GIT_SAFE_DIR`, so nothing else
     is lost for an ephemeral `run --rm` container.
     """
+    _ensure_vscode_server_host_dir()
     container_user = _container_user()
     command = ["docker", "compose", "-f", "docker/docker-compose.yml"]
     if _QUIET:
@@ -1490,6 +1537,7 @@ def cmd_up() -> int:
     if is_in_container():
         print("up: run this on the host; inside use `shell`.", file=sys.stderr)
         return 1
+    _ensure_vscode_server_host_dir()
     return run(_compose_command("up", "-d", DEV_SSH_SERVICE))
 
 
@@ -3450,6 +3498,7 @@ def _ensure_ssh_service() -> tuple[int, int | None]:
     `ssh_port` is None when compose published no port or the container never
     started serving SSH, after printing the reason.
     """
+    _ensure_vscode_server_host_dir()
     rc = run(_compose_command("up", "-d", DEV_SSH_SERVICE))
     if rc != 0:
         return rc, None

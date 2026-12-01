@@ -3606,6 +3606,13 @@ class DevImageTests(unittest.TestCase):
 class DevContainerUpTests(unittest.TestCase):
     """`dev.py up` starts the compose service used by the whole workflow."""
 
+    def setUp(self):
+        # `up` creates the host VS Code cache directory before starting the
+        # container; keep that out of the developer's real home.
+        patcher = mock.patch.object(dev, "_ensure_vscode_server_host_dir")
+        self.addCleanup(patcher.stop)
+        patcher.start()
+
     def test_up_is_registered_and_host_only(self):
         self.assertIn("up", dev.COMMANDS)
         self.assertIs(dev.COMMANDS["up"], dev.cmd_up)
@@ -3706,6 +3713,97 @@ class DevContainerDownTests(unittest.TestCase):
         runner.assert_called_once_with(
             dev._compose_command("down", "--remove-orphans"),
         )
+
+
+class VscodeServerPersistenceTests(unittest.TestCase):
+    """The VS Code server survives container recreation.
+
+    Remote-SSH and the Dev Containers extension install the server into the
+    container's `~/.vscode-server`. Without a host bind mount every recreated
+    container downloads it again, so the cache lives on the host and `dev.py`
+    creates it with the caller's ownership before Docker can create it as
+    root (which the container user could not write).
+    """
+
+    def _compose(self) -> str:
+        return (dev.REPO_ROOT / "docker" / "docker-compose.yml").read_text()
+
+    def test_compose_mounts_the_host_directory_at_the_image_home(self):
+        text = self._compose()
+        self.assertIn(
+            f"{dev.VSCODE_SERVER_CACHE}:/home/dev/.vscode-server", text
+        )
+
+    def test_compose_does_not_mount_it_over_tmp(self):
+        # The cache is private to the host user (mode 0750). A uid whose
+        # container HOME is /tmp would be denied instead of falling back to an
+        # ephemeral install, so that path must stay a plain container dir.
+        self.assertNotIn("/tmp/.vscode-server", self._compose())
+
+    def test_compose_mounts_it_read_write(self):
+        # A `:ro` mount would leave the container unable to install anything.
+        for line in self._compose().splitlines():
+            if "/.vscode-server" in line and line.strip().startswith("- "):
+                self.assertNotIn(":ro", line)
+
+    def test_host_directory_is_created_with_the_callers_ownership(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = dev._ensure_vscode_server_host_dir(Path(tmp))
+            self.assertEqual(path, Path(tmp) / dev.VSCODE_SERVER_CACHE)
+            self.assertTrue(path.is_dir())
+            status = path.stat()
+            self.assertEqual(
+                (status.st_uid, status.st_gid), (os.getuid(), os.getgid())
+            )
+
+    def test_an_existing_directory_and_its_contents_are_kept(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = dev._ensure_vscode_server_host_dir(Path(tmp))
+            marker = first / "keep"
+            marker.write_text("seeded")
+            second = dev._ensure_vscode_server_host_dir(Path(tmp))
+            self.assertEqual(first, second)
+            self.assertEqual(marker.read_text(), "seeded")
+
+    def test_a_directory_the_container_cannot_write_is_reported(self):
+        # Docker creates a missing bind source as root:root. Say so, with the
+        # fix, instead of letting VS Code fail with an install error later.
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / dev.VSCODE_SERVER_CACHE).mkdir(parents=True)
+            err = io.StringIO()
+            with mock.patch.object(dev.os, "access", return_value=False), \
+                    redirect_stderr(err):
+                result = dev._ensure_vscode_server_host_dir(Path(tmp))
+        self.assertIsNone(result)
+        self.assertIn("not writable", err.getvalue())
+        self.assertIn("chown", err.getvalue())
+
+    def test_compose_run_creates_it_before_starting_a_container(self):
+        with mock.patch.object(
+                    dev, "_ensure_vscode_server_host_dir") as ensured, \
+                mock.patch.object(dev, "run", return_value=0):
+            dev.compose_run(["dev.py", "build"])
+        ensured.assert_called_once_with()
+
+    def test_up_creates_it_before_starting_the_container(self):
+        with mock.patch.object(dev, "is_in_container", return_value=False), \
+                mock.patch.object(dev, "run", return_value=0), \
+                mock.patch.object(
+                    dev, "_ensure_vscode_server_host_dir") as ensured:
+            self.assertEqual(dev.cmd_up(), 0)
+        ensured.assert_called_once_with()
+
+    def test_ssh_container_start_creates_it_too(self):
+        # `ssh` and the CLion helpers start the container through this helper,
+        # so a container started without `up` must also get the cache.
+        with mock.patch.object(dev, "run", return_value=0), \
+                mock.patch.object(
+                    dev, "_published_ssh_port", return_value=2222), \
+                mock.patch.object(dev, "_wait_for_ssh", return_value=True), \
+                mock.patch.object(
+                    dev, "_ensure_vscode_server_host_dir") as ensured:
+            self.assertEqual(dev._ensure_ssh_service(), (0, 2222))
+        ensured.assert_called_once_with()
 
 
 class WifiContainerCommandTests(unittest.TestCase):
@@ -4099,6 +4197,13 @@ class ContainerUserTests(unittest.TestCase):
     with "ccache: error: Permission denied" (which is what broke GitHub CI,
     whose runner is uid 1001).
     """
+
+    def setUp(self):
+        # `compose_run` creates the host VS Code cache directory; keep that out
+        # of the developer's real home.
+        patcher = mock.patch.object(dev, "_ensure_vscode_server_host_dir")
+        self.addCleanup(patcher.stop)
+        patcher.start()
 
     def test_container_user_is_the_calling_user(self):
         # Not the image's uid: the files the container writes land on the host
