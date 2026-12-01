@@ -90,15 +90,17 @@ get the flags and the runtime.
 `UBSAN_OPTIONS=halt_on_error=1:print_stacktrace=1` and
 `ASAN_OPTIONS=halt_on_error=1:abort_on_error=1:print_stacktrace=1`.
 
-`build --analyzer` is a separate static check, not a build: both helpers
-return early when `THERMO_GCC_ANALYZER` is on, and `dev.py` replays the
+`build --analyzer` is a separate static check, not a build. It configures its
+own `build_linux_analyzer`/`build_esp32s3_analyzer` trees per project, so it
+never shares a CMake cache with a normal build. Both sanitizer helpers return
+early when `THERMO_GCC_ANALYZER` is on, and `dev.py` replays the analyzer
 compile database through `scripts/gcc_analyzer.py` with `-S -o /dev/null`, so
 GCC stops before object emission and linking. GCC's analyzer misreads the
 checks inserted by the sanitizers as uninitialised reads and fails on correct
-code. CI runs `build --analyzer` first, then `clean` and a plain `build`
-immediately before `test-linux`, so the suites execute instrumented code.
-`dev.py` passes the cache variable explicitly in both directions, so switching
-modes cannot leave stale flags.
+code. CI runs a plain `build` first, then `build --analyzer`, then
+`clang-tidy` and `test-linux`, with no clean between them: clang-tidy reads the
+sanitizer build's databases and the suites run its ELFs, while the analyzer
+works only in its own trees.
 
 ## Adding a source
 

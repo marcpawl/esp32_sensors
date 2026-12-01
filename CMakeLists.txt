@@ -103,8 +103,9 @@ set_property(CACHE SUBPROJECTS PROPERTY STRINGS
 
 # GCC static analyzer for the C++ subprojects. Off by default; pass
 # `-DTHERMO_GCC_ANALYZER=ON` to put the flags in the compile databases.
-# `scripts/dev.py build --analyzer` reconfigures with this option and runs the
-# analyzer as a static check, without building or linking.
+# `scripts/dev.py build --analyzer` configures each project's dedicated
+# `build_*_analyzer` tree with this option and runs the analyzer as a static
+# check, without building or linking.
 option(THERMO_GCC_ANALYZER
     "Enable GCC's static analyzer for the C++ subprojects" OFF)
 

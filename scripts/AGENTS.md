@@ -49,7 +49,9 @@ Behaviour the help text does not explain:
   ninja's dependency log and forces a full rebuild.
 - Every `linux` project builds our C++ with UBSan and ASan; `build
   --analyzer` is a separate static check that never produces objects or
-  links an ELF. See the `cmake` skill.
+  links an ELF. It configures its own `build_*_analyzer` trees, so it never
+  shares a CMake cache with a normal build and needs no `clean` between the
+  two. See the `cmake` skill.
 
 ## CLion helpers
 

@@ -116,38 +116,31 @@ jobs:
         run: |
           python3 ./scripts/dev.py format-check
 
+      # Build the sanitizer ELFs first: clang-tidy and the tests consume what
+      # this step produces. `dev.py` passes THERMO_GCC_ANALYZER=OFF explicitly,
+      # so a previous analyzer run cannot leave stale flags in the cache.
+      - name: build with sanitizers
+        if: steps.changes.outputs.docs_only != 'true'
+        run: |
+          python3 ./scripts/dev.py build
+
       # GCC's analyzer and the runtime sanitizers cannot share a translation
       # unit: the analyzer reads the checks they insert as uninitialised reads.
-      # This gate only analyzes: dev.py reconfigures and replays the compile
-      # commands with output to /dev/null, building no objects or ELFs.
+      # `build --analyzer` configures its own build_*_analyzer trees and
+      # replays their compile commands with output to /dev/null, so it builds
+      # no objects or ELFs and leaves the sanitizer build untouched. The two
+      # gates therefore need no clean between them.
       - name: static analysis with GCC analyzer
         if: steps.changes.outputs.docs_only != 'true'
         run: |
           python3 ./scripts/dev.py build --analyzer
 
-      # Static analysis reads the compile databases the reconfigure just
-      # produced, so it must run after the analyzer gate (it never builds).
+      # Static analysis reads the normal compile databases the build step
+      # produced; it never builds, and the analyzer trees are not its sources.
       - name: clang-tidy
         if: steps.changes.outputs.docs_only != 'true'
         run: |
           python3 ./scripts/dev.py clang-tidy /project
-
-      # Start the sanitizer build from a clean tree: it makes the switch from
-      # analysis to instrumented compilation explicit. The analyzer emitted no
-      # objects and dev.py resets the cache flag itself, so this is clarity
-      # rather than stale-state repair.
-      - name: clean before sanitizer build
-        if: steps.changes.outputs.docs_only != 'true'
-        run: |
-          python3 ./scripts/dev.py clean
-
-      # Rebuild without --analyzer immediately before the tests: that is how
-      # the ELFs they run get UBSan and ASan. dev.py passes the cache variable
-      # explicitly in both directions, so the switch cannot leave stale flags.
-      - name: build with sanitizers
-        if: steps.changes.outputs.docs_only != 'true'
-        run: |
-          python3 ./scripts/dev.py build
 
       - name: tests
         if: steps.changes.outputs.docs_only != 'true'

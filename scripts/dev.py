@@ -319,6 +319,13 @@ DEFAULT_TARGET = "esp32s3"
 FW_BUILD_DIR = "build_esp32s3"
 TEST_BUILD_DIR = "build_linux"
 ROOT_BUILD_DIR = "build_root"
+# `build --analyzer` owns a separate tree per project. Sharing a tree with a
+# normal build lets the analyzer's reconfigure rewrite the same CMake cache,
+# ninja files, and generated config, which is why a `clean` used to be needed
+# between the two. Keeping the trees apart makes either order safe.
+FW_ANALYZER_BUILD_DIR = "build_esp32s3_analyzer"
+TEST_ANALYZER_BUILD_DIR = "build_linux_analyzer"
+ANALYZER_BUILD_DIRS = (FW_ANALYZER_BUILD_DIR, TEST_ANALYZER_BUILD_DIR)
 
 # The root aggregator rejects subproject names that no longer exist. Pass the
 # current list on every configure so a `build_root` cache from an older
@@ -359,6 +366,7 @@ DISCOVERY_PRUNE_DIRS = frozenset({
     FW_BUILD_DIR,
     TEST_BUILD_DIR,
     ROOT_BUILD_DIR,
+    *ANALYZER_BUILD_DIRS,
 })
 DISCOVERY_PRUNE_PREFIXES = ("cmake-build-",)
 
@@ -437,8 +445,8 @@ def _discover_projects(directory: Path) -> list[Project]:
     A project is a directory whose top-level CMakeLists.txt includes ESP-IDF's
     project.cmake (see `ESPIDF_PROJECT_MARKER`). Discovery stops at a project:
     its `main/` and `components/` directories belong to it rather than being
-    projects of their own. Build output, `.git`, and the vendored third-party
-    trees are never descended into.
+    projects of their own. Build output (normal and analyzer), `.git`, and the
+    vendored third-party trees are never descended into.
     """
     directory = directory.resolve()
     projects: list[Project] = []
@@ -1501,6 +1509,17 @@ def _analyzer_define(analyzer: bool) -> str:
     return f"-DTHERMO_GCC_ANALYZER={'ON' if analyzer else 'OFF'}"
 
 
+def _analyzer_build_dir(target: str) -> str:
+    """The build directory `build --analyzer` owns for `target`. Pure.
+
+    Separate from the normal tree so the analyzer's configure cannot leak into
+    a later build, and vice versa.
+    """
+    if target == "linux":
+        return TEST_ANALYZER_BUILD_DIR
+    return FW_ANALYZER_BUILD_DIR
+
+
 def _analyzer_command(build_dir: Path) -> list[str]:
     """The driver argv that analyzes one configured build tree. Pure."""
     return [sys.executable, str(REPO_ROOT / ANALYZER_SCRIPT), str(build_dir)]
@@ -1561,15 +1580,17 @@ def _build_project_directory(directory: Path) -> int:
 def _analyze_project_directory(directory: Path) -> int:
     """Analyze one project directory without building or linking it.
 
-    `reconfigure` refreshes `compile_commands.json` with
-    `-DTHERMO_GCC_ANALYZER=ON`; the driver then replays only the analyzer's
-    compile commands with their output redirected to the null device. A
-    `linux` project still needs its target pinned first, just as a build
-    does.
+    The analyzer owns a dedicated build tree (see `_analyzer_build_dir`), so
+    reconfiguring it with `-DTHERMO_GCC_ANALYZER=ON` cannot disturb a normal
+    build. `reconfigure` refreshes that tree's `compile_commands.json`; the
+    driver then replays only the analyzer's compile commands with their output
+    redirected to the null device. A `linux` project still needs its target
+    pinned first, just as a build does. The tree is reused between runs, so
+    only its configuration is refreshed.
     """
     target = _project_target(directory)
     relative = _repo_relative(directory)
-    build_dir = TEST_BUILD_DIR if target == "linux" else FW_BUILD_DIR
+    build_dir = _analyzer_build_dir(target)
     define = _analyzer_define(True)
     if target == "linux" and _needs_set_target(directory / build_dir, target):
         rc = run(_idf(relative, build_dir, define, "--preview",
@@ -2260,7 +2281,7 @@ def _discover_tidy_databases(root: Path = REPO_ROOT) -> list[Path]:
     documents; for the projects found only by a directory scope it is the host
     build, which is the variant CI runs (and the chip build of a shared test
     file can produce spurious analyzer results). Vendored submodule trees are
-    skipped, and build trees are not descended into.
+    skipped, and build trees (normal and analyzer) are not descended into.
     """
     projects = sorted(
         _discover_projects(root),
@@ -2289,7 +2310,7 @@ def _discover_tidy_databases(root: Path = REPO_ROOT) -> list[Path]:
         dirnames[:] = [
             name
             for name in sorted(dirnames)
-            if name not in (".git", *VENDORED_DIRS)
+            if name not in (".git", *VENDORED_DIRS, *ANALYZER_BUILD_DIRS)
         ]
     discovered = sorted(
         found - set(known),

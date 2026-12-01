@@ -1982,7 +1982,7 @@ class SubprojectBuildTests(unittest.TestCase):
         )).analyzer)
 
     def test_analyzer_command_runs_the_driver_on_the_build_tree(self):
-        build_dir = dev.REPO_ROOT / "mcgowan" / dev.FW_BUILD_DIR
+        build_dir = dev.REPO_ROOT / "mcgowan" / dev.FW_ANALYZER_BUILD_DIR
         self.assertEqual(
             dev._analyzer_command(build_dir),
             [
@@ -1991,6 +1991,14 @@ class SubprojectBuildTests(unittest.TestCase):
                 str(build_dir),
             ],
         )
+
+    def test_analyzer_build_dir_is_separate_from_the_normal_tree(self):
+        self.assertEqual(dev._analyzer_build_dir("linux"),
+                         dev.TEST_ANALYZER_BUILD_DIR)
+        self.assertEqual(dev._analyzer_build_dir("esp32s3"),
+                         dev.FW_ANALYZER_BUILD_DIR)
+        self.assertNotEqual(dev.TEST_ANALYZER_BUILD_DIR, dev.TEST_BUILD_DIR)
+        self.assertNotEqual(dev.FW_ANALYZER_BUILD_DIR, dev.FW_BUILD_DIR)
 
     def test_analyzer_build_reconfigures_then_runs_only_the_driver(self):
         calls = []
@@ -2009,12 +2017,14 @@ class SubprojectBuildTests(unittest.TestCase):
                               analyzer=True),
                 0,
             )
-        build_dir = dev.REPO_ROOT / "mcgowan" / dev.FW_BUILD_DIR
+        build_dir = (
+            dev.REPO_ROOT / "mcgowan" / dev.FW_ANALYZER_BUILD_DIR
+        )
         self.assertEqual(
             calls,
             [
                 dev._idf(
-                    "mcgowan", dev.FW_BUILD_DIR,
+                    "mcgowan", dev.FW_ANALYZER_BUILD_DIR,
                     "-DTHERMO_GCC_ANALYZER=ON", "reconfigure",
                 ),
                 dev._analyzer_command(build_dir),
@@ -2296,6 +2306,8 @@ class ProjectDiscoveryTests(unittest.TestCase):
             "build_root",
             "third_party/sml",
             "cmake-build-debug",
+            dev.FW_ANALYZER_BUILD_DIR,
+            dev.TEST_ANALYZER_BUILD_DIR,
         ):
             self._project(pruned, "hidden")
         self.assertEqual(
@@ -5071,6 +5083,9 @@ class TidyDatabaseDiscoveryTests(unittest.TestCase):
             "components/a/build_linux/nested/build_linux",
             ".git/scratch/build_linux",
             "third_party/sml/build_linux",
+            "mcgowan/build_esp32s3_analyzer",
+            "components/a/build_linux_analyzer",
+            "components/b/build_esp32s3_analyzer",
         ):
             directory = self.root / relative
             directory.mkdir(parents=True, exist_ok=True)
@@ -5092,6 +5107,18 @@ class TidyDatabaseDiscoveryTests(unittest.TestCase):
                 self.root / "components/b/build_esp32s3"
                 / "compile_commands.json",
             ],
+        )
+
+    def test_analyzer_trees_are_not_tidy_database_sources(self):
+        self.assertEqual(
+            set(dev.TIDY_BUILD_DIRS),
+            {dev.FW_BUILD_DIR, dev.TEST_BUILD_DIR},
+        )
+        self.assertFalse(
+            set(dev.TIDY_BUILD_DIRS) & set(dev.ANALYZER_BUILD_DIRS)
+        )
+        self.assertTrue(
+            set(dev.ANALYZER_BUILD_DIRS).issubset(dev.DISCOVERY_PRUNE_DIRS)
         )
 
 
@@ -5249,6 +5276,15 @@ class TidyGateTests(unittest.TestCase):
         build = workflow.index("python3 ./scripts/dev.py build")
         tidy = workflow.index("python3 ./scripts/dev.py clang-tidy")
         self.assertLess(build, tidy)
+
+    def test_ci_needs_no_clean_between_the_gates(self):
+        # The analyzer owns separate build_*_analyzer trees, so it neither
+        # disturbs the sanitizer build nor depends on it (issue #193).
+        workflow = (
+            dev.REPO_ROOT / ".github" / "workflows" / "ci.yml"
+        ).read_text()
+        self.assertIn("python3 ./scripts/dev.py build --analyzer", workflow)
+        self.assertNotIn("python3 ./scripts/dev.py clean", workflow)
 
 
 class StagedFormatCheckTests(unittest.TestCase):

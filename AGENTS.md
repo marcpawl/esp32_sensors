@@ -67,6 +67,10 @@ flags.
 
 ## Agent interaction
 
+- Load the `interview` skill for every task that is not simple. A simple task
+  is one narrow, unambiguous operation, such as committing, pushing, and
+  creating a non-draft pull request; anything larger uses the interview's
+  plan-and-buckets workflow.
 - When a bug turns up during a task, follow the `bug_found` skill.
 - Explain the plan and each step before doing the work.
 - If more than five minutes has passed after output that needs a user
