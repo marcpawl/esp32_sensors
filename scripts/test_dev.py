@@ -41,6 +41,216 @@ import dev  # noqa: E402  (import after sys.path is prepared)
 import gcc_analyzer  # noqa: E402
 
 
+class OutputModeTests(unittest.TestCase):
+    """`_resolve_quiet` — the rule that picks captured or live output."""
+
+    def resolve(self, **overrides):
+        settings = {
+            "forwarded": None,
+            "force_quiet": False,
+            "force_verbose": False,
+            "env": {},
+            "stdout_tty": True,
+            "stderr_tty": True,
+        }
+        settings.update(overrides)
+        return dev._resolve_quiet(**settings)
+
+    def test_two_terminals_keep_live_output(self):
+        self.assertFalse(self.resolve())
+
+    def test_a_pipe_is_quiet(self):
+        self.assertTrue(self.resolve(stdout_tty=False))
+
+    def test_only_stderr_being_a_pipe_is_quiet(self):
+        self.assertTrue(self.resolve(stderr_tty=False))
+
+    def test_quiet_flag_wins_in_a_terminal(self):
+        self.assertTrue(self.resolve(force_quiet=True))
+
+    def test_verbose_flag_wins_without_a_terminal(self):
+        self.assertFalse(
+            self.resolve(force_verbose=True, stdout_tty=False,
+                         stderr_tty=False)
+        )
+
+    def test_quiet_flag_beats_dev_verbose(self):
+        self.assertTrue(
+            self.resolve(force_quiet=True, env={"DEV_VERBOSE": "1"})
+        )
+
+    def test_verbose_flag_beats_dev_quiet(self):
+        self.assertFalse(
+            self.resolve(force_verbose=True, env={"DEV_QUIET": "1"})
+        )
+
+    def test_dev_quiet_beats_a_terminal(self):
+        self.assertTrue(self.resolve(env={dev.QUIET_ENV: "1"}))
+
+    def test_dev_verbose_beats_a_pipe(self):
+        self.assertFalse(
+            self.resolve(env={dev.VERBOSE_ENV: "1"}, stdout_tty=False)
+        )
+
+    def test_a_falsey_env_value_does_not_force_quiet(self):
+        self.assertFalse(self.resolve(env={dev.QUIET_ENV: "0"}))
+
+    def test_the_forwarded_decision_beats_flags(self):
+        self.assertTrue(
+            self.resolve(forwarded="quiet", force_verbose=True)
+        )
+        self.assertFalse(
+            self.resolve(forwarded="live", force_quiet=True,
+                         stdout_tty=False)
+        )
+
+    def test_the_forwarded_decision_beats_the_environment(self):
+        self.assertFalse(
+            self.resolve(forwarded="live", env={dev.QUIET_ENV: "1"})
+        )
+
+    def test_build_accepts_the_output_flags(self):
+        parser = dev._build_parser()
+        self.assertTrue(parser.parse_args(["build", "--quiet"]).quiet)
+        self.assertTrue(parser.parse_args(["build", "--verbose"]).verbose)
+        self.assertFalse(parser.parse_args(["build"]).quiet)
+        self.assertFalse(parser.parse_args(["build"]).verbose)
+
+    def test_the_output_flags_are_exclusive(self):
+        parser = dev._build_parser()
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                parser.parse_args(["build", "--quiet", "--verbose"])
+
+
+class DurationTests(unittest.TestCase):
+    """`_format_duration` — the compact form in summaries and heartbeats."""
+
+    def test_under_a_minute_is_seconds(self):
+        self.assertEqual(dev._format_duration(0), "0s")
+        self.assertEqual(dev._format_duration(34.4), "34s")
+
+    def test_minutes_are_padded_seconds(self):
+        self.assertEqual(dev._format_duration(90), "1:30")
+        self.assertEqual(dev._format_duration(14 * 60 + 32), "14:32")
+
+    def test_hours_add_a_field(self):
+        self.assertEqual(dev._format_duration(3600), "1:00:00")
+        self.assertEqual(dev._format_duration(3661), "1:01:01")
+
+
+class HeartbeatTests(unittest.TestCase):
+    """`_heartbeat_line` — what a long quiet command prints to stderr."""
+
+    def test_names_the_task_elapsed_and_last_activity(self):
+        self.assertEqual(
+            dev._heartbeat_line("build", 90, "[142/307] Building CXX"),
+            "build: 1:30 elapsed, last: [142/307] Building CXX",
+        )
+
+    def test_says_so_before_any_output(self):
+        self.assertEqual(
+            dev._heartbeat_line("build", 30, "   "),
+            "build: 30s elapsed, last: (waiting for output)",
+        )
+
+    def test_truncates_a_long_activity_line(self):
+        line = dev._heartbeat_line("build", 30, "x" * 200, width=20)
+        self.assertEqual(line, "build: 30s elapsed, last: " + "x" * 17 + "...")
+
+
+class FailureFilterTests(unittest.TestCase):
+    """`_filter_ninja_failure` — only the unit that failed reaches the
+    caller."""
+
+    def test_drops_successful_compiles_before_the_failure(self):
+        lines = [
+            "[1/3] Building CXX object a.cpp.o",
+            "[2/3] Building CXX object b.cpp.o",
+            "FAILED: CMakeFiles/x.dir/b.cpp.o",
+            "/usr/bin/c++ -c b.cpp",
+            "b.cpp:9:3: error: no member named 'x'",
+            "ninja: build stopped: subcommand failed.",
+        ]
+        self.assertEqual(
+            dev._filter_ninja_failure(lines),
+            [
+                "FAILED: CMakeFiles/x.dir/b.cpp.o",
+                "/usr/bin/c++ -c b.cpp",
+                "b.cpp:9:3: error: no member named 'x'",
+                "ninja: build stopped: subcommand failed.",
+            ],
+        )
+
+    def test_knows_cmake_configure_errors(self):
+        lines = ["-- Configuring done", "CMake Error at CMakeLists.txt:3", "x"]
+        self.assertEqual(
+            dev._filter_ninja_failure(lines),
+            ["CMake Error at CMakeLists.txt:3", "x"],
+        )
+
+    def test_knows_a_missing_build_file(self):
+        lines = ["ninja: error: unknown target 'all'"]
+        self.assertEqual(dev._filter_ninja_failure(lines), lines)
+
+    def test_an_unrecognised_stream_keeps_its_tail(self):
+        lines = [f"line {number}" for number in range(100)]
+        filtered = dev._filter_ninja_failure(lines)
+        self.assertIn(f"last {dev.FAILURE_TAIL_LINES} line(s)", filtered[0])
+        self.assertEqual(filtered[1:], lines[-dev.FAILURE_TAIL_LINES:])
+
+    def test_an_empty_stream_filters_to_nothing(self):
+        self.assertEqual(dev._filter_ninja_failure([]), [])
+
+
+class QuietRunTaskTests(unittest.TestCase):
+    """`run_task` — the success/failure contract, exercised end to end."""
+
+    def setUp(self):
+        dev._set_quiet(True)
+        self.addCleanup(dev._set_quiet, False)
+
+    def run_captured(self, source, failure_filter=dev._filter_ninja_failure):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = dev.run_task(
+                [sys.executable, "-c", source], "build",
+                failure_filter=failure_filter,
+            )
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_success_prints_nothing(self):
+        rc, out, err = self.run_captured("print('built')")
+        self.assertEqual(rc, 0)
+        self.assertEqual((out, err), ("", ""))
+
+    def test_failure_prints_the_header_and_filtered_material(self):
+        rc, out, err = self.run_captured(
+            "print('[1/2] ok')\n"
+            "print('FAILED: b.cpp.o')\n"
+            "print('b.cpp:1:1: error: boom')\n"
+            "raise SystemExit(2)"
+        )
+        self.assertEqual(rc, 2)
+        self.assertEqual(out, "")
+        self.assertEqual(
+            err,
+            "build: failed (exit 2)\n"
+            "FAILED: b.cpp.o\n"
+            "b.cpp:1:1: error: boom\n",
+        )
+
+    def test_a_findings_only_tool_keeps_its_whole_report(self):
+        rc, _, err = self.run_captured(
+            "print('a.cpp: analyzer failed (1)')\nraise SystemExit(1)",
+            failure_filter=dev._filter_all,
+        )
+        self.assertEqual(rc, 1)
+        self.assertEqual(
+            err, "build: failed (exit 1)\na.cpp: analyzer failed (1)\n"
+        )
+
+
 class BuildShellCommandTests(unittest.TestCase):
     """`_build_shell_command` — the argv `cmd_shell` hands to `run()`."""
 
@@ -3652,7 +3862,7 @@ class ContainerUserTests(unittest.TestCase):
         original = dev.run
         try:
             dev.run = (
-                lambda cmd, cwd=dev.REPO_ROOT:
+                lambda cmd, cwd=dev.REPO_ROOT, echo=True:
                 calls.append(list(cmd)) or 0
             )
             self.assertEqual(dev.compose_run(["dev.py", "build"]), 0)
@@ -3683,7 +3893,7 @@ class ContainerUserTests(unittest.TestCase):
         original_run, original_env = dev.run, dev._container_environment
         try:
             dev.run = (
-                lambda cmd, cwd=dev.REPO_ROOT:
+                lambda cmd, cwd=dev.REPO_ROOT, echo=True:
                 calls.append(list(cmd)) or 0
             )
             dev._container_environment = lambda user: ["-e", "HOME=/tmp"]
@@ -3697,6 +3907,30 @@ class ContainerUserTests(unittest.TestCase):
         self.assertEqual(
             command[command.index("dev") + 1:], ["dev.py", "build"]
         )
+
+    def test_compose_run_forwards_the_host_output_decision(self):
+        # `docker compose run` gets no --tty, so the container copy must not
+        # re-derive the mode from a terminal it does not have.
+        calls = []
+        original_run = dev.run
+        try:
+            dev.run = (
+                lambda cmd, cwd=dev.REPO_ROOT, echo=True:
+                calls.append((list(cmd), echo)) or 0
+            )
+            dev._set_quiet(True)
+            dev.compose_run(["dev.py", "build"])
+            dev._set_quiet(False)
+            dev.compose_run(["dev.py", "build"])
+        finally:
+            dev.run = original_run
+            dev._set_quiet(False)
+        quiet_command, quiet_echo = calls[0]
+        live_command, live_echo = calls[1]
+        self.assertIn(f"{dev.OUTPUT_ENV}=quiet", quiet_command)
+        self.assertFalse(quiet_echo)
+        self.assertIn(f"{dev.OUTPUT_ENV}=live", live_command)
+        self.assertTrue(live_echo)
 
 
 def _compose_home_bind_mounts() -> dict[str, tuple[str, str]]:
