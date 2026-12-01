@@ -9,7 +9,6 @@
 // NOLINTEND
 
 #include <cstdint>
-#include <cstring>
 
 #include "espidfcpp/wifi_types.hpp"
 
@@ -26,9 +25,8 @@ enum class CredentialFit : std::uint8_t { invalid = 0, valid };
     auto const& wifi = data.wifi_;
     if (wifi.access_point_.ssid.size() > espidfcpp::kMaxSsidLength ||
         wifi.access_point_.password.size() > espidfcpp::kMaxPasswordLength ||
-        std::strlen(wifi.station_.ssid.data()) > espidfcpp::kMaxSsidLength ||
-        std::strlen(wifi.station_.password.data()) >
-            espidfcpp::kMaxPasswordLength) {
+        wifi.station_.ssid.size() > espidfcpp::kMaxSsidLength ||
+        wifi.station_.password.size() > espidfcpp::kMaxPasswordLength) {
         return CredentialFit::invalid;
     }
     return CredentialFit::valid;

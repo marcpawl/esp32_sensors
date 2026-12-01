@@ -16,7 +16,6 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
-#include <array>
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
@@ -29,26 +28,23 @@
 
 #include "logic/reboot.hpp"
 #include "simulator/console_protocol.hpp"
+#include "utility/static_string.hpp"
 
 namespace thermo::simulator {
 namespace {
 
 constexpr char const* const kTag = "console";
 
-// Size of the line buffer. A full snapshot of the stub board is well under
-// 1 KiB; the generous bound leaves room for a driver to send a longer document
-// (for example a sensor list with long ROM IDs) without truncation.
+// Maximum line length in characters (the terminating NUL is not counted). A
+// full snapshot of the stub board is well under 1 KiB; the generous bound
+// leaves room for a driver to send a longer document (for example a sensor
+// list with long ROM IDs) without truncation.
 constexpr std::size_t kLineCapacity = 4096;
 
 enum class LineStatus : std::uint8_t {
     kLine,
     kNoMoreInput,
     kSkipped,
-};
-
-struct LineRead {
-    LineStatus status{LineStatus::kNoMoreInput};
-    std::size_t length{0};
 };
 
 // Consumes stdin up to and including the next newline (or end of input).
@@ -67,7 +63,7 @@ void discard_through_newline()
     }
 }
 
-// Reads one line into `buffer` and reports its length, without the newline.
+// Reads one line into `line` and reports whether it is usable.
 //
 // `kNoMoreInput` covers both EOF and a read failure: neither can be resumed by
 // this task. `kSkipped` marks a line too long for the buffer (the excess is
@@ -86,17 +82,18 @@ void discard_through_newline()
 // flag, since that flag lives on the `FILE` and the handle is read directly
 // here.
 //
-// The result carries only a status and a length, not a `std::string`: the
-// buffer already holds the line and `apply_line()` takes a `string_view`.
-LineRead read_line(std::array<char, kLineCapacity>& buffer)
+// The line is accumulated in a `static_string`, so its contents are always a
+// valid NUL-terminated string and `apply_line()` can take the result directly.
+LineStatus read_line(utility::static_string<kLineCapacity>& line)
 {
-    std::size_t length = 0;
+    line.clear();
     while (true) {
+        char next = '\0';
         // One byte at a time, so nothing past the newline is consumed: bytes
         // that arrive together (a write-then-read driver) stay available for
         // the next call. Reads are only made when the line is incomplete, so
         // the usual case costs no extra syscall.
-        const ssize_t count = ::read(STDIN_FILENO, &buffer[length], 1);
+        const ssize_t count = ::read(STDIN_FILENO, &next, 1);
         if (count < 0) {
             if (errno == EINTR) {
                 // The scheduler tick interrupted us; this is not end of input.
@@ -109,32 +106,31 @@ LineRead read_line(std::array<char, kLineCapacity>& buffer)
                 continue;
             }
             ESP_LOGE(kTag, "stdin read failed: %s", std::strerror(errno));
-            return {LineStatus::kNoMoreInput, 0};
+            return LineStatus::kNoMoreInput;
         }
         if (count == 0) {
             // End of input. A final line without a newline is still delivered.
-            if (length == 0) {
-                return {LineStatus::kNoMoreInput, 0};
+            if (line.empty()) {
+                return LineStatus::kNoMoreInput;
             }
             break;
         }
-        if (buffer[length] == '\n') {
+        if (next == '\n') {
             break;
         }
-        ++length;
-        if (length == buffer.size()) {
+        if (!line.try_push_back(next)) {
             // The line is longer than any document the protocol allows. Discard
             // the remainder so the next read starts at a line boundary.
             discard_through_newline();
             ESP_LOGW(kTag, "discarded an over-long line");
-            return {LineStatus::kSkipped, 0};
+            return LineStatus::kSkipped;
         }
     }
     // Tolerate CRLF from a driver on another platform.
-    if (length > 0 && buffer[length - 1] == '\r') {
-        --length;
+    if (!line.empty() && line.back() == '\r') {
+        line.pop_back();
     }
-    return {LineStatus::kLine, length};
+    return LineStatus::kLine;
 }
 
 }  // namespace
@@ -144,11 +140,11 @@ ConsoleRunner::ConsoleRunner(BoardSimulator& board) noexcept : board_(board) {}
 // `[[noreturn]]`, as required by `espidfcpp::Task<Runner>`.
 [[noreturn]] void ConsoleRunner::run() noexcept
 {
-    std::array<char, kLineCapacity> buffer{};
+    utility::static_string<kLineCapacity> line{};
 
     while (true) {
-        const LineRead line = read_line(buffer);
-        if (line.status == LineStatus::kNoMoreInput) {
+        const LineStatus status = read_line(line);
+        if (status == LineStatus::kNoMoreInput) {
             // EOF: the driver closed the pipe. Nothing more can arrive, so
             // stop reading and idle instead of spinning on stdin (which would
             // burn a core and flood the log with protocol errors).
@@ -156,14 +152,14 @@ ConsoleRunner::ConsoleRunner(BoardSimulator& board) noexcept : board_(board) {}
                 vTaskDelay(pdMS_TO_TICKS(60 * 1000));
             }
         }
-        if (line.status == LineStatus::kSkipped || line.length == 0) {
+        if (status == LineStatus::kSkipped || line.empty()) {
             // Blank line (or an over-long one, already drained): ignore it so
             // a driver may use blank lines as separators.
             continue;
         }
 
         const ConsoleResponse response =
-            apply_line(std::string_view{buffer.data(), line.length}, board_);
+            apply_line(std::string_view{line.data(), line.size()}, board_);
         std::fprintf(stdout, "MODEL %s\n", response.document.c_str());
         std::fflush(stdout);
         if (response.reboot == RebootRequest::kYes) {

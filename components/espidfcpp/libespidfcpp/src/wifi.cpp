@@ -28,8 +28,9 @@ static_assert(AccessPointConfig{}.ssid.capacity() >=
               sizeof(wifi_ap_config_t{}.ssid));
 static_assert(AccessPointConfig{}.password.capacity() >=
               sizeof(wifi_ap_config_t{}.password));
-static_assert(sizeof(StationConfig{}.ssid) >= sizeof(wifi_sta_config_t{}.ssid));
-static_assert(sizeof(StationConfig{}.password) >=
+static_assert(StationConfig{}.ssid.capacity() >=
+              sizeof(wifi_sta_config_t{}.ssid));
+static_assert(StationConfig{}.password.capacity() >=
               sizeof(wifi_sta_config_t{}.password));
 
 bool g_stack_initialized = false;
