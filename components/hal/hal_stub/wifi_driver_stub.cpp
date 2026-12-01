@@ -33,6 +33,21 @@ State const& state() noexcept
     return mutable_state();
 }
 
+void fail_stop() noexcept
+{
+    mutable_state().stop_fails = true;
+}
+
+void fail_deinit() noexcept
+{
+    mutable_state().deinit_fails = true;
+}
+
+void fail_disconnect() noexcept
+{
+    mutable_state().disconnect_fails = true;
+}
+
 }  // namespace thermo::wifi_stub
 
 extern "C" esp_err_t esp_wifi_init(const wifi_init_config_t* config)
@@ -54,6 +69,9 @@ extern "C" esp_err_t esp_wifi_deinit(void)
     if (state.driver_state == thermo::wifi_stub::DriverState::started) {
         return ESP_ERR_WIFI_NOT_STOPPED;
     }
+    if (state.deinit_fails) {
+        return ESP_FAIL;
+    }
     state.initialized = false;
     return ESP_OK;
 }
@@ -62,6 +80,9 @@ extern "C" esp_err_t esp_wifi_stop(void)
 {
     auto& state = thermo::wifi_stub::mutable_state();
     ++state.stop_calls;
+    if (state.stop_fails) {
+        return ESP_FAIL;
+    }
     if (state.driver_state == thermo::wifi_stub::DriverState::stopped) {
         return ESP_ERR_WIFI_NOT_STARTED;
     }
@@ -103,8 +124,9 @@ extern "C" esp_err_t esp_wifi_set_config(wifi_interface_t interface,
 
 extern "C" esp_err_t esp_wifi_disconnect(void)
 {
-    ++thermo::wifi_stub::mutable_state().disconnect_calls;
-    return ESP_OK;
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.disconnect_calls;
+    return state.disconnect_fails ? ESP_FAIL : ESP_OK;
 }
 
 extern "C" esp_err_t esp_wifi_connect(void)
@@ -135,7 +157,7 @@ extern "C" void esp_netif_destroy_default_wifi(void* esp_netif)
         reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::ap_netif)) {
         ++state.destroy_ap_netif_calls;
     } else if (esp_netif == reinterpret_cast<esp_netif_t*>(
-                                 &thermo::wifi_stub::station_netif)) {
+                                &thermo::wifi_stub::station_netif)) {
         ++state.destroy_station_netif_calls;
     }
 }

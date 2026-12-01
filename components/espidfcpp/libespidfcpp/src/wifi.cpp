@@ -1,7 +1,8 @@
 // ESP-IDF WiFi radio implementation. Drives the ESP-IDF WiFi driver through
 // a fixed sequence: stop the driver, set the mode for the enabled interfaces,
 // restart it, then apply the pending interface configuration (and connect the
-// station).
+// station). Destruction reverses the sequence: stop the driver, deinitialize
+// it, then destroy the default netifs.
 #include "espidfcpp/wifi.hpp"
 
 // NOLINTBEGIN
@@ -14,7 +15,9 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <cassert>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 
 namespace thermo::espidfcpp {
@@ -79,7 +82,42 @@ esp_err_t stop_driver()
     return err;
 }
 
+// Releases a default netif created by `init()` and clears the handle. The
+// ESP-IDF helper unregisters the driver's event handlers before destroying it.
+void destroy_default_netif(esp_netif_t*& netif) noexcept
+{
+    if (netif == nullptr) {
+        return;
+    }
+    esp_netif_destroy_default_wifi(netif);
+    netif = nullptr;
+}
+
 }  // namespace
+
+WifiRadio::~WifiRadio() noexcept
+{
+    if (initialized_ == InterfaceState::active) {
+        // One stop takes down both interfaces: the driver owns them, and the
+        // per-interface stops would each restart it.
+        esp_err_t err = stop_driver();
+        if (err != ESP_OK) {
+            ESP_LOGE(kTag, "esp_wifi_stop failed: %s", esp_err_to_name(err));
+            assert(false && "the WiFi driver could not be stopped");
+            std::abort();
+        }
+        err = esp_wifi_deinit();
+        if (err != ESP_OK) {
+            ESP_LOGE(kTag, "esp_wifi_deinit failed: %s", esp_err_to_name(err));
+            assert(false && "the WiFi driver could not be deinitialized");
+            std::abort();
+        }
+        initialized_ = InterfaceState::inactive;
+    }
+    // ESP-IDF destroys the default netifs after the driver is deinitialized.
+    destroy_default_netif(ap_netif_);
+    destroy_default_netif(station_netif_);
+}
 
 esp_err_t WifiRadio::init() noexcept
 {
@@ -97,8 +135,15 @@ esp_err_t WifiRadio::init() noexcept
         g_stack_initialized = true;
     }
     if (initialized_ == InterfaceState::inactive) {
-        if (esp_netif_create_default_wifi_ap() == nullptr ||
-            esp_netif_create_default_wifi_sta() == nullptr) {
+        // Keep a handle that a previous, partially failed `init()` created, so
+        // a retry neither leaks it nor asks the driver for it twice.
+        if (ap_netif_ == nullptr) {
+            ap_netif_ = esp_netif_create_default_wifi_ap();
+        }
+        if (station_netif_ == nullptr) {
+            station_netif_ = esp_netif_create_default_wifi_sta();
+        }
+        if (ap_netif_ == nullptr || station_netif_ == nullptr) {
             ESP_LOGE(kTag, "failed to create default WiFi interfaces");
             return ESP_FAIL;
         }

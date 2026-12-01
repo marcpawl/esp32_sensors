@@ -37,9 +37,19 @@ struct State {
     wifi_sta_config_t station_config{};
     DriverState driver_state = DriverState::stopped;
     bool initialized = false;
+    // Failure injection for the abort cases: each makes the matching call fail
+    // without changing the stub's bookkeeping.
+    bool stop_fails = false;
+    bool deinit_fails = false;
+    bool disconnect_fails = false;
 };
 
 void reset() noexcept;
+
+// Inject a failure into the named driver call until `reset()`.
+void fail_stop() noexcept;
+void fail_deinit() noexcept;
+void fail_disconnect() noexcept;
 
 [[nodiscard]] State const& state() noexcept;
 

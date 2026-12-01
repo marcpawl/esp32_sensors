@@ -6,6 +6,7 @@
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #include "esp_err.h"
+#include "esp_netif.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
 
@@ -21,13 +22,18 @@ namespace thermo::espidfcpp {
 // Construct it directly and call `init()` once before anything else. It is
 // neither copyable nor movable: the netif and driver state is process-wide,
 // so an address-stable instance is the supported configuration.
+//
+// The destructor owns everything `init()` created: it stops the driver,
+// deinitializes it, and destroys the two default netifs. A teardown error is
+// logged and aborts, because a destructor cannot report it. The process-wide
+// `esp_netif` stack and default event loop are left installed.
 class WifiRadio {
   public:
     WifiRadio() noexcept = default;
 
     WifiRadio(WifiRadio const&) = delete;
     WifiRadio(WifiRadio&&) = delete;
-    ~WifiRadio() = default;
+    ~WifiRadio() noexcept;
     WifiRadio& operator=(WifiRadio const&) = delete;
     WifiRadio& operator=(WifiRadio&&) = delete;
 
@@ -63,6 +69,8 @@ class WifiRadio {
     InterfaceState initialized_{InterfaceState::inactive};
     InterfaceState ap_enabled_{InterfaceState::inactive};
     InterfaceState station_enabled_{InterfaceState::inactive};
+    esp_netif_t* ap_netif_{nullptr};
+    esp_netif_t* station_netif_{nullptr};
 };
 
 }  // namespace thermo::espidfcpp
