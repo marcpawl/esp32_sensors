@@ -34,18 +34,11 @@ and the `try`/`catch` examples do not apply.
 - Choosing between language features (e.g., `enum` vs `enum class`, raw pointer
   vs smart pointer)
 
-### When not to use
-
-- Non-C++ projects
-- Legacy C codebases that cannot adopt modern C++ features
-- Embedded/bare-metal contexts where specific guidelines conflict with hardware
-  constraints (adapt selectively)
-
 ## Repository conventions
 
 These rules are this repository's additions to, and overrides of, the upstream
 guidelines in the
-[Core Guidelines reference](#core-guidelines-reference). Where the two
+[Core Guidelines reference](https://isocpp.github.io/CppCoreGuidelines/CppCoreGuidelines). Where the two
 disagree, this section wins.
 
 ### Language and target
@@ -106,18 +99,18 @@ order, separated into the groups below:
    warnings that come from FreeRTOS/ESP-IDF headers, so third-party warnings
    never leak into our build. Name the exact warning the compiler prints; see
    "Compiler, ESP-IDF and third-party diagnostics" below. The list is
-   deliberately empty today: the third-party headers in use are warning-clean
-   at the build's warning level, and inventing flags for warnings that do not
-   fire only adds noise. Add an ignore here when a new ESP-IDF header actually
-   trips a diagnostic.
-4. **`#include` the FreeRTOS headers.**
-5. **`#include` the ESP-IDF headers.**
-6. **`#pragma GCC diagnostic pop`** — restore warnings.
-7. **Turn clang-tidy back on** (`// NOLINTEND`).
-8. **`#include`s for C++ libraries.**
-9. **`#include`s for C libraries.**
-10. **`#include`s for system headers.**
-11. **All other project `#include`s.**
+   deliberately empty today: the ESP-IDF headers in use are warning-clean at
+   the build's warning level, and inventing flags for warnings that do not fire
+   only adds noise. Add an ignore here when a new ESP-IDF header actually trips
+   a diagnostic.
+4. **`#include` the FreeRTOS and ESP-IDF "C" headers**, in quotes.
+5. **`#pragma GCC diagnostic pop`** — restore warnings.
+6. **Turn clang-tidy back on** (`// NOLINTEND`).
+7. **Standard and system headers, in angle brackets** — C++ standard-library
+   headers first (`<cstdint>`, `<string>`), then C and system headers
+   (`<cstring>`, `<sys/types.h>`).
+8. **`#include`s from files this project defines** — this repository's
+   components and the vendored `third_party/` code, in quotes.
 
 Keep each group separated by a blank line. `clang-format` (`SortIncludes:
 CaseSensitive`, `IncludeBlocks: Preserve`) sorts each group but does not
@@ -163,9 +156,10 @@ is. Then follow these three rules:
   the parameter line, not the line carrying the function name, so a
   `NOLINTNEXTLINE` above the signature misses.
 
-**Wrapper exception.** An `#include` block of ESP-IDF or `third_party/` headers
-is turned off wholesale, without per-check names, because those diagnostics are
-not ours to fix:
+**Wrapper exception.** An `#include` block of ESP-IDF C headers is turned off
+wholesale, without per-check names, because those diagnostics are not ours to
+fix. A `third_party/` header that trips a diagnostic uses the same form, inside
+the project group:
 
 ```cpp
 // NOLINTBEGIN
@@ -189,7 +183,10 @@ There is nothing to fix in those files, but the warning must not be turned off
 for the whole translation unit either: our code must stay under analysis. Wrap
 the **point in our source that reveals the diagnostic** — usually the
 `#include` that pulls the header in, sometimes the statement the analyzer names
-— in a diagnostic pragma that names the exact warning the compiler printed:
+— in a diagnostic pragma that names the exact warning the compiler printed.
+
+A standard header gets its own small wrapper inside the standard-headers group,
+because the ESP-IDF wrapper ends before that group:
 
 ```cpp
 // NOLINTBEGIN
@@ -224,8 +221,10 @@ about the pragma itself, as in the wrapper exception above.
 ### Inline function bodies
 
 Define a member function outside its class when the body exceeds five lines.
-For non-template classes and functions, put functions longer than five lines in
-a `.cpp` file.
+
+- Put a non-template function longer than five lines in a `.cpp` file.
+- Keep a template in the header, defined outside its class when the body is
+  longer than five lines.
 
 ### Booleans in interfaces
 
@@ -253,11 +252,44 @@ struct A {
 };
 ```
 
+### Prefer STL algorithms to index loops
+
+Try not to have a loop that iterates through a collection
+by using an index.
+
+DON'T
+
+```cpp
+std::string to_string_truncated(std::uint8_t const* data, std::size_t maximum)
+{
+    std::size_t length = 0;
+    while (length < maximum && data[length] != '\0') {
+        ++length;
+    }
+    return std::string{reinterpret_cast<char const*>(data), length};
+}
+```
+
+DO
+
+```cpp
+std::string to_string_truncated(std::uint8_t const* data, std::size_t maximum)
+{
+    auto const* begin = reinterpret_cast<char const*>(data);
+    auto const* end = std::find(begin, begin + maximum, '\0');
+    return std::string(begin, end);
+}
+```
+
+
 ### ESP guidelines
 
-- Avoid the heap.
-  - Use `static_vector` instead of `std::vector`.
-  - Use `static_string` instead of `std::string`.
+Avoid the heap.
+
+- `#include "utility/static_vector.hpp"` — use `utility::static_vector`
+  instead of `std::vector`.
+- `#include "utility/static_string.hpp"` — use `utility::static_string`
+  instead of `std::string`.
 
 ## Core Guidelines reference
 
@@ -976,3 +1008,9 @@ Before marking C++ work complete:
 - [ ] No magic numbers (ES.45)
 - [ ] No `bool` in an interface or as a member (use a named
   `enum class`) — repository rule
+- [ ] Include blocks follow the group order, with the ESP-IDF C wrapper —
+  repository rule
+- [ ] No heap containers — use `utility::static_vector` and
+  `utility::static_string` — repository rule
+- [ ] An asserting class has a `*_assert` program and a test that it aborts —
+  repository rule
