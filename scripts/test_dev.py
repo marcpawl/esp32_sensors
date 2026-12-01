@@ -2306,6 +2306,8 @@ class ProjectDiscoveryTests(unittest.TestCase):
             "build_root",
             "third_party/sml",
             "cmake-build-debug",
+            dev.FW_ANALYZER_BUILD_DIR,
+            dev.TEST_ANALYZER_BUILD_DIR,
         ):
             self._project(pruned, "hidden")
         self.assertEqual(
@@ -5081,6 +5083,9 @@ class TidyDatabaseDiscoveryTests(unittest.TestCase):
             "components/a/build_linux/nested/build_linux",
             ".git/scratch/build_linux",
             "third_party/sml/build_linux",
+            "mcgowan/build_esp32s3_analyzer",
+            "components/a/build_linux_analyzer",
+            "components/b/build_esp32s3_analyzer",
         ):
             directory = self.root / relative
             directory.mkdir(parents=True, exist_ok=True)
@@ -5102,6 +5107,18 @@ class TidyDatabaseDiscoveryTests(unittest.TestCase):
                 self.root / "components/b/build_esp32s3"
                 / "compile_commands.json",
             ],
+        )
+
+    def test_analyzer_trees_are_not_tidy_database_sources(self):
+        self.assertEqual(
+            set(dev.TIDY_BUILD_DIRS),
+            {dev.FW_BUILD_DIR, dev.TEST_BUILD_DIR},
+        )
+        self.assertFalse(
+            set(dev.TIDY_BUILD_DIRS) & set(dev.ANALYZER_BUILD_DIRS)
+        )
+        self.assertTrue(
+            set(dev.ANALYZER_BUILD_DIRS).issubset(dev.DISCOVERY_PRUNE_DIRS)
         )
 
 

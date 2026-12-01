@@ -325,6 +325,7 @@ ROOT_BUILD_DIR = "build_root"
 # between the two. Keeping the trees apart makes either order safe.
 FW_ANALYZER_BUILD_DIR = "build_esp32s3_analyzer"
 TEST_ANALYZER_BUILD_DIR = "build_linux_analyzer"
+ANALYZER_BUILD_DIRS = (FW_ANALYZER_BUILD_DIR, TEST_ANALYZER_BUILD_DIR)
 
 # The root aggregator rejects subproject names that no longer exist. Pass the
 # current list on every configure so a `build_root` cache from an older
@@ -365,6 +366,7 @@ DISCOVERY_PRUNE_DIRS = frozenset({
     FW_BUILD_DIR,
     TEST_BUILD_DIR,
     ROOT_BUILD_DIR,
+    *ANALYZER_BUILD_DIRS,
 })
 DISCOVERY_PRUNE_PREFIXES = ("cmake-build-",)
 
@@ -443,8 +445,8 @@ def _discover_projects(directory: Path) -> list[Project]:
     A project is a directory whose top-level CMakeLists.txt includes ESP-IDF's
     project.cmake (see `ESPIDF_PROJECT_MARKER`). Discovery stops at a project:
     its `main/` and `components/` directories belong to it rather than being
-    projects of their own. Build output, `.git`, and the vendored third-party
-    trees are never descended into.
+    projects of their own. Build output (normal and analyzer), `.git`, and the
+    vendored third-party trees are never descended into.
     """
     directory = directory.resolve()
     projects: list[Project] = []
@@ -2279,7 +2281,7 @@ def _discover_tidy_databases(root: Path = REPO_ROOT) -> list[Path]:
     documents; for the projects found only by a directory scope it is the host
     build, which is the variant CI runs (and the chip build of a shared test
     file can produce spurious analyzer results). Vendored submodule trees are
-    skipped, and build trees are not descended into.
+    skipped, and build trees (normal and analyzer) are not descended into.
     """
     projects = sorted(
         _discover_projects(root),
@@ -2308,7 +2310,7 @@ def _discover_tidy_databases(root: Path = REPO_ROOT) -> list[Path]:
         dirnames[:] = [
             name
             for name in sorted(dirnames)
-            if name not in (".git", *VENDORED_DIRS)
+            if name not in (".git", *VENDORED_DIRS, *ANALYZER_BUILD_DIRS)
         ]
     discovered = sorted(
         found - set(known),
