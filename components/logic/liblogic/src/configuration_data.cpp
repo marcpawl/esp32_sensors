@@ -26,7 +26,7 @@ constexpr char kStationSsid[] = "sta_ssid";
 constexpr char kStationPassword[] = "sta_pass";
 
 constexpr char kAccessPointSsid_default[] = "thermo";
-constexpr char kAccessPointPassword_default[] = "thermo";
+constexpr char kAccessPointPassword_default[] = "thermo12";
 
 }  // namespace
 

@@ -53,7 +53,7 @@ constexpr char kApVisibility[] = "ap_visibility";
 constexpr char kStaSsid[] = "sta_ssid";
 constexpr char kStaPass[] = "sta_pass";
 constexpr char kDefaultApSsid[] = "thermo";
-constexpr char kDefaultApPassword[] = "thermo";
+constexpr char kDefaultApPassword[] = "thermo12";
 
 void erase_configuration_keys()
 {

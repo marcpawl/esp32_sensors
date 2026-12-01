@@ -11,6 +11,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 
@@ -48,6 +49,13 @@ bool has_error(ConfigurationValidationResult const& result,
         }
     }
     return false;
+}
+
+// Models a corrupt stored value. `bit_cast` keeps the out-of-range value out of
+// an enum cast, which the analyzer rejects even in a test.
+SsidVisibility invalid_visibility(std::uint8_t raw)
+{
+    return std::bit_cast<SsidVisibility>(raw);
 }
 
 // A string of exactly `n` printable characters, for capacity boundaries.
@@ -166,7 +174,7 @@ TEST_CASE("configuration validation: an out-of-range visibility is rejected",
           "[configuration_validation]")
 {
     auto data = make_valid();
-    data.wifi_.access_point_.visibility = static_cast<SsidVisibility>(2);
+    data.wifi_.access_point_.visibility = invalid_visibility(2);
     const auto result = validate_configuration(data);
     TEST_ASSERT_FALSE(result.ok());
     TEST_ASSERT_TRUE(
@@ -245,7 +253,7 @@ TEST_CASE("configuration validation: every bad field is reported",
     data.wifi_.access_point_.ssid = "";
     data.wifi_.access_point_.password = "";
     data.wifi_.access_point_.channel = 0;
-    data.wifi_.access_point_.visibility = static_cast<SsidVisibility>(7);
+    data.wifi_.access_point_.visibility = invalid_visibility(7);
     data.wifi_.station_.ssid = "OfficeWiFi";
     data.wifi_.station_.password = "";
 

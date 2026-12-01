@@ -3,7 +3,7 @@
 // The page posts only changed fields, so the cases focus on the merge: absent
 // fields keep their current values, present fields replace them, and a bad
 // value rejects the whole candidate without touching the field it names.
-#include "logic/configuration_submission.hpp"
+#include "logic/web/configuration_submission.hpp"
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)

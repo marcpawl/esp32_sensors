@@ -3,7 +3,7 @@
 // Pure string building: the renderer touches no hardware, reads no NVS, and
 // allocates nothing, so the firmware and `test_configuration_page.cpp` exercise
 // exactly the same output.
-#include "logic/configuration_page.hpp"
+#include "logic/web/configuration_page.hpp"
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
@@ -25,9 +25,6 @@ constexpr std::string_view kFieldNames[kConfigurationFieldCount] = {
     "ap_ssid",       "ap_password", "ap_channel",
     "ap_visibility", "sta_ssid",    "sta_password",
 };
-
-constexpr char kVisible[] = "visible";
-constexpr char kHidden[] = "hidden";
 
 template<std::size_t N>
 std::string_view view(thermo::utility::static_string<N> const& text) noexcept

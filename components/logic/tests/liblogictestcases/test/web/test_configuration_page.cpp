@@ -3,7 +3,7 @@
 // The renderer is pure, so the cases assert on the exact HTML the firmware
 // serves: prefilled values, the request limits, field errors, escaping of
 // untrusted values, and the success page's return to the form.
-#include "logic/configuration_page.hpp"
+#include "logic/web/configuration_page.hpp"
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)

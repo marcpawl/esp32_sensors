@@ -2,7 +2,7 @@
 //
 // Pure merge and parse logic: no NVS access and no ESP-IDF dependency, so the
 // host tests exercise exactly what Configure mode runs.
-#include "logic/configuration_submission.hpp"
+#include "logic/web/configuration_submission.hpp"
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
@@ -15,7 +15,7 @@
 #include <cstdint>
 
 #include "espidfcpp/wifi_types.hpp"
-#include "logic/configuration_page.hpp"
+#include "logic/web/configuration_page.hpp"
 #include "utility/static_string.hpp"
 
 namespace thermo::logic::configuration_submission {

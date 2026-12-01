@@ -15,6 +15,7 @@
 #include "espidfcpp/task.hpp"
 #include "logic/mode_selection.hpp"
 #include "logic/reboot.hpp"
+#include "logic/web/configuration_web.hpp"
 #include "logic/wifi_configuration.hpp"
 
 namespace thermo::logic {
@@ -79,12 +80,34 @@ void Application::initialize_state()
         ESP_LOGW(kTag, "Failed to start station");
     }
 
-    http_server_.set_port(8080);
+    // Registers `/config` and `/`; the object must outlive the server.
+    web::ConfigurationWeb configuration_web(http_server_, configuration_data_);
 
-    do {
-        espidfcpp::vTaskDelay(std::chrono::seconds{5});
-    } while (false);
-    logic::reboot();
+    http_server_.set_port(8080);
+    const esp_err_t server_error = http_server_.start();
+    if (server_error != ESP_OK) {
+        ESP_LOGE(kTag, "Failed to start HTTP server");
+        logic::reboot();
+    }
+    ESP_LOGI(kTag, "Configuration page at http://<ap address>:8080/");
+
+    for (;;) {
+        if (configuration_web.reboot_requested()) {
+            // reboot() waits before restarting, so the response is delivered.
+            ESP_LOGI(kTag, "Configuration saved; rebooting");
+            logic::reboot();
+        }
+
+        // Moving the selector leaves Configure mode; rebooting re-reads the
+        // switches and dispatches to the new mode.
+        update_mode();
+        if (mode_ != Mode::kConfigure) {
+            ESP_LOGI(kTag, "Mode changed; rebooting");
+            logic::reboot();
+        }
+
+        espidfcpp::vTaskDelay(std::chrono::milliseconds{200});
+    }
 }
 
 [[noreturn]] void Application::run_state()

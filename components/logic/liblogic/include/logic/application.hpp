@@ -20,9 +20,9 @@
 #include "espidfcpp/wifi.hpp"
 #include "logic/board.hpp"
 #include "logic/configuration_data.hpp"
-#include "logic/configuration_page.hpp"
 #include "logic/led_task.hpp"
 #include "logic/mode.hpp"
+#include "logic/web/configuration_page.hpp"
 
 namespace thermo::logic {
 
