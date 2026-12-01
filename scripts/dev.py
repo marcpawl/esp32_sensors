@@ -20,6 +20,11 @@
 #   ESP32_PORT   Serial device for flash/monitor (optional)
 #                docker-compose.yml will pass into the container the value
 #                on the host.
+#   DEV_QUIET    Print only a one-line summary (or the failing material) even
+#                in a terminal. Same as `--quiet`.
+#   DEV_VERBOSE  Stream every command's output even without a terminal. Same as
+#                `--verbose`. Without either, output is quiet unless both
+#                stdout and stderr are a terminal.
 #   DEV_SSH_PORT Host port for `ssh` (optional; default 2222). Set it when
 #                2222 is taken or several checkouts run at once.
 #   GH_TOKEN     GitHub token for `gh` inside the container (optional;
@@ -38,14 +43,16 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import queue
 import re
 import shlex
 import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
-from typing import Callable, Iterable, NamedTuple, TypeVar
+from typing import Callable, Iterable, Mapping, NamedTuple, TypeVar
 
 from clion_manual_test import (
     CLION_LAUNCHER_ENV,
@@ -860,19 +867,362 @@ def cmd_pycodestyle() -> int:
     if not files:
         print("pycodestyle: no Python sources to check", file=sys.stderr)
         return 1
-    print(f"pycodestyle: checking {len(files)} Python sources")
-    return run(_pycodestyle_command(files))
+    if not _quiet():
+        print(f"pycodestyle: checking {len(files)} Python sources")
+    started = time.monotonic()
+    rc = run_task(
+        _pycodestyle_command(files), "pycodestyle", _filter_all
+    )
+    if rc != 0:
+        return rc
+    _report_success(
+        "pycodestyle", _plural(len(files), "source"),
+        time.monotonic() - started,
+    )
+    return 0
 
 
-def run(cmd: list[str], cwd: Path | str = REPO_ROOT) -> int:
-    """Run a command in `cwd` (default: repo root), inheriting stdio."""
-
+def _run_env() -> dict[str, str]:
+    """The environment every child command gets (the caller's, plus ids)."""
     env = os.environ.copy()
     env["UID"] = str(os.getuid())
     env["GID"] = str(os.getgid())
+    return env
 
-    print(cmd)
-    return subprocess.run(cmd, env=env, cwd=cwd).returncode
+
+def run(
+    cmd: list[str], cwd: Path | str = REPO_ROOT, echo: bool = True
+) -> int:
+    """Run a command in `cwd` (default: repo root), inheriting stdio."""
+
+    if echo:
+        print(cmd)
+    return subprocess.run(cmd, env=_run_env(), cwd=cwd).returncode
+
+
+# --- The output contract ---------------------------------------------------
+#
+# An interactive caller keeps live output with the command echoed, exactly as
+# before. A non-interactive caller (an agent, a pipe, CI) gets one summary line
+# on success and only the failing unit's material on failure, so its context is
+# spent on the failure rather than on the files that built. A long quiet
+# command ticks a heartbeat, so a slow build never looks hung. See
+# `scripts/AGENTS.md`.
+
+# The host copy of dev.py decides the mode and passes this to the container
+# copy: `docker compose run` gets no `--tty`, so the container's own `isatty`
+# would always say "not a terminal" and a human's build would go quiet.
+OUTPUT_ENV = "DEV_OUTPUT"
+QUIET_ENV = "DEV_QUIET"
+VERBOSE_ENV = "DEV_VERBOSE"
+
+# Seconds between heartbeat lines on stderr. One line per 30 s costs about 30
+# lines for a 15-minute build and still shows a stall quickly.
+HEARTBEAT_SECONDS = 30.0
+
+# Lines of captured output shown when no tool failure marker is recognised.
+FAILURE_TAIL_LINES = 40
+
+# The mode resolved by `main`. Default live, so importing dev.py (the tests do)
+# behaves like an interactive caller until a command opts in.
+_QUIET = False
+
+
+def _truthy(value: str | None) -> bool:
+    """Whether an environment value means "on". Pure (testable)."""
+    return value is not None and value.strip().lower() not in (
+        "", "0", "false", "no", "off",
+    )
+
+
+def _resolve_quiet(
+    forwarded: str | None,
+    force_quiet: bool,
+    force_verbose: bool,
+    env: Mapping[str, str],
+    stdout_tty: bool,
+    stderr_tty: bool,
+) -> bool:
+    """Whether this run is quiet. Pure (testable).
+
+    `forwarded` is the host copy's decision, which wins over everything the
+    container copy could work out for itself. Otherwise flags beat environment
+    variables, and both beat the default: quiet unless both streams are a
+    terminal.
+    """
+    if forwarded in ("quiet", "live"):
+        return forwarded == "quiet"
+    if force_quiet:
+        return True
+    if force_verbose:
+        return False
+    if _truthy(env.get(QUIET_ENV)):
+        return True
+    if _truthy(env.get(VERBOSE_ENV)):
+        return False
+    return not (stdout_tty and stderr_tty)
+
+
+def _set_quiet(quiet: bool) -> None:
+    """Select the output mode for this process."""
+    global _QUIET
+    _QUIET = quiet
+
+
+def _quiet() -> bool:
+    """Whether this process is in quiet mode."""
+    return _QUIET
+
+
+def _forwarded_output() -> str:
+    """The `DEV_OUTPUT` value handed to the container copy."""
+    return "quiet" if _QUIET else "live"
+
+
+def _format_duration(seconds: float) -> str:
+    """A compact duration: `34s`, `14:32`, `1:02:03`. Pure (testable)."""
+    total = int(round(seconds))
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    if hours:
+        return f"{hours}:{minutes:02d}:{secs:02d}"
+    if minutes:
+        return f"{minutes}:{secs:02d}"
+    return f"{secs}s"
+
+
+def _heartbeat_line(
+    label: str, elapsed: float, last: str, width: int = 100
+) -> str:
+    """The stderr liveness line for a long quiet command. Pure (testable).
+
+    `last` is the most recent captured output line, so the heartbeat shows what
+    the command is doing and, by not changing, that it has stalled.
+    """
+    activity = last.strip() or "(waiting for output)"
+    if len(activity) > width:
+        activity = activity[: width - 3] + "..."
+    return f"{label}: {_format_duration(elapsed)} elapsed, last: {activity}"
+
+
+def _capture(
+    cmd: list[str], label: str, cwd: Path | str = REPO_ROOT
+) -> tuple[int, list[str]]:
+    """Run `cmd`, capturing merged stdout/stderr and ticking a heartbeat.
+
+    A reader thread feeds a queue so the main thread can time out every
+    `HEARTBEAT_SECONDS` and print the heartbeat without ever blocking on a
+    quiet compiler. Merging stderr into stdout keeps the captured stream in the
+    same order the caller would have seen it.
+    """
+    proc = subprocess.Popen(
+        cmd,
+        cwd=cwd,
+        env=_run_env(),
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        bufsize=1,
+    )
+    assert proc.stdout is not None
+    pending: queue.Queue[str | None] = queue.Queue()
+
+    def pump() -> None:
+        for line in proc.stdout:  # type: ignore[union-attr]
+            pending.put(line)
+        pending.put(None)
+
+    reader = threading.Thread(target=pump, daemon=True)
+    reader.start()
+    started = time.monotonic()
+    lines: list[str] = []
+    last = ""
+    while True:
+        try:
+            line = pending.get(timeout=HEARTBEAT_SECONDS)
+        except queue.Empty:
+            print(
+                _heartbeat_line(label, time.monotonic() - started, last),
+                file=sys.stderr,
+                flush=True,
+            )
+            continue
+        if line is None:
+            break
+        text = line.rstrip("\n")
+        lines.append(text)
+        if text.strip():
+            last = text
+    reader.join()
+    proc.stdout.close()
+    return proc.wait(), lines
+
+
+def _tail_of(lines: list[str]) -> list[str]:
+    """The last `FAILURE_TAIL_LINES` of an unrecognised stream. Pure.
+
+    Used when a tool fails without printing a marker we understand (a crash,
+    an abort): dropping everything would leave the caller with only a header.
+    """
+    if not lines:
+        return []
+    tail = lines[-FAILURE_TAIL_LINES:]
+    return [f"(no failure marker; last {len(tail)} line(s))", *tail]
+
+
+def _filter_ninja_failure(lines: list[str]) -> list[str]:
+    """The failing unit's material from a captured ninja/CMake run.
+
+    Ninja prints each successful compile before the one that failed, then a
+    `FAILED:` block holding that command and its diagnostics. Everything from
+    the first marker to the end is the failure; the successful compiles above
+    it are dropped. CMake configure errors have no `FAILED:` block, so `CMake
+    Error` and `ninja: error` are markers too. A stream with no marker keeps
+    its tail rather than vanishing. Pure (testable).
+    """
+    for index, line in enumerate(lines):
+        stripped = line.lstrip()
+        if (
+            stripped.startswith("FAILED:")
+            or stripped.startswith("ninja: error")
+            or "CMake Error" in line
+        ):
+            return lines[index:]
+    return _tail_of(lines)
+
+
+def _filter_all(lines: list[str]) -> list[str]:
+    """Keep a tool's whole report when it only prints findings. Pure."""
+    return lines
+
+
+_TIDY_DIAGNOSTIC = re.compile(
+    r"^(?:.*?:\d+:\d+: )?(?:fatal error|error|warning|note): "
+)
+
+
+def _is_tidy_diagnostic(line: str) -> bool:
+    """Whether a captured `run-clang-tidy` line reports a finding. Pure.
+
+    `run-clang-tidy` interleaves worker progress (`[ 12/104][0.8s] ...`), each
+    worker's replayed compiler argv, `N warnings generated` counters and, for
+    findings, `file:line:col: warning|error: ...` lines plus `note: Fix-its`.
+    Only the findings name a file and a severity, so they are what survives.
+    """
+    stripped = line.strip()
+    if not stripped:
+        return False
+    if stripped.startswith("Error while processing "):
+        return True
+    return _TIDY_DIAGNOSTIC.match(stripped) is not None
+
+
+def _filter_tidy_failure(lines: list[str]) -> list[str]:
+    """Only clang-tidy's findings from a failed run. Pure (testable).
+
+    Findings are the fix: dropping progress and the replayed compiler commands
+    leaves the diagnostics that name a file, a line and a check. If nothing
+    matches (the runner itself failed, e.g. a bad compile database), the tail
+    of the output is kept instead.
+    """
+    kept = [line for line in lines if _is_tidy_diagnostic(line)]
+    return kept or _tail_of(lines)
+
+
+_UNITY_FAILURE = re.compile(r":FAIL(?::|$)")
+_UNITY_SUMMARY = re.compile(r"\d+ Tests \d+ Failures")
+
+
+def _filter_unity_failure(lines: list[str]) -> list[str]:
+    """Only the failing assertions from a captured Unity suite. Pure.
+
+    Unity prints one line per test, ending in `:PASS`, `:FAIL` or `:IGNORE`.
+    A green suite is a wall of `PASS` lines; a red one is the `:FAIL` lines
+    plus the `N Tests N Failures N Ignored` summary. A suite that died before
+    asserting (abort, crash, missing board) has neither, so its tail is kept
+    rather than leaving only the header.
+    """
+    kept = [
+        line
+        for line in lines
+        if _UNITY_FAILURE.search(line)
+        or _UNITY_SUMMARY.search(line)
+        or line.strip() == "FAIL"
+    ]
+    return kept or _tail_of(lines)
+
+
+_UNITTEST_FAILURE = re.compile(r"^(?:FAIL|ERROR): ")
+_UNITTEST_COUNT = re.compile(r"^Ran (\d+) tests? in ")
+
+
+def _filter_unittest_failure(lines: list[str]) -> list[str]:
+    """Only the failing tests and their tracebacks. Pure (testable).
+
+    `unittest` prints a progress line per test and then, after a rule, one
+    `FAIL: test_x (module.Class)` or `ERROR: ...` block per failure with its
+    traceback, ending in `Ran N tests` and a `FAILED (...)` summary. Everything
+    from the first block onwards is the failure; the progress lines above it
+    are dropped. A runner that dies before reporting has no block, so its tail
+    is kept.
+    """
+    for index, line in enumerate(lines):
+        if _UNITTEST_FAILURE.match(line):
+            return lines[index:]
+    return _tail_of(lines)
+
+
+def _unittest_count(lines: list[str]) -> str:
+    """The `N tests` detail of a `self-check` summary. Pure (testable)."""
+    for line in reversed(lines):
+        match = _UNITTEST_COUNT.match(line)
+        if match is not None:
+            return _plural(int(match.group(1)), "test")
+    return "tests"
+
+
+def _report_failure(
+    label: str,
+    returncode: int,
+    lines: list[str],
+    failure_filter: Callable[[list[str]], list[str]],
+) -> None:
+    """Print a failed command's context and its filtered output."""
+    print(f"{label}: failed (exit {returncode})", file=sys.stderr)
+    for line in failure_filter(lines):
+        print(line, file=sys.stderr)
+
+
+def _report_success(label: str, detail: str, seconds: float) -> None:
+    """Print the one success line, in quiet mode only.
+
+    A live run already showed everything, so adding a summary would be a change
+    to the output humans know.
+    """
+    if not _QUIET:
+        return
+    print(f"{label}: ok ({detail}, {_format_duration(seconds)})")
+
+
+def run_task(
+    cmd: list[str],
+    label: str,
+    failure_filter: Callable[[list[str]], list[str]] = _filter_ninja_failure,
+    cwd: Path | str = REPO_ROOT,
+) -> int:
+    """Run one command under the output contract.
+
+    Live mode is `run()` unchanged. Quiet mode captures the command, ticks a
+    heartbeat, prints nothing when it succeeds (the caller prints the summary
+    for the whole task) and prints only the failure material when it does not.
+    `label` names the command in heartbeats and failure headers.
+    """
+    if not _QUIET:
+        return run(cmd, cwd=cwd)
+    returncode, lines = _capture(cmd, label, cwd)
+    if returncode != 0:
+        _report_failure(label, returncode, lines, failure_filter)
+    return returncode
 
 
 def _container_user() -> str:
@@ -932,14 +1282,42 @@ def compose_run(args: list[str]) -> int:
     the documented `docker compose run --rm dev <cmd>` workflow. The container
     runs as the calling user (see `_container_user`) with a writable `HOME`
     (see `_container_environment`).
+
+    In quiet mode the image's entrypoint is bypassed: `/opt/esp/entrypoint.sh`
+    sources `export.sh` before any command runs, and that script prints about
+    eighteen banner lines (`Setting IDF_PATH...`, `Done! You can now
+    compile...`) on both streams. `dev.py` cannot suppress output printed
+    before it starts, so the override sources the same environment with its
+    output discarded and then execs the command. `--progress quiet` drops the
+    `Container ... Creating/Created` lines compose itself prints. The image's
+    entrypoint only does this sourcing plus `IDF_GIT_SAFE_DIR`, so nothing else
+    is lost for an ephemeral `run --rm` container.
     """
     container_user = _container_user()
-    command = ["docker", "compose", "-f", "docker/docker-compose.yml", "run",
-               "--user", container_user,
-               *_container_environment(container_user),
-               "--rm", "dev"]
+    command = ["docker", "compose", "-f", "docker/docker-compose.yml"]
+    if _QUIET:
+        command.extend(("--progress", "quiet"))
+    command.extend((
+        "run",
+        "--user", container_user,
+        *_container_environment(container_user),
+        "-e", f"{OUTPUT_ENV}={_forwarded_output()}",
+        "--rm",
+    ))
+    if _QUIET:
+        command.extend(("--entrypoint", "/bin/bash"))
+    command.append("dev")
+    if _QUIET:
+        command.extend((
+            "-c",
+            '. "$IDF_PATH/export.sh" >/dev/null 2>&1; exec "$@"',
+            "sh",
+        ))
     command.extend(args)
-    return run(command)
+    # The container copy owns the output contract: it captures the real work
+    # and prints the summary or failure. Capturing here as well would nest two
+    # heartbeats, so only the command echo is suppressed.
+    return run(command, echo=not _QUIET)
 
 
 def change_to_container(trailing: list[str] | None = None):
@@ -1009,11 +1387,16 @@ def _ensure_submodules() -> int:
     missing = _missing_submodules()
     if not missing:
         return 0
-    print(
-        f"Fetching {len(missing)} missing git submodule(s): "
-        f"{' '.join(missing)}"
+    if not _quiet():
+        print(
+            f"Fetching {len(missing)} missing git submodule(s): "
+            f"{' '.join(missing)}"
+        )
+    return run_task(
+        _submodule_update_command(missing),
+        "submodules",
+        _filter_all,
     )
-    return run(_submodule_update_command(missing))
 
 
 def cmd_submodules() -> int:
@@ -1551,10 +1934,17 @@ def _root_build_commands() -> list[list[str]]:
 
 def _build_all() -> int:
     """Build every subproject through the root aggregator. No container hop."""
-    for cmd in _root_build_commands():
-        rc = run(cmd)
+    started = time.monotonic()
+    for index, cmd in enumerate(_root_build_commands()):
+        label = "build configure" if index == 0 else "build"
+        rc = run_task(cmd, label)
         if rc != 0:
             return rc
+    _report_success(
+        "build",
+        f"{len(ROOT_SUBPROJECTS)} subprojects",
+        time.monotonic() - started,
+    )
     return 0
 
 
@@ -1571,11 +1961,16 @@ def _build_project_directory(directory: Path) -> int:
     relative = _repo_relative(directory)
     build_dir = TEST_BUILD_DIR if target == "linux" else FW_BUILD_DIR
     if target == "linux" and _needs_set_target(directory / build_dir, target):
-        rc = run(_idf(relative, build_dir, define, "--preview",
-                      "set-target", "linux"))
+        rc = run_task(
+            _idf(relative, build_dir, define, "--preview",
+                 "set-target", "linux"),
+            f"set-target {relative}",
+        )
         if rc != 0:
             return rc
-    return run(_idf(relative, build_dir, define, "build"))
+    return run_task(
+        _idf(relative, build_dir, define, "build"), f"build {relative}"
+    )
 
 
 def _analyze_project_directory(directory: Path) -> int:
@@ -1594,14 +1989,25 @@ def _analyze_project_directory(directory: Path) -> int:
     build_dir = _analyzer_build_dir(target)
     define = _analyzer_define(True)
     if target == "linux" and _needs_set_target(directory / build_dir, target):
-        rc = run(_idf(relative, build_dir, define, "--preview",
-                      "set-target", "linux"))
+        rc = run_task(
+            _idf(relative, build_dir, define, "--preview",
+                 "set-target", "linux"),
+            f"set-target {relative}",
+        )
         if rc != 0:
             return rc
-    rc = run(_idf(relative, build_dir, define, "reconfigure"))
+    rc = run_task(
+        _idf(relative, build_dir, define, "reconfigure"),
+        f"analyze configure {relative}",
+    )
     if rc != 0:
         return rc
-    return run(_analyzer_command(directory / build_dir))
+    # The driver prints findings only, so its whole report is the failure.
+    return run_task(
+        _analyzer_command(directory / build_dir),
+        f"analyze {relative}",
+        _filter_all,
+    )
 
 
 def _build_project(directory: str) -> int:
@@ -1611,19 +2017,40 @@ def _build_project(directory: str) -> int:
 
 def _build_project_directories(directories: list[Path]) -> int:
     """Build the project directories in order. No container hop."""
+    started = time.monotonic()
     for directory in directories:
         rc = _build_project_directory(directory)
         if rc != 0:
             return rc
+    _report_success(
+        "build", _project_count(directories), time.monotonic() - started
+    )
     return 0
+
+
+def _plural(count: int, noun: str) -> str:
+    """`1 file`, `2 files`: the count detail of a summary line. Pure."""
+    ending = "" if count == 1 else "s"
+    return f"{count} {noun}{ending}"
+
+
+def _project_count(directories: list[Path]) -> str:
+    """The `N project(s)` detail of a build summary. Pure (testable)."""
+    return _plural(len(directories), "project")
 
 
 def _analyze_project_directories(directories: list[Path]) -> int:
     """Analyze the project directories in order. No container hop."""
+    started = time.monotonic()
     for directory in directories:
         rc = _analyze_project_directory(directory)
         if rc != 0:
             return rc
+    _report_success(
+        "build --analyzer",
+        _project_count(directories),
+        time.monotonic() - started,
+    )
     return 0
 
 
@@ -1743,28 +2170,47 @@ def _run_suites(suites: list[tuple[Path, str]]) -> int:
     if rc != 0:
         return rc
     assert suites, "no host test suites selected"
+    started = time.monotonic()
     for directory, elf in suites:
         relative = _repo_relative(directory)
-        commands = []
+        steps: list[tuple[list[str], str, Callable[[list[str]], list[str]]]]
+        steps = []
         if _needs_set_target(directory / TEST_BUILD_DIR, "linux"):
-            commands.append(
+            steps.append((
                 _idf(relative, TEST_BUILD_DIR, "--preview",
-                     "set-target", "linux")
-            )
-        commands.extend((
+                     "set-target", "linux"),
+                f"test-linux set-target {relative}",
+                _filter_ninja_failure,
+            ))
+        steps.append((
             _idf(relative, TEST_BUILD_DIR, "build"),
-            [f"./{relative}/{TEST_BUILD_DIR}/{elf}"],
+            f"test-linux build {relative}",
+            _filter_ninja_failure,
         ))
-        for cmd in commands:
-            rc = run(cmd)
+        steps.append((
+            [f"./{relative}/{TEST_BUILD_DIR}/{elf}"],
+            f"test-linux {relative}",
+            _filter_unity_failure,
+        ))
+        for cmd, label, failure_filter in steps:
+            rc = run_task(cmd, label, failure_filter)
             if rc != 0:
-                print(f"FAILED: host tests '{relative}'", file=sys.stderr)
+                if not _quiet():
+                    print(
+                        f"FAILED: host tests '{relative}'", file=sys.stderr
+                    )
                 return 1
 
-    print(
-        "SUCCESS: host tests passed "
-        f"({', '.join(_repo_relative(d) for d, _ in suites)})"
-    )
+    if _quiet():
+        _report_success(
+            "test-linux", _plural(len(suites), "suite"),
+            time.monotonic() - started,
+        )
+    else:
+        print(
+            "SUCCESS: host tests passed "
+            f"({', '.join(_repo_relative(d) for d, _ in suites)})"
+        )
     return 0
 
 
@@ -1917,6 +2363,7 @@ def cmd_test_esp32(arguments: list[str] | None = None) -> int:
     rc = _ensure_submodules()
     if rc != 0:
         return rc
+    started = time.monotonic()
     for project in projects:
         relative = _repo_relative(project.directory)
         script = project.directory / "test.py"
@@ -1931,9 +2378,17 @@ def cmd_test_esp32(arguments: list[str] | None = None) -> int:
         rc = _build_project_directory(project.directory)
         if rc != 0:
             return rc
-        rc = run([sys.executable, str(script)])
+        rc = run_task(
+            [sys.executable, str(script)],
+            f"test-esp32 {relative}",
+            _filter_unity_failure,
+        )
         if rc != 0:
             return rc
+    _report_success(
+        "test-esp32", _plural(len(projects), "suite"),
+        time.monotonic() - started,
+    )
     return 0
 
 
@@ -1972,7 +2427,23 @@ def cmd_self_check() -> int:
             file=sys.stderr,
         )
         return 1
-    return run(["python3", "-m", "unittest", "-v", *SELF_CHECK_MODULES])
+    args = ["python3", "-m", "unittest"]
+    if not _quiet():
+        # A human at a terminal keeps the per-test progress; quiet mode drops
+        # it, so the verbose flag would only enlarge a crash fallback.
+        args.append("-v")
+    args.extend(SELF_CHECK_MODULES)
+    if not _quiet():
+        return run(args)
+    started = time.monotonic()
+    rc, lines = _capture(args, "self-check")
+    if rc != 0:
+        _report_failure("self-check", rc, lines, _filter_unittest_failure)
+        return rc
+    _report_success(
+        "self-check", _unittest_count(lines), time.monotonic() - started
+    )
+    return 0
 
 
 def _format_scopes(arguments: list[str]) -> list[Path] | None:
@@ -2010,12 +2481,19 @@ def cmd_format(arguments: list[str]) -> int:
         return 1
     scopes = escalated
 
-    for file in source_files(scopes):
-        cmd = ["clang-format", "-i", file]
-        rc = run(cmd)
+    started = time.monotonic()
+    files = source_files(scopes)
+    for file in files:
+        rc = run_task(
+            ["clang-format", "-i", file], f"format {file}", _filter_all
+        )
         if rc != 0:
-            print(f"Format failed: {file}", file=sys.stderr)
+            if not _quiet():
+                print(f"Format failed: {file}", file=sys.stderr)
             return 1
+    _report_success(
+        "format", _plural(len(files), "file"), time.monotonic() - started
+    )
     return 0
 
 
@@ -2040,12 +2518,22 @@ def cmd_format_check(arguments: list[str]) -> int:
         return 1
     scopes = escalated
 
-    for file in source_files(scopes):
-        cmd = ["clang-format", "--dry-run", "--Werror", file]
-        rc = run(cmd)
+    started = time.monotonic()
+    files = source_files(scopes)
+    for file in files:
+        rc = run_task(
+            ["clang-format", "--dry-run", "--Werror", file],
+            f"format-check {file}",
+            _filter_all,
+        )
         if rc != 0:
-            print(f"Format check failed: {file}", file=sys.stderr)
+            if not _quiet():
+                print(f"Format check failed: {file}", file=sys.stderr)
             return 1
+    _report_success(
+        "format-check", _plural(len(files), "file"),
+        time.monotonic() - started,
+    )
     return 0
 
 
@@ -2612,8 +3100,21 @@ def cmd_clang_tidy(scopes: list[Path], fix: bool = False) -> int:
         suffix = (
             " (applying fixes, serialized)" if fix else f" with {jobs} jobs"
         )
-        print(f"clang-tidy: analyzing {len(units)} C++ sources{suffix}")
-        return run(_tidy_run_command(tmp_dir, jobs, fix))
+        if not _quiet():
+            print(f"clang-tidy: analyzing {len(units)} C++ sources{suffix}")
+        started = time.monotonic()
+        rc = run_task(
+            _tidy_run_command(tmp_dir, jobs, fix),
+            "clang-tidy",
+            _filter_tidy_failure,
+        )
+    if rc != 0:
+        return rc
+    _report_success(
+        "clang-tidy", _plural(len(units), "source"),
+        time.monotonic() - started,
+    )
+    return 0
 
 
 def _tidy_header_filter() -> str:
@@ -3902,7 +4403,12 @@ def _run_staged_format_check(tmp_dir: Path, files: list[str]) -> int:
     The paths stay repo-relative and `cwd` is the temp tree, so clang-format
     resolves each file's style from the copies `_materialize_staged` wrote.
     """
-    return run(("clang-format", *FORMAT_ARGS, *files), cwd=tmp_dir)
+    return run_task(
+        ["clang-format", *FORMAT_ARGS, *files],
+        "format-check-staged",
+        _filter_all,
+        cwd=tmp_dir,
+    )
 
 
 def cmd_format_check_staged(arguments: list[str]) -> int:
@@ -3925,12 +4431,17 @@ def cmd_format_check_staged(arguments: list[str]) -> int:
     if not files:
         return 0
 
+    started = time.monotonic()
     with tempfile.TemporaryDirectory() as tmp:
         tmp_dir = Path(tmp)
         _materialize_staged(files, tmp_dir)
         rc = _run_staged_format_check(tmp_dir, files)
 
     if rc == 0:
+        _report_success(
+            "format-check-staged", _plural(len(files), "file"),
+            time.monotonic() - started,
+        )
         return 0
 
     print("", file=sys.stderr)
@@ -3979,6 +4490,27 @@ COMMANDS = {
 }
 
 
+def _add_output_flags(parser: argparse.ArgumentParser) -> None:
+    """Add `--quiet` / `--verbose` to a command that follows the contract.
+
+    Both are explicit overrides of the automatic rule (see `_resolve_quiet`);
+    they beat `DEV_QUIET`/`DEV_VERBOSE`, which in turn beat terminal detection.
+    """
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument(
+        "--quiet",
+        action="store_true",
+        help="print only a one-line summary (or the failing material) even in "
+             "a terminal; same as DEV_QUIET=1",
+    )
+    group.add_argument(
+        "--verbose",
+        action="store_true",
+        help="stream every command's output even without a terminal; same as "
+             "DEV_VERBOSE=1",
+    )
+
+
 def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="dev.py",
@@ -4007,6 +4539,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # parsed up to the first positional token, which starts the REMAINDER).
     # `build` takes optional directories (default: every project).
     build_parser = subparsers.choices["build"]
+    _add_output_flags(build_parser)
     build_parser.add_argument(
         "--analyzer",
         type=_bool_value,
@@ -4028,6 +4561,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # `test-linux` runs the host suites it discovers; `test-esp32` builds and
     # runs the on-target ones. Both take optional directories.
     test_linux_parser = subparsers.choices["test-linux"]
+    _add_output_flags(test_linux_parser)
     test_linux_parser.add_argument(
         "directories",
         nargs="*",
@@ -4036,6 +4570,7 @@ def _build_parser() -> argparse.ArgumentParser:
              "is built and run); omit for the current directory",
     )
     test_esp32_parser = subparsers.choices["test-esp32"]
+    _add_output_flags(test_esp32_parser)
     test_esp32_parser.add_argument(
         "directories",
         nargs="*",
@@ -4051,6 +4586,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # are expanded by dev.py. `--fix` forwards to clang-tidy, which then
     # rewrites the sources in place.
     tidy_parser = subparsers.choices["clang-tidy"]
+    _add_output_flags(tidy_parser)
     tidy_parser.add_argument(
         "--fix",
         action="store_true",
@@ -4068,6 +4604,7 @@ def _build_parser() -> argparse.ArgumentParser:
     # The format commands take optional directories or files, defaulting to
     # the current directory (see `_format_scopes`).
     for name in ("format", "format-check", "format-check-staged"):
+        _add_output_flags(subparsers.choices[name])
         subparsers.choices[name].add_argument(
             "directories",
             nargs="*",
@@ -4075,6 +4612,9 @@ def _build_parser() -> argparse.ArgumentParser:
             help="directories or C/C++ files (globs allowed); omit for the "
                  "current directory",
         )
+
+    _add_output_flags(subparsers.choices["pycodestyle"])
+    _add_output_flags(subparsers.choices["self-check"])
 
     clean_parser = subparsers.choices["clean"]
     clean_parser.add_argument(
@@ -4131,21 +4671,8 @@ def _build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def main(argv: list[str]) -> int:
-    # `complete` takes a trailing prefix argument (e.g. `dev.py complete form`)
-    # that argparse would reject, so handle it before building the parser.
-    if len(argv) > 1 and argv[1] == "complete":
-        return cmd_complete()
-
-    # Convert the path relative to REPO_ROOT since the commands
-    # are executed with cwd as REPO_ROOT.  Needed when we
-    # re-execute dev.py inside the container.
-    prog = Path(argv[0]).resolve()
-    relative_prog = prog.relative_to(REPO_ROOT)
-    sys.argv[0] = str(relative_prog)
-
-    parser = _build_parser()
-    args = parser.parse_args(_normalize_analyzer_argv(argv[1:]))
+def _dispatch(args: argparse.Namespace) -> int:
+    """Run the parsed command. Split out so `main` restores the mode."""
     if args.command == "shell":
         return cmd_shell(args.args, args.directory)
     if args.command == "ssh":
@@ -4174,6 +4701,39 @@ def main(argv: list[str]) -> int:
     if args.command == "clean":
         return cmd_clean(args.directories)
     return args.handler()
+
+
+def main(argv: list[str]) -> int:
+    # `complete` takes a trailing prefix argument (e.g. `dev.py complete form`)
+    # that argparse would reject, so handle it before building the parser.
+    if len(argv) > 1 and argv[1] == "complete":
+        return cmd_complete()
+
+    # Convert the path relative to REPO_ROOT since the commands
+    # are executed with cwd as REPO_ROOT.  Needed when we
+    # re-execute dev.py inside the container.
+    prog = Path(argv[0]).resolve()
+    relative_prog = prog.relative_to(REPO_ROOT)
+    sys.argv[0] = str(relative_prog)
+
+    parser = _build_parser()
+    args = parser.parse_args(_normalize_analyzer_argv(argv[1:]))
+    # Restore the previous mode on the way out: the self-check calls `main`
+    # in-process, and a mode left behind would decide the next command's
+    # output. A real process ends here anyway.
+    previous = _quiet()
+    _set_quiet(_resolve_quiet(
+        os.environ.get(OUTPUT_ENV),
+        getattr(args, "quiet", False),
+        getattr(args, "verbose", False),
+        os.environ,
+        sys.stdout.isatty(),
+        sys.stderr.isatty(),
+    ))
+    try:
+        return _dispatch(args)
+    finally:
+        _set_quiet(previous)
 
 
 if __name__ == "__main__":

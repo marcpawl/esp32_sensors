@@ -41,6 +41,486 @@ import dev  # noqa: E402  (import after sys.path is prepared)
 import gcc_analyzer  # noqa: E402
 
 
+class OutputModeTests(unittest.TestCase):
+    """`_resolve_quiet` — the rule that picks captured or live output."""
+
+    def resolve(self, **overrides):
+        settings = {
+            "forwarded": None,
+            "force_quiet": False,
+            "force_verbose": False,
+            "env": {},
+            "stdout_tty": True,
+            "stderr_tty": True,
+        }
+        settings.update(overrides)
+        return dev._resolve_quiet(**settings)
+
+    def test_two_terminals_keep_live_output(self):
+        self.assertFalse(self.resolve())
+
+    def test_a_pipe_is_quiet(self):
+        self.assertTrue(self.resolve(stdout_tty=False))
+
+    def test_only_stderr_being_a_pipe_is_quiet(self):
+        self.assertTrue(self.resolve(stderr_tty=False))
+
+    def test_quiet_flag_wins_in_a_terminal(self):
+        self.assertTrue(self.resolve(force_quiet=True))
+
+    def test_verbose_flag_wins_without_a_terminal(self):
+        self.assertFalse(
+            self.resolve(force_verbose=True, stdout_tty=False,
+                         stderr_tty=False)
+        )
+
+    def test_quiet_flag_beats_dev_verbose(self):
+        self.assertTrue(
+            self.resolve(force_quiet=True, env={"DEV_VERBOSE": "1"})
+        )
+
+    def test_verbose_flag_beats_dev_quiet(self):
+        self.assertFalse(
+            self.resolve(force_verbose=True, env={"DEV_QUIET": "1"})
+        )
+
+    def test_dev_quiet_beats_a_terminal(self):
+        self.assertTrue(self.resolve(env={dev.QUIET_ENV: "1"}))
+
+    def test_dev_verbose_beats_a_pipe(self):
+        self.assertFalse(
+            self.resolve(env={dev.VERBOSE_ENV: "1"}, stdout_tty=False)
+        )
+
+    def test_a_falsey_env_value_does_not_force_quiet(self):
+        self.assertFalse(self.resolve(env={dev.QUIET_ENV: "0"}))
+
+    def test_the_forwarded_decision_beats_flags(self):
+        self.assertTrue(
+            self.resolve(forwarded="quiet", force_verbose=True)
+        )
+        self.assertFalse(
+            self.resolve(forwarded="live", force_quiet=True,
+                         stdout_tty=False)
+        )
+
+    def test_the_forwarded_decision_beats_the_environment(self):
+        self.assertFalse(
+            self.resolve(forwarded="live", env={dev.QUIET_ENV: "1"})
+        )
+
+    def test_build_accepts_the_output_flags(self):
+        parser = dev._build_parser()
+        self.assertTrue(parser.parse_args(["build", "--quiet"]).quiet)
+        self.assertTrue(parser.parse_args(["build", "--verbose"]).verbose)
+        self.assertFalse(parser.parse_args(["build"]).quiet)
+        self.assertFalse(parser.parse_args(["build"]).verbose)
+
+    def test_the_output_flags_are_exclusive(self):
+        parser = dev._build_parser()
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                parser.parse_args(["build", "--quiet", "--verbose"])
+
+
+class DurationTests(unittest.TestCase):
+    """`_format_duration` — the compact form in summaries and heartbeats."""
+
+    def test_under_a_minute_is_seconds(self):
+        self.assertEqual(dev._format_duration(0), "0s")
+        self.assertEqual(dev._format_duration(34.4), "34s")
+
+    def test_minutes_are_padded_seconds(self):
+        self.assertEqual(dev._format_duration(90), "1:30")
+        self.assertEqual(dev._format_duration(14 * 60 + 32), "14:32")
+
+    def test_hours_add_a_field(self):
+        self.assertEqual(dev._format_duration(3600), "1:00:00")
+        self.assertEqual(dev._format_duration(3661), "1:01:01")
+
+
+class HeartbeatTests(unittest.TestCase):
+    """`_heartbeat_line` — what a long quiet command prints to stderr."""
+
+    def test_names_the_task_elapsed_and_last_activity(self):
+        self.assertEqual(
+            dev._heartbeat_line("build", 90, "[142/307] Building CXX"),
+            "build: 1:30 elapsed, last: [142/307] Building CXX",
+        )
+
+    def test_says_so_before_any_output(self):
+        self.assertEqual(
+            dev._heartbeat_line("build", 30, "   "),
+            "build: 30s elapsed, last: (waiting for output)",
+        )
+
+    def test_truncates_a_long_activity_line(self):
+        line = dev._heartbeat_line("build", 30, "x" * 200, width=20)
+        self.assertEqual(line, "build: 30s elapsed, last: " + "x" * 17 + "...")
+
+
+class FailureFilterTests(unittest.TestCase):
+    """`_filter_ninja_failure` — only the unit that failed reaches the
+    caller."""
+
+    def test_drops_successful_compiles_before_the_failure(self):
+        lines = [
+            "[1/3] Building CXX object a.cpp.o",
+            "[2/3] Building CXX object b.cpp.o",
+            "FAILED: CMakeFiles/x.dir/b.cpp.o",
+            "/usr/bin/c++ -c b.cpp",
+            "b.cpp:9:3: error: no member named 'x'",
+            "ninja: build stopped: subcommand failed.",
+        ]
+        self.assertEqual(
+            dev._filter_ninja_failure(lines),
+            [
+                "FAILED: CMakeFiles/x.dir/b.cpp.o",
+                "/usr/bin/c++ -c b.cpp",
+                "b.cpp:9:3: error: no member named 'x'",
+                "ninja: build stopped: subcommand failed.",
+            ],
+        )
+
+    def test_knows_cmake_configure_errors(self):
+        lines = ["-- Configuring done", "CMake Error at CMakeLists.txt:3", "x"]
+        self.assertEqual(
+            dev._filter_ninja_failure(lines),
+            ["CMake Error at CMakeLists.txt:3", "x"],
+        )
+
+    def test_knows_a_missing_build_file(self):
+        lines = ["ninja: error: unknown target 'all'"]
+        self.assertEqual(dev._filter_ninja_failure(lines), lines)
+
+    def test_an_unrecognised_stream_keeps_its_tail(self):
+        lines = [f"line {number}" for number in range(100)]
+        filtered = dev._filter_ninja_failure(lines)
+        self.assertIn(f"last {dev.FAILURE_TAIL_LINES} line(s)", filtered[0])
+        self.assertEqual(filtered[1:], lines[-dev.FAILURE_TAIL_LINES:])
+
+    def test_an_empty_stream_filters_to_nothing(self):
+        self.assertEqual(dev._filter_ninja_failure([]), [])
+
+
+class TidyFailureFilterTests(unittest.TestCase):
+    """`_filter_tidy_failure` — progress and counters out, findings in."""
+
+    def test_keeps_only_findings(self):
+        lines = [
+            "Running clang-tidy for 104 files out of 104 in compilation "
+            "database ...",
+            "[  1/104][0.8s] clang-tidy --exclude-header-filter=^/project/ "
+            "-p=/tmp/x -quiet --warnings-as-errors=* /project/a.cpp",
+            "8540 warnings generated.",
+            "/project/a.cpp:12:3: warning: narrowing conversion "
+            "[bugprone-narrowing-conversions]",
+            "/project/a.cpp:12:3: note: FIX-IT applied suggested code changes",
+            "1 warning generated.",
+        ]
+        self.assertEqual(
+            dev._filter_tidy_failure(lines),
+            [
+                "/project/a.cpp:12:3: warning: narrowing conversion "
+                "[bugprone-narrowing-conversions]",
+                "/project/a.cpp:12:3: note: FIX-IT applied suggested code "
+                "changes",
+            ],
+        )
+
+    def test_keeps_a_finding_without_a_location(self):
+        self.assertEqual(
+            dev._filter_tidy_failure(["error: too many errors emitted"]),
+            ["error: too many errors emitted"],
+        )
+
+    def test_keeps_the_runner_own_error(self):
+        line = "Error while processing /project/a.cpp."
+        self.assertEqual(dev._filter_tidy_failure([line]), [line])
+
+    def test_falls_back_to_the_tail_when_nothing_looks_like_a_finding(self):
+        lines = [f"progress {number}" for number in range(60)]
+        filtered = dev._filter_tidy_failure(lines)
+        self.assertIn(f"last {dev.FAILURE_TAIL_LINES} line(s)", filtered[0])
+        self.assertEqual(filtered[1:], lines[-dev.FAILURE_TAIL_LINES:])
+
+    def test_an_empty_stream_filters_to_nothing(self):
+        self.assertEqual(dev._filter_tidy_failure([]), [])
+
+
+class UnittestFailureFilterTests(unittest.TestCase):
+    """`_filter_unittest_failure` — failing tests only, tracebacks included."""
+
+    def test_drops_progress_and_keeps_from_the_first_block(self):
+        lines = [
+            "test_a (m.C.test_a) ... ok",
+            "test_b (m.C.test_b) ... FAIL",
+            "",
+            "==============================================================",
+            "FAIL: test_b (m.C.test_b)",
+            "--------------------------------------------------------------",
+            "Traceback (most recent call last):",
+            '  File "x.py", line 1, in test_b',
+            "AssertionError: 1 != 2",
+            "",
+            "--------------------------------------------------------------",
+            "Ran 2 tests in 0.1s",
+            "",
+            "FAILED (failures=1)",
+        ]
+        self.assertEqual(dev._filter_unittest_failure(lines), lines[4:])
+
+    def test_keeps_error_blocks(self):
+        lines = [
+            "test_a (m.C.test_a) ... ERROR",
+            "ERROR: test_a (m.C.test_a)",
+            "Traceback (most recent call last):",
+            "ModuleNotFoundError: no module named 'x'",
+            "Ran 1 test in 0.1s",
+            "FAILED (errors=1)",
+        ]
+        self.assertEqual(dev._filter_unittest_failure(lines), lines[1:])
+
+    def test_a_crash_falls_back_to_the_tail(self):
+        lines = [
+            "test_a (m.C.test_a) ... ",
+            "Segmentation fault (core dumped)",
+        ]
+        self.assertEqual(
+            dev._filter_unittest_failure(lines),
+            [f"(no failure marker; last {len(lines)} line(s))", *lines],
+        )
+
+    def test_an_empty_stream_filters_to_nothing(self):
+        self.assertEqual(dev._filter_unittest_failure([]), [])
+
+
+class UnittestCountTests(unittest.TestCase):
+    """`_unittest_count` — the `N tests` detail of a self-check summary."""
+
+    def test_parses_the_ran_line(self):
+        self.assertEqual(
+            dev._unittest_count(["Ran 493 tests in 14.3s"]), "493 tests"
+        )
+
+    def test_a_single_test_is_singular(self):
+        self.assertEqual(
+            dev._unittest_count(["Ran 1 test in 0.1s"]), "1 test"
+        )
+
+    def test_missing_count_falls_back_to_a_bare_noun(self):
+        self.assertEqual(dev._unittest_count([]), "tests")
+
+
+class PluralTests(unittest.TestCase):
+    """`_plural` — the count detail in a summary line."""
+
+    def test_singular_and_plural(self):
+        self.assertEqual(dev._plural(1, "file"), "1 file")
+        self.assertEqual(dev._plural(0, "file"), "0 files")
+        self.assertEqual(dev._plural(2, "source"), "2 sources")
+
+
+class UnityFailureFilterTests(unittest.TestCase):
+    """`_filter_unity_failure` — passing tests out, failing ones in."""
+
+    def test_keeps_failing_assertions_and_the_summary(self):
+        lines = [
+            "Running hal gpio: pins compare by value...",
+            "./main/test_hal_gpio.cpp:49:hal gpio: pins compare by value:PASS",
+            "./main/test_hal_gpio.cpp:59:hal gpio: conversion:FAIL: "
+            "Expected 1 Was 2",
+            "./main/test_hal_gpio.cpp:72:hal gpio: cheap value:PASS",
+            "-----------------------",
+            "3 Tests 1 Failures 0 Ignored",
+            "FAIL",
+        ]
+        self.assertEqual(
+            dev._filter_unity_failure(lines),
+            [
+                "./main/test_hal_gpio.cpp:59:hal gpio: conversion:FAIL: "
+                "Expected 1 Was 2",
+                "3 Tests 1 Failures 0 Ignored",
+                "FAIL",
+            ],
+        )
+
+    def test_a_crash_falls_back_to_the_tail(self):
+        lines = [
+            "Running hal gpio: pins compare by value...",
+            "./main/test_hal_gpio.cpp:49:hal gpio: pins compare by value:PASS",
+            "abort() was called at PC 0x400d1234",
+            "Backtrace: 0x400d1234 0x400d5678",
+        ]
+        self.assertEqual(
+            dev._filter_unity_failure(lines),
+            [f"(no failure marker; last {len(lines)} line(s))", *lines],
+        )
+
+    def test_an_empty_stream_filters_to_nothing(self):
+        self.assertEqual(dev._filter_unity_failure([]), [])
+
+
+class QuietRunTaskTests(unittest.TestCase):
+    """`run_task` — the success/failure contract, exercised end to end."""
+
+    def setUp(self):
+        dev._set_quiet(True)
+        self.addCleanup(dev._set_quiet, False)
+
+    def run_captured(self, source, failure_filter=dev._filter_ninja_failure):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            rc = dev.run_task(
+                [sys.executable, "-c", source], "build",
+                failure_filter=failure_filter,
+            )
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_success_prints_nothing(self):
+        rc, out, err = self.run_captured("print('built')")
+        self.assertEqual(rc, 0)
+        self.assertEqual((out, err), ("", ""))
+
+    def test_failure_prints_the_header_and_filtered_material(self):
+        rc, out, err = self.run_captured(
+            "print('[1/2] ok')\n"
+            "print('FAILED: b.cpp.o')\n"
+            "print('b.cpp:1:1: error: boom')\n"
+            "raise SystemExit(2)"
+        )
+        self.assertEqual(rc, 2)
+        self.assertEqual(out, "")
+        self.assertEqual(
+            err,
+            "build: failed (exit 2)\n"
+            "FAILED: b.cpp.o\n"
+            "b.cpp:1:1: error: boom\n",
+        )
+
+    def test_a_findings_only_tool_keeps_its_whole_report(self):
+        rc, _, err = self.run_captured(
+            "print('a.cpp: analyzer failed (1)')\nraise SystemExit(1)",
+            failure_filter=dev._filter_all,
+        )
+        self.assertEqual(rc, 1)
+        self.assertEqual(
+            err, "build: failed (exit 1)\na.cpp: analyzer failed (1)\n"
+        )
+
+
+class QuietSummaryTests(unittest.TestCase):
+    """The commands print exactly one line when quiet and successful."""
+
+    def setUp(self):
+        dev._set_quiet(True)
+        self.addCleanup(dev._set_quiet, False)
+
+    def test_format(self):
+        out = io.StringIO()
+        with (
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(
+                dev, "_escalated_scopes", side_effect=lambda scopes, *_: scopes
+            ),
+            mock.patch.object(dev, "source_files",
+                              return_value=["a.cpp", "b.cpp"]),
+            mock.patch.object(dev, "run_task", return_value=0),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(dev.cmd_format(["components"]), 0)
+        self.assertRegex(out.getvalue(), r"^format: ok \(2 files, .+\)\n$")
+
+    def test_format_check(self):
+        out = io.StringIO()
+        with (
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(
+                dev, "_escalated_scopes", side_effect=lambda scopes, *_: scopes
+            ),
+            mock.patch.object(dev, "source_files", return_value=["a.cpp"]),
+            mock.patch.object(dev, "run_task", return_value=0),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(dev.cmd_format_check(["components"]), 0)
+        self.assertRegex(
+            out.getvalue(), r"^format-check: ok \(1 file, .+\)\n$"
+        )
+
+    def test_pycodestyle(self):
+        out = io.StringIO()
+        with (
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(dev, "python_sources", return_value=["a.py"]),
+            mock.patch.object(dev, "run_task", return_value=0),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(dev.cmd_pycodestyle(), 0)
+        self.assertRegex(
+            out.getvalue(), r"^pycodestyle: ok \(1 source, .+\)\n$"
+        )
+
+    def test_clang_tidy(self):
+        units = [{"file": "/project/components/a.cpp"}]
+        directories = [dev.REPO_ROOT / "components"]
+        out = io.StringIO()
+        with (
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(
+                dev, "_escalated_scopes", return_value=directories
+            ),
+            mock.patch.object(dev, "_ensure_submodules", return_value=0),
+            mock.patch.object(dev, "_project_at", return_value=None),
+            mock.patch.object(
+                dev, "_discover_tidy_databases", return_value=[]
+            ),
+            mock.patch.object(dev, "_tidy_units_under", return_value=units),
+            mock.patch.object(dev, "_unique_tidy_units", return_value=units),
+            mock.patch.object(dev, "_tidy_database"),
+            mock.patch.object(dev, "_tidy_jobs", return_value=1),
+            mock.patch.object(
+                dev, "_tidy_run_command", return_value=["runner"]
+            ),
+            mock.patch.object(dev, "run_task", return_value=0),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(dev.cmd_clang_tidy(directories), 0)
+        self.assertRegex(
+            out.getvalue(), r"^clang-tidy: ok \(1 source, .+\)\n$"
+        )
+
+    def test_test_linux(self):
+        suite = dev.REPO_ROOT / "components" / "utility"
+        out = io.StringIO()
+        with (
+            mock.patch.object(dev, "_ensure_submodules", return_value=0),
+            mock.patch.object(dev, "_needs_set_target", return_value=False),
+            mock.patch.object(dev, "run_task", return_value=0),
+            redirect_stdout(out),
+        ):
+            self.assertEqual(dev._run_suites([(suite, "x.elf")]), 0)
+        self.assertRegex(
+            out.getvalue(), r"^test-linux: ok \(1 suite, .+\)\n$"
+        )
+
+    def test_self_check(self):
+        out = io.StringIO()
+        with (
+            mock.patch.object(dev, "is_in_container", return_value=False),
+            mock.patch.object(
+                dev, "_capture",
+                return_value=(0, ["Ran 493 tests in 14.3s"]),
+            ) as capture,
+            redirect_stdout(out),
+        ):
+            self.assertEqual(dev.cmd_self_check(), 0)
+        self.assertRegex(
+            out.getvalue(), r"^self-check: ok \(493 tests, .+\)\n$"
+        )
+        # Quiet mode drops -v: the progress lines would only be filtered out.
+        self.assertNotIn("-v", capture.call_args.args[0])
+
+
 class BuildShellCommandTests(unittest.TestCase):
     """`_build_shell_command` — the argv `cmd_shell` hands to `run()`."""
 
@@ -3652,7 +4132,7 @@ class ContainerUserTests(unittest.TestCase):
         original = dev.run
         try:
             dev.run = (
-                lambda cmd, cwd=dev.REPO_ROOT:
+                lambda cmd, cwd=dev.REPO_ROOT, echo=True:
                 calls.append(list(cmd)) or 0
             )
             self.assertEqual(dev.compose_run(["dev.py", "build"]), 0)
@@ -3683,7 +4163,7 @@ class ContainerUserTests(unittest.TestCase):
         original_run, original_env = dev.run, dev._container_environment
         try:
             dev.run = (
-                lambda cmd, cwd=dev.REPO_ROOT:
+                lambda cmd, cwd=dev.REPO_ROOT, echo=True:
                 calls.append(list(cmd)) or 0
             )
             dev._container_environment = lambda user: ["-e", "HOME=/tmp"]
@@ -3697,6 +4177,65 @@ class ContainerUserTests(unittest.TestCase):
         self.assertEqual(
             command[command.index("dev") + 1:], ["dev.py", "build"]
         )
+
+    def test_compose_run_forwards_the_host_output_decision(self):
+        # `docker compose run` gets no --tty, so the container copy must not
+        # re-derive the mode from a terminal it does not have.
+        calls = []
+        original_run = dev.run
+        try:
+            dev.run = (
+                lambda cmd, cwd=dev.REPO_ROOT, echo=True:
+                calls.append((list(cmd), echo)) or 0
+            )
+            dev._set_quiet(True)
+            dev.compose_run(["dev.py", "build"])
+            dev._set_quiet(False)
+            dev.compose_run(["dev.py", "build"])
+        finally:
+            dev.run = original_run
+            dev._set_quiet(False)
+        quiet_command, quiet_echo = calls[0]
+        live_command, live_echo = calls[1]
+        self.assertIn(f"{dev.OUTPUT_ENV}=quiet", quiet_command)
+        self.assertFalse(quiet_echo)
+        self.assertIn(f"{dev.OUTPUT_ENV}=live", live_command)
+        self.assertTrue(live_echo)
+
+    def test_compose_run_silences_the_entrypoint_banner_when_quiet(self):
+        # `export.sh` prints ~18 banner lines before dev.py starts, so the
+        # quiet path sources it with its output discarded instead of running
+        # the image's entrypoint, and asks compose to skip its progress lines.
+        calls = []
+        original_run = dev.run
+        try:
+            dev.run = (
+                lambda cmd, cwd=dev.REPO_ROOT, echo=True:
+                calls.append(list(cmd)) or 0
+            )
+            dev._set_quiet(True)
+            dev.compose_run(["dev.py", "format-check"])
+            dev._set_quiet(False)
+            dev.compose_run(["dev.py", "format-check"])
+        finally:
+            dev.run = original_run
+            dev._set_quiet(False)
+        quiet, live = calls
+        self.assertEqual(
+            quiet[quiet.index("--progress") + 1], "quiet"
+        )
+        self.assertEqual(
+            quiet[quiet.index("--entrypoint") + 1], "/bin/bash"
+        )
+        script = quiet[quiet.index("-c") + 1]
+        self.assertIn('"$IDF_PATH/export.sh" >/dev/null 2>&1', script)
+        self.assertIn('exec "$@"', script)
+        self.assertEqual(
+            quiet[quiet.index("-c") + 2:], ["sh", "dev.py", "format-check"]
+        )
+        # The live path keeps the image entrypoint and compose's own progress.
+        self.assertNotIn("--entrypoint", live)
+        self.assertNotIn("--progress", live)
 
 
 def _compose_home_bind_mounts() -> dict[str, tuple[str, str]]:
@@ -4829,7 +5368,7 @@ class TidyCommandTests(unittest.TestCase):
         jobs.assert_called_once_with(1, False)
         runner.assert_called_once()
         self.assertEqual(runner.call_args.args[1:], (3, False))
-        run.assert_called_once_with(["runner"])
+        run.assert_called_once_with(["runner"], cwd=dev.REPO_ROOT)
 
     def test_cmd_clang_tidy_analyzes_units_in_layer_order(self):
         paths = [
