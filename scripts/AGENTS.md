@@ -55,6 +55,36 @@ Behaviour the help text does not explain:
   shares a CMake cache with a normal build and needs no `clean` between the
   two. See the `cmake` skill.
 
+## Output
+
+`build`, `build --analyzer`, `clang-tidy`, `format`, `format-check`,
+`format-check-staged`, `pycodestyle`, `test-linux`, `test-esp32` and
+`self-check` follow one output contract:
+
+- **Success is one line**: `build: ok (6 projects, 1:13)`,
+  `clang-tidy: ok (104 sources, 2:31)`, `self-check: ok (523 tests, 10s)`.
+  A command that prints nothing else and exits zero succeeded.
+- **Failure prints only the failing material**: the ninja `FAILED:` block,
+  an analyzer report, clang-tidy diagnostics, `clang-format` stderr,
+  pycodestyle's report, Unity `:FAIL` assertions, or an unittest traceback.
+  A tool that fails without a recognised marker keeps the last 40 lines
+  instead of vanishing. Output of units that already passed is dropped.
+- **A long quiet command ticks a heartbeat** on stderr every 30 s with the
+  elapsed time and the most recent line, so a 15-minute build is visibly
+  alive rather than apparently hung.
+- **Quiet is automatic** when stdout or stderr is not a terminal — an
+  agent, a pipe, CI. The host decides and forwards the decision to the
+  container as `DEV_OUTPUT`, because compose gives the container no TTY.
+- **`--verbose` / `DEV_VERBOSE=1`** restores the live output, and
+  **`--quiet` / `DEV_QUIET=1`** forces quiet in a terminal. Flags beat
+  environment variables.
+- **Interactive commands are exempt** and always stream: `flash`,
+  `monitor`, `menuconfig`, `shell`, `ssh`, and the CLion helpers.
+- **The entrypoint banner is silenced in quiet mode** by bypassing
+  `/opt/esp/entrypoint.sh` (it sources `export.sh`, whose ~18 lines print
+  before `dev.py` can capture them) and sourcing the environment with its
+  output discarded.
+
 ## CLion helpers
 
 - `clion-compdb` merges subproject databases into git-ignored

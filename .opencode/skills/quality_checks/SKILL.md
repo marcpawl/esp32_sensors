@@ -79,6 +79,23 @@ sources changed, so `format-check` verifies rather than reports.
 - **`third_party/` is off limits:** it is outside the formatted roots and
   excluded from clang-tidy, so vendored code stays byte-identical to upstream.
 
+## Reading the output
+
+The gates print one line when they pass (`build: ok (6 projects, 1:13)`) and
+only the failing material when they do not:
+
+- the ninja `FAILED:` block for a build failure;
+- an analyzer report, clang-tidy diagnostics, or pycodestyle's report;
+- Unity `:FAIL` assertions for a host or on-target suite;
+- an unittest traceback for `self-check`.
+
+Output is quiet automatically when stdout or stderr is not a terminal, which
+covers an agent, a pipe, and CI. A long quiet command prints a heartbeat on
+stderr every 30 s. Silence with exit code 0 means the gate passed — do not
+re-run it. When the filtered failure is not enough, `--verbose` (or
+`DEV_VERBOSE=1`) restores the full live output; `--quiet` (`DEV_QUIET=1`)
+forces quiet in a terminal.
+
 ## Do not bypass the gates
 
 The hook is the point of the gates. `git commit --no-verify` is used only when
