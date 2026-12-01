@@ -1,9 +1,8 @@
-// Shared assert-trigger cases for thermo::espidfcpp::WifiRadio teardown.
+// Shared assert-trigger cases for thermo::espidfcpp::WifiRadio.
 //
-// The triggers make the driver fail where the destructor cannot report it, so
-// the process aborts. They are compiled into the standalone
-// `wifi_radio_assert` program and forked by the Unity cases, which confirm the
-// child aborted.
+// The triggers make the driver fail where the wrapper cannot report it, so the
+// process aborts. They are compiled into the standalone `wifi_radio_assert`
+// program and forked by the Unity cases, which confirm the child aborted.
 #pragma once
 
 // NOLINTBEGIN
@@ -40,9 +39,39 @@ inline void deinit_failure()
     (void)radio.init();
 }
 
-inline constexpr std::array<Case, 2> kCases = {{
+inline thermo::espidfcpp::StationConfig station_config()
+{
+    thermo::espidfcpp::StationConfig config;
+    config.ssid = "home-net";
+    return config;
+}
+
+// Starting the station disconnects first; a failure there is fatal.
+inline void start_station_disconnect_failure()
+{
+    thermo::wifi_stub::reset();
+    thermo::espidfcpp::WifiRadio radio;
+    (void)radio.init();
+    thermo::wifi_stub::fail_disconnect();
+    (void)radio.start_station(station_config());
+}
+
+// Stopping the station disconnects first; a failure there is fatal too.
+inline void stop_station_disconnect_failure()
+{
+    thermo::wifi_stub::reset();
+    thermo::espidfcpp::WifiRadio radio;
+    (void)radio.init();
+    (void)radio.start_station(station_config());
+    thermo::wifi_stub::fail_disconnect();
+    (void)radio.stop_station();
+}
+
+inline constexpr std::array<Case, 4> kCases = {{
     {"stop_failure", &stop_failure},
     {"deinit_failure", &deinit_failure},
+    {"start_station_disconnect_failure", &start_station_disconnect_failure},
+    {"stop_station_disconnect_failure", &stop_station_disconnect_failure},
 }};
 
 // Read-only view over the case table.

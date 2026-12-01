@@ -30,3 +30,17 @@ TEST_CASE("espidfcpp WifiRadio: a destructor that cannot deinitialize aborts",
     TEST_ASSERT_TRUE(assert_test_support::assert_program_aborted(
         assert_program(), "deinit_failure"));
 }
+
+TEST_CASE("espidfcpp WifiRadio: a disconnect while starting aborts",
+          "[espidfcpp_wifi][assert]")
+{
+    TEST_ASSERT_TRUE(assert_test_support::assert_program_aborted(
+        assert_program(), "start_station_disconnect_failure"));
+}
+
+TEST_CASE("espidfcpp WifiRadio: a disconnect while stopping aborts",
+          "[espidfcpp_wifi][assert]")
+{
+    TEST_ASSERT_TRUE(assert_test_support::assert_program_aborted(
+        assert_program(), "stop_station_disconnect_failure"));
+}

@@ -4,6 +4,7 @@
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "esp_log.h"
 #include "esp_wifi_default.h"
 #pragma GCC diagnostic pop
 
@@ -11,6 +12,8 @@
 
 namespace thermo::wifi_stub {
 namespace {
+
+constexpr char kTag[] = "wifi_stub";
 
 State& mutable_state() noexcept
 {
@@ -149,15 +152,21 @@ extern "C" esp_netif_t* esp_netif_create_default_wifi_sta(void)
 
 // The stub's netifs are placeholders, not real `esp_netif` objects, so this
 // records the request instead of calling the linux `esp_netif_destroy`, which
-// would dereference them.
+// would dereference them. A foreign pointer is a caller bug: report it rather
+// than dropping it, but keep the mock non-fatal.
 extern "C" void esp_netif_destroy_default_wifi(void* esp_netif)
 {
     auto& state = thermo::wifi_stub::mutable_state();
     if (esp_netif ==
         reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::ap_netif)) {
         ++state.destroy_ap_netif_calls;
-    } else if (esp_netif == reinterpret_cast<esp_netif_t*>(
-                                &thermo::wifi_stub::station_netif)) {
-        ++state.destroy_station_netif_calls;
+        return;
     }
+    if (esp_netif ==
+        reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::station_netif)) {
+        ++state.destroy_station_netif_calls;
+        return;
+    }
+    ESP_LOGE(thermo::wifi_stub::kTag,
+             "esp_netif_destroy_default_wifi: unknown netif %p", esp_netif);
 }

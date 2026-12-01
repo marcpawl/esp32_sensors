@@ -328,6 +328,8 @@ extern "C" esp_err_t esp_wifi_deinit(void)
     state.mode = WIFI_MODE_NULL;
     if (thermo::hwsim::detail::sync_interfaces() !=
         thermo::hwsim::detail::Result::success) {
+        ESP_LOGE(thermo::hwsim::detail::kTag,
+                 "deinit could not stop the WiFi daemons");
         return ESP_FAIL;
     }
     // Leave `mac80211_hwsim` loaded: it is host-wide state, and unloading it

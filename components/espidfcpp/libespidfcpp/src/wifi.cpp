@@ -215,7 +215,12 @@ esp_err_t WifiRadio::start_station(StationConfig const& config) noexcept
         ESP_LOGE(kTag, "station config failed: %s", esp_err_to_name(err));
         return err;
     }
-    (void)esp_wifi_disconnect();
+    err = esp_wifi_disconnect();
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "station disconnect failed: %s", esp_err_to_name(err));
+        assert(false && "the station could not be disconnected");
+        std::abort();
+    }
     err = esp_wifi_connect();
     if (err != ESP_OK) {
         ESP_LOGE(kTag, "station connect failed: %s", esp_err_to_name(err));
@@ -231,9 +236,15 @@ esp_err_t WifiRadio::stop_station() noexcept
         return ESP_ERR_INVALID_STATE;
     }
     if (station_enabled_ == InterfaceState::active) {
-        (void)esp_wifi_disconnect();
+        esp_err_t err = esp_wifi_disconnect();
+        if (err != ESP_OK) {
+            ESP_LOGE(kTag, "station disconnect failed: %s",
+                     esp_err_to_name(err));
+            assert(false && "the station could not be disconnected");
+            std::abort();
+        }
         station_enabled_ = InterfaceState::inactive;
-        esp_err_t const err = apply_interfaces();
+        err = apply_interfaces();
         if (err != ESP_OK) {
             return err;
         }
