@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Entrypoint for the opt-in `wifi` compose service.
 #
-# The service starts as root because Docker grants SETGID/SETUID and the
-# `cap_add` capabilities only to root, and mac80211_hwsim needs NET_ADMIN,
-# NET_RAW and SYS_MODULE. Running every command as root would leave
-# root-owned files in the bind-mounted work tree, so this wrapper keeps
-# exactly those capabilities and drops to the owner of /project before the
-# image's entrypoint runs.
+# The service starts as root because the drop needs CAP_SETUID/CAP_SETGID and
+# the `cap_add` capabilities, which Docker grants only to root, and
+# mac80211_hwsim needs NET_ADMIN, NET_RAW and SYS_MODULE. Running every command
+# as root would leave root-owned files in the bind-mounted work tree, so this
+# wrapper keeps exactly those capabilities and drops to the owner of /project
+# before the image's entrypoint runs.
 set -euo pipefail
 
 # An explicit `--user` override has already made the choice; do not try to

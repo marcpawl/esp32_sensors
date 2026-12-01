@@ -238,9 +238,9 @@ services:
       ASAN_OPTIONS: "halt_on_error=1:abort_on_error=1:print_stacktrace=1"
 
     # Skip the dev service's sshd: host networking would expose it on the
-    # host's loopback interface. The ESP-IDF entrypoint still sets the toolchain
-    # environment for every command, but the wrapper runs it as the work tree's
-    # owner instead of root.
+    # host's loopback interface. The ESP-IDF entrypoint still sets the
+    # toolchain environment for every command, but the wrapper runs it as the
+    # work tree's owner instead of root.
     entrypoint: ["/bin/bash", "/project/docker/wifi-entrypoint.sh"]
     command: ["/bin/bash", "-l"]
 
