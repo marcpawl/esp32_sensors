@@ -42,14 +42,22 @@ struct State {
     bool stop_fails = false;
     bool deinit_fails = false;
     bool disconnect_fails = false;
+    bool set_config_fails = false;
+    bool connect_fails = false;
 };
 
 void reset() noexcept;
 
-// Inject a failure into the named driver call until `reset()`.
+// Inject a failure into the named driver call until `reset()` or
+// `clear_failures()`.
 void fail_stop() noexcept;
 void fail_deinit() noexcept;
 void fail_disconnect() noexcept;
+void fail_set_config() noexcept;
+void fail_connect() noexcept;
+
+// Clears the injected failures while keeping the observed call counters.
+void clear_failures() noexcept;
 
 [[nodiscard]] State const& state() noexcept;
 

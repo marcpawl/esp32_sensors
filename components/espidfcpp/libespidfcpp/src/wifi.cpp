@@ -165,13 +165,19 @@ esp_err_t WifiRadio::start_ap(AccessPointConfig const& config) noexcept
     }
     wifi_config_t wifi_config;
     make_ap_config(config, wifi_config);
+    // Claim the interface only for the duration of the attempt: a failure
+    // leaves it reported as stopped, so the next call's mode never counts an
+    // AP that did not come up.
+    InterfaceState const was_enabled = ap_enabled_;
     ap_enabled_ = InterfaceState::active;
     esp_err_t err = apply_interfaces();
     if (err != ESP_OK) {
+        ap_enabled_ = was_enabled;
         return err;
     }
     err = esp_wifi_set_config(WIFI_IF_AP, &wifi_config);
     if (err != ESP_OK) {
+        ap_enabled_ = was_enabled;
         ESP_LOGE(kTag, "AP config failed: %s", esp_err_to_name(err));
         return err;
     }
@@ -205,13 +211,18 @@ esp_err_t WifiRadio::start_station(StationConfig const& config) noexcept
     }
     wifi_config_t wifi_config;
     make_station_config(config, wifi_config);
+    // Claim the interface only for the duration of the attempt: every failure
+    // below rolls the flag back as well as returning the error.
+    InterfaceState const was_enabled = station_enabled_;
     station_enabled_ = InterfaceState::active;
     esp_err_t err = apply_interfaces();
     if (err != ESP_OK) {
+        station_enabled_ = was_enabled;
         return err;
     }
     err = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
     if (err != ESP_OK) {
+        station_enabled_ = was_enabled;
         ESP_LOGE(kTag, "station config failed: %s", esp_err_to_name(err));
         return err;
     }
@@ -223,6 +234,7 @@ esp_err_t WifiRadio::start_station(StationConfig const& config) noexcept
     }
     err = esp_wifi_connect();
     if (err != ESP_OK) {
+        station_enabled_ = was_enabled;
         ESP_LOGE(kTag, "station connect failed: %s", esp_err_to_name(err));
         return err;
     }

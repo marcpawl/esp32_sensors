@@ -4,7 +4,8 @@
 // cases link the mirrored driver in `hal_stub` and inspect the calls the
 // wrapper makes. They cover direct construction, non-movability, init gating,
 // AP/station configuration, mode selection, interface independence, empty-SSID
-// rejection, and the destructor's teardown.
+// rejection, failed starts that must not count as enabled, and the destructor's
+// teardown.
 
 #include "espidfcpp/wifi.hpp"
 
@@ -280,4 +281,50 @@ TEST_CASE("espidfcpp WifiRadio: destruction stops both running interfaces",
     TEST_ASSERT_EQUAL_UINT32(1, state.deinit_calls);
     TEST_ASSERT_EQUAL_UINT32(1, state.destroy_ap_netif_calls);
     TEST_ASSERT_EQUAL_UINT32(1, state.destroy_station_netif_calls);
+}
+
+TEST_CASE("espidfcpp WifiRadio: a failed AP start is not enabled",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL(ESP_OK, radio.init());
+    thermo::wifi_stub::fail_set_config();
+
+    TEST_ASSERT_EQUAL(ESP_FAIL, radio.start_ap(make_ap_config()));
+
+    // The failed AP must not join the next mode: only the station runs.
+    thermo::wifi_stub::clear_failures();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    TEST_ASSERT_EQUAL_INT(WIFI_MODE_STA, thermo::wifi_stub::state().mode);
+}
+
+TEST_CASE("espidfcpp WifiRadio: a failed station start is not enabled",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL(ESP_OK, radio.init());
+    thermo::wifi_stub::fail_set_config();
+
+    TEST_ASSERT_EQUAL(ESP_FAIL, radio.start_station(make_station_config()));
+
+    thermo::wifi_stub::clear_failures();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
+    TEST_ASSERT_EQUAL_INT(WIFI_MODE_AP, thermo::wifi_stub::state().mode);
+}
+
+TEST_CASE("espidfcpp WifiRadio: a failed connect is not enabled",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL(ESP_OK, radio.init());
+    thermo::wifi_stub::fail_connect();
+
+    TEST_ASSERT_EQUAL(ESP_FAIL, radio.start_station(make_station_config()));
+
+    thermo::wifi_stub::clear_failures();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
+    TEST_ASSERT_EQUAL_INT(WIFI_MODE_AP, thermo::wifi_stub::state().mode);
 }

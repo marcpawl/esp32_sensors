@@ -51,6 +51,26 @@ void fail_disconnect() noexcept
     mutable_state().disconnect_fails = true;
 }
 
+void fail_set_config() noexcept
+{
+    mutable_state().set_config_fails = true;
+}
+
+void fail_connect() noexcept
+{
+    mutable_state().connect_fails = true;
+}
+
+void clear_failures() noexcept
+{
+    State& state = mutable_state();
+    state.stop_fails = false;
+    state.deinit_fails = false;
+    state.disconnect_fails = false;
+    state.set_config_fails = false;
+    state.connect_fails = false;
+}
+
 }  // namespace thermo::wifi_stub
 
 extern "C" esp_err_t esp_wifi_init(const wifi_init_config_t* config)
@@ -115,9 +135,15 @@ extern "C" esp_err_t esp_wifi_set_config(wifi_interface_t interface,
     auto& state = thermo::wifi_stub::mutable_state();
     if (interface == WIFI_IF_AP) {
         ++state.set_ap_config_calls;
+        if (state.set_config_fails) {
+            return ESP_FAIL;
+        }
         state.ap_config = conf->ap;
     } else if (interface == WIFI_IF_STA) {
         ++state.set_station_config_calls;
+        if (state.set_config_fails) {
+            return ESP_FAIL;
+        }
         state.station_config = conf->sta;
     } else {
         return ESP_ERR_INVALID_ARG;
@@ -134,8 +160,9 @@ extern "C" esp_err_t esp_wifi_disconnect(void)
 
 extern "C" esp_err_t esp_wifi_connect(void)
 {
-    ++thermo::wifi_stub::mutable_state().connect_calls;
-    return ESP_OK;
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.connect_calls;
+    return state.connect_fails ? ESP_FAIL : ESP_OK;
 }
 
 extern "C" esp_netif_t* esp_netif_create_default_wifi_ap(void)
