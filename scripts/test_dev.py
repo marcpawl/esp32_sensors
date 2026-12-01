@@ -3246,6 +3246,15 @@ class WifiContainerCommandTests(unittest.TestCase):
             self.assertIn(capability, text)
         self.assertIn('entrypoint: ["/opt/esp/entrypoint.sh"]', text)
 
+    def test_compose_gives_the_wifi_container_its_own_hostname(self):
+        # Host networking otherwise reports the host's name, so the prompt
+        # would look exactly like the host's. The name must be on the wifi
+        # service, not merely somewhere in the file.
+        text = (dev.REPO_ROOT / "docker" / "docker-compose.yml").read_text()
+        wifi = text.split("  wifi:\n", 1)[1].split("\nvolumes:", 1)[0]
+        self.assertIn("hostname: devwifi", wifi)
+        self.assertNotIn("hostname: esp32dev", wifi)
+
     def test_image_carries_the_wireless_tools(self):
         text = (dev.REPO_ROOT / "docker" / "Dockerfile").read_text()
         for package in ("hostapd", "wpasupplicant", "iw", "iproute2",
