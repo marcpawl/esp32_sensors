@@ -47,13 +47,9 @@ esp_err_t configure_wifi(espidfcpp::WifiRadio& radio,
         return ESP_ERR_INVALID_ARG;
     }
 
-    esp_err_t err = radio.init();
-    if (err != ESP_OK) {
-        log_failure("init", err);
-        return err;
-    }
+    radio.init();
 
-    err = radio.start_ap(data.wifi_.access_point_);
+    esp_err_t err = radio.start_ap(data.wifi_.access_point_);
     if (err != ESP_OK) {
         log_failure("start_ap", err);
         return err;
