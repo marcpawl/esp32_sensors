@@ -17,14 +17,8 @@
 // One server instance is shared by the socket cases (Unity has no cross-case
 // hook that suits a listener); each starts from `prepare()`, which stops the
 // server, clears every route, and starts it again on a fresh port.
-// NOLINTBEGIN
-#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
-#pragma GCC diagnostic ignored "-Wanalyzer-malloc-leak"
-#include <string>
-#pragma GCC diagnostic pop
-// NOLINTEND
-
 #include <array>
+#include <string>
 #include <string_view>
 
 #include <cctype>

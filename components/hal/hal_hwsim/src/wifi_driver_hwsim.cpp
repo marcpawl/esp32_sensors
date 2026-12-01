@@ -15,6 +15,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -82,13 +83,15 @@ Result write_config(std::string const& path, std::string const& body) noexcept
     return Result::success;
 }
 
-std::string bounded_text(std::uint8_t const* data, std::size_t maximum) noexcept
+std::string to_string_truncated(std::uint8_t const* data, std::size_t maximum)
 {
-    std::size_t length = 0;
-    while (length < maximum && data[length] != '\0') {
-        ++length;
+    if (data == nullptr || maximum == 0) {
+        return {};
     }
-    return std::string{reinterpret_cast<char const*>(data), length};
+
+    auto const* begin = reinterpret_cast<char const*>(data);
+    auto const* end = std::find(begin, begin + maximum, '\0');
+    return std::string(begin, end);
 }
 
 bool has_line_break(std::string const& value) noexcept
@@ -149,7 +152,8 @@ Result start_access_point(wifi_ap_config_t const& config) noexcept
         return Result::failure;
     }
 
-    std::string const ssid = bounded_text(config.ssid, sizeof(config.ssid));
+    std::string const ssid =
+        to_string_truncated(config.ssid, sizeof(config.ssid));
     if (has_line_break(ssid)) {
         ESP_LOGE(kTag, "AP SSID contains a line break");
         return Result::failure;
@@ -166,7 +170,7 @@ Result start_access_point(wifi_ap_config_t const& config) noexcept
 
     if (config.password[0] != '\0') {
         std::string const password =
-            bounded_text(config.password, sizeof(config.password));
+            to_string_truncated(config.password, sizeof(config.password));
         if (has_line_break(password)) {
             ESP_LOGE(kTag, "AP password contains a line break");
             return Result::failure;
@@ -196,9 +200,10 @@ Result start_station(wifi_sta_config_t const& config) noexcept
         return Result::failure;
     }
 
-    std::string const ssid = bounded_text(config.ssid, sizeof(config.ssid));
+    std::string const ssid =
+        to_string_truncated(config.ssid, sizeof(config.ssid));
     std::string const password =
-        bounded_text(config.password, sizeof(config.password));
+        to_string_truncated(config.password, sizeof(config.password));
     if (has_line_break(ssid) || has_line_break(password)) {
         ESP_LOGE(kTag, "station credentials contain a line break");
         return Result::failure;
