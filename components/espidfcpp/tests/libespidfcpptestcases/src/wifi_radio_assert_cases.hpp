@@ -59,7 +59,7 @@ inline void stop_failure()
     thermo::wifi_stub::reset();
     thermo::wifi_stub::fail_stop();
     thermo::espidfcpp::WifiRadio radio;
-    (void)radio.init();
+    radio.init();
 }
 
 // The destructor cannot deinitialize the driver, so it logs and aborts.
@@ -68,7 +68,7 @@ inline void deinit_failure()
     thermo::wifi_stub::reset();
     thermo::wifi_stub::fail_deinit();
     thermo::espidfcpp::WifiRadio radio;
-    (void)radio.init();
+    radio.init();
 }
 
 inline thermo::espidfcpp::StationConfig station_config()
@@ -83,7 +83,7 @@ inline void start_station_disconnect_failure()
 {
     thermo::wifi_stub::reset();
     thermo::espidfcpp::WifiRadio radio;
-    (void)radio.init();
+    radio.init();
     thermo::wifi_stub::fail_disconnect();
     (void)radio.start_station(station_config());
 }
@@ -93,7 +93,7 @@ inline void stop_station_disconnect_failure()
 {
     thermo::wifi_stub::reset();
     thermo::espidfcpp::WifiRadio radio;
-    (void)radio.init();
+    radio.init();
     (void)radio.start_station(station_config());
     thermo::wifi_stub::fail_disconnect();
     (void)radio.stop_station();

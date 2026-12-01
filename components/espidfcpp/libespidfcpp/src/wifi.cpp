@@ -133,8 +133,8 @@ void WifiRadio::init() noexcept
         g_stack_initialized = true;
     }
     if (initialized_ == InterfaceState::inactive) {
-        // Keep a handle that a previous, partially failed `init()` created, so
-        // a retry neither leaks it nor asks the driver for it twice.
+        // Create each default interface once per instance, so a repeated
+        // `init()` neither leaks it nor asks the driver for it twice.
         if (ap_netif_ == nullptr) {
             ap_netif_ = esp_netif_create_default_wifi_ap();
         }
@@ -153,7 +153,7 @@ void WifiRadio::init() noexcept
         }
         initialized_ = InterfaceState::active;
     }
- }
+}
 
 esp_err_t WifiRadio::start_ap(AccessPointConfig const& config) noexcept
 {

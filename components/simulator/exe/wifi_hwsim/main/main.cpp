@@ -64,8 +64,8 @@ extern "C" void app_main(void)
     station.password = kPassword;
 
     thermo::espidfcpp::WifiRadio radio;
-    if (check(radio.init(), "init") != Status::success ||
-        check(radio.start_ap(access_point), "start_ap") != Status::success ||
+    radio.init();
+    if (check(radio.start_ap(access_point), "start_ap") != Status::success ||
         check(radio.start_station(station), "start_station") !=
             Status::success) {
         std::exit(EXIT_FAILURE);
