@@ -185,6 +185,7 @@ Result start_access_point(wifi_ap_config_t const& config) noexcept
         Result::success) {
         return Result::failure;
     }
+    // Wait a bit to give the kernel a chance to perform the updates.
     vTaskDelay(pdMS_TO_TICKS(300));
     state.access_point_running = Active::active;
     ++state.access_point_starts;
