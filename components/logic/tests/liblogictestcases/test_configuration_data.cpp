@@ -7,8 +7,8 @@
 //
 // Coverage:
 //
-//   * an empty namespace returning empty-string and AP-setting defaults and
-//     remaining openable in read mode;
+//   * an empty namespace returning the factory AP defaults and remaining
+//     openable in read mode;
 //   * write/read round trips and replacement of stored values for both the
 //     access point and the station;
 //   * empty strings and strings at each field's maximum capacity;
@@ -49,6 +49,8 @@ constexpr char kApMaxConnections[] = "ap_max_clients";
 constexpr char kApVisibility[] = "ap_visibility";
 constexpr char kStaSsid[] = "sta_ssid";
 constexpr char kStaPass[] = "sta_pass";
+constexpr char kDefaultApSsid[] = "thermo";
+constexpr char kDefaultApPassword[] = "thermo";
 
 void erase_configuration_keys()
 {
@@ -73,14 +75,16 @@ void set_station_credentials(ConfigurationData& data, char const* ssid,
 
 // --- Reading ----------------------------------------------------------------
 
-TEST_CASE("configuration data: an empty namespace reads as empty strings",
+TEST_CASE("configuration data: an empty namespace reads the factory defaults",
           "[configuration]")
 {
     erase_configuration_keys();
 
     const auto data = read_configuration_data();
-    TEST_ASSERT_TRUE(data.wifi_.access_point_.ssid.empty());
-    TEST_ASSERT_TRUE(data.wifi_.access_point_.password.empty());
+    TEST_ASSERT_EQUAL_STRING(kDefaultApSsid,
+                             data.wifi_.access_point_.ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING(kDefaultApPassword,
+                             data.wifi_.access_point_.password.c_str());
     TEST_ASSERT_EQUAL_UINT8(1, data.wifi_.access_point_.channel);
     TEST_ASSERT_EQUAL_UINT8(4, data.wifi_.access_point_.max_connections);
     TEST_ASSERT_TRUE(data.wifi_.access_point_.visibility ==
