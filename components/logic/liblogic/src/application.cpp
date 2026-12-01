@@ -19,27 +19,6 @@
 
 namespace thermo::logic {
 
-namespace {
-
-// The HTTP server's handlers are plain function pointers with no user context,
-// and the firmware has one `Application`, so the configuration the page renders
-// is published here for the duration of Configure mode.
-ConfigurationData const* g_configuration_data = nullptr;
-
-espidfcpp::HttpResponse config_web_page(
-    espidfcpp::HttpHandlerContext<configuration_page::kPageCapacity>& ctx)
-{
-    if (g_configuration_data == nullptr) {
-        return {.status = espidfcpp::HttpStatus::kServiceUnavailable,
-                .content_type = "text/plain"};
-    }
-    configuration_page::render_form(*g_configuration_data,
-                                    ConfigurationErrors{}, ctx.body);
-    return {.status = espidfcpp::HttpStatus::kOk, .content_type = "text/html"};
-}
-
-}  // namespace
-
 Application::Application(Board& board) : board_(board), led_task_(board) {}
 
 void Application::update_mode()
@@ -100,9 +79,7 @@ void Application::initialize_state()
         ESP_LOGW(kTag, "Failed to start station");
     }
 
-    g_configuration_data = &configuration_data_;
     http_server_.set_port(8080);
-    http_server_.register_route("/", config_web_page);
 
     do {
         espidfcpp::vTaskDelay(std::chrono::seconds{5});
