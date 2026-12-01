@@ -304,3 +304,9 @@ of the pinned tag. Run `docker compose pull` afterwards to restore it.)
 ## CLion
 
 See [CLion.md](CLion.md] on how CLion is supported in the project.
+
+## VS Code
+
+See [VSCode.md](VSCode.md) on how VS Code is supported in the project,
+including the host cache that keeps the remote server across container
+recreations.
