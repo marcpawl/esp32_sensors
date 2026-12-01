@@ -228,9 +228,18 @@ Define a member function outside its class when the body exceeds five lines.
 
 ### Booleans in interfaces
 
-New code must not use `bool` as a member variable, a parameter, or a return
-type. Use a named enumeration instead, with the negative value first and
-assigned `0`.
+New code must not store or pass a `bool`: no member variable, no parameter.
+Use a named enumeration instead, with the negative value first and assigned
+`0`.
+
+A function may return `bool` only when the value answers a question:
+
+- a predicate, such as `empty()`, `full()`, or `has_cycle(state)`;
+- a `try_*` function reporting whether the operation succeeded;
+- a comparison, or a callback that tests a condition.
+
+A returned value that describes a state, rather than answering a question, is
+an enumeration.
 
 DON'T:
 
@@ -250,6 +259,14 @@ struct A {
     Active blamo(Active do_it);
     Active doing_it_;
 };
+```
+
+Allowed, because each value answers a question:
+
+```cpp
+[[nodiscard]] constexpr bool empty() const noexcept;
+[[nodiscard]] constexpr bool try_push_back(T const& value) noexcept;
+constexpr bool operator==(Reading const& lhs, Reading const& rhs) noexcept;
 ```
 
 ### Prefer STL algorithms to index loops
@@ -1006,8 +1023,8 @@ Before marking C++ work complete:
   E.15) — reference only, this firmware disables exceptions
 - [ ] `'\n'` instead of `std::endl` (SL.io.50)
 - [ ] No magic numbers (ES.45)
-- [ ] No `bool` in an interface or as a member (use a named
-  `enum class`) — repository rule
+- [ ] No `bool` stored or passed — return one only from a predicate or a
+  `try_*` — repository rule
 - [ ] Include blocks follow the group order, with the ESP-IDF C wrapper —
   repository rule
 - [ ] No heap containers — use `utility::static_vector` and
