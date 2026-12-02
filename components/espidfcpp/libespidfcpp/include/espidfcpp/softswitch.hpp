@@ -35,8 +35,8 @@ class SoftSwitch {
     // Unregisters the referenced switch's callback.
     void remove_interrupt() noexcept { switch_.remove_interrupt(); }
 
-    // Drives the pin to `new_state`: closed (`kOn`) pulls the active-low line
-    // low, open (`kOff`) lets it read high. `read()` reports the new state
+    // Drives the pin to `new_state`: closed (`kOn`) pulls the active-high line
+    // high, open (`kOff`) lets it read low. `read()` reports the new state
     // immediately, and a registered handler sees the edge just as it would
     // from hardware. Re-setting the current state is a no-op; no other setting
     // (pin config, interrupt registration, handler) is touched either way.
@@ -45,7 +45,7 @@ class SoftSwitch {
         if (read() == new_state) {
             return;
         }
-        const auto level = new_state == SwitchState::kOn ? 0U : 1U;
+        const auto level = new_state == SwitchState::kOn ? 1U : 0U;
         (void)gpio_set_level(gpio().as_gpio_num_t(), level);
     }
 

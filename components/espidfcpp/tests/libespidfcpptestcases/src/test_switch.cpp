@@ -1,10 +1,11 @@
 // On-target and host tests for `espidfcpp::Switch`.
 //
-// The switch is an ESP-IDF GPIO wrapper: it reads an active-low pin
-// (level 0 == closed/on, level != 0 == open/off). On the chip the GPIO driver
-// provides the pin; on `linux` `hal_stub` supplies the same API, so the cases
-// run on both targets. `SoftSwitch` closes and opens a switch by driving
-// that pin level, which `read()` observes on either target.
+// The switch is an ESP-IDF GPIO wrapper: it reads an active-high pin
+// (level 1 == closed/on, level 0 == open/off), matching the mode-sense wiring
+// in Specification §2.3. On the chip the GPIO driver provides the pin; on
+// `linux` `hal_stub` supplies the same API, so the cases run on both targets.
+// `SoftSwitch` closes and opens a switch by driving that pin level, which
+// `read()` observes on either target.
 
 #include <cstdint>
 #include <type_traits>
@@ -47,8 +48,8 @@ void make_pin_drivable(gpio_num_t pin)
     gpio_config_t config = {};
     config.pin_bit_mask = 1ULL << static_cast<int>(pin);
     config.mode = GPIO_MODE_INPUT_OUTPUT;
-    config.pull_up_en = GPIO_PULLUP_ENABLE;
-    config.pull_down_en = GPIO_PULLDOWN_DISABLE;
+    config.pull_up_en = GPIO_PULLUP_DISABLE;
+    config.pull_down_en = GPIO_PULLDOWN_ENABLE;
     config.intr_type = GPIO_INTR_DISABLE;
     TEST_ASSERT_EQUAL(ESP_OK, gpio_config(&config));
 }
@@ -114,6 +115,14 @@ TEST_CASE("espidfcpp Switch: read reflects pin level", "[espidfcpp_switch]")
     TEST_ASSERT_TRUE(sw.gpio() == underlying.gpio());
     TEST_ASSERT_EQUAL_INT(static_cast<int>(kTestGpio),
                           static_cast<int>(sw.gpio().as_gpio_num_t()));
+
+    // Pin polarity is part of the contract: high means closed/on.
+    TEST_ASSERT_EQUAL(ESP_OK, gpio_set_level(kTestGpio, 1));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SwitchState::kOn),
+                          static_cast<int>(sw.read()));
+    TEST_ASSERT_EQUAL(ESP_OK, gpio_set_level(kTestGpio, 0));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SwitchState::kOff),
+                          static_cast<int>(sw.read()));
 
     sw.set(SwitchState::kOff);
     TEST_ASSERT_EQUAL_INT(static_cast<int>(SwitchState::kOff),

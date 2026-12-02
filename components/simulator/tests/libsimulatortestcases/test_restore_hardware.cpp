@@ -68,15 +68,15 @@ void store_bool(char const* key, bool state)
     nvs.write(key, state);
 }
 
-// Switch poles are active-low: driving 0 closes one, driving 1 opens it.
+// Switch poles are active-high: driving 1 closes one, driving 0 opens it.
 void drive(gpio_num_t pin, SwitchState state)
 {
-    (void)gpio_set_level(pin, state == SwitchState::kOn ? 0U : 1U);
+    (void)gpio_set_level(pin, state == SwitchState::kOn ? 1U : 0U);
 }
 
 SwitchState read(gpio_num_t pin)
 {
-    return gpio_get_level(pin) == 0 ? SwitchState::kOn : SwitchState::kOff;
+    return gpio_get_level(pin) == 1 ? SwitchState::kOn : SwitchState::kOff;
 }
 
 void expect_poles(SwitchState config, SwitchState run)
