@@ -1,5 +1,6 @@
 // Mapping: a closed switch reads `SwitchState::kOn`, an open switch reads
-// `SwitchState::kOff`.
+// `SwitchState::kOff`. The mode-sense wiring is active-high (Specification
+// §2.3): Configure drives GPIO 1 high and Run drives GPIO 2 high.
 //
 // Interrupts: `set_interrupt()` installs a GPIO ISR on any edge. The ISR runs
 // in interrupt context — it must be short and allocate nothing — so it only
@@ -11,6 +12,7 @@
 #include "driver/gpio.h"
 #include "esp_attr.h"
 #include "esp_err.h"
+#include "esp_log.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
 
@@ -62,18 +64,18 @@ gpio_config_t input_config(espidfcpp::Gpio gpio)
     gpio_config_t cfg = {};
     cfg.pin_bit_mask = 1ULL << gpio.as_gpio_num_t();
     cfg.mode = GPIO_MODE_INPUT;
-    // The switch is expected to short the pin to ground when closed, so the
-    // internal pull-up keeps the open reading a defined high.
-    cfg.pull_up_en = GPIO_PULLUP_ENABLE;
-    cfg.pull_down_en = GPIO_PULLDOWN_DISABLE;
+    // The switch is expected to connect the pin to the supply when closed, so
+    // the internal pull-down keeps the open reading a defined low.
+    cfg.pull_up_en = GPIO_PULLUP_DISABLE;
+    cfg.pull_down_en = GPIO_PULLDOWN_ENABLE;
     cfg.intr_type = GPIO_INTR_DISABLE;
     return cfg;
 }
 
-// Maps a raw pin level to a state (active-low: low == closed).
+// Maps a raw pin level to a state (active-high: high == closed).
 IRAM_ATTR SwitchState state_from_level(int level) noexcept
 {
-    return level == 0 ? SwitchState::kOn : SwitchState::kOff;
+    return level == 1 ? SwitchState::kOn : SwitchState::kOff;
 }
 
 // GPIO ISR: on any edge, sample the pin and, if the state actually changed,
@@ -114,9 +116,12 @@ Switch::~Switch() noexcept
 
 SwitchState Switch::read() const noexcept
 {
-    // Active-low wiring: the pin reads low while the switch is closed, so map
-    // that to `kOn` (closed) and the open high to `kOff`.
-    return state_from_level(gpio_get_level(gpio_.as_gpio_num_t()));
+    // Active-high wiring: the pin reads high while the switch is closed, so
+    // map that to `kOn` (closed) and the open low to `kOff`.
+    gpio_num_t const gpio_num = gpio_.as_gpio_num_t();
+    auto const level = gpio_get_level(gpio_num);
+    SwitchState const state = state_from_level(level);
+    return state;
 }
 
 void Switch::set_interrupt(SwitchCallback handler) noexcept
