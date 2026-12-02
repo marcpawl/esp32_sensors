@@ -201,6 +201,7 @@ services:
     # unaffected; only the long-running `up -d dev` container is reachable.
     ports:
       - "127.0.0.1:${DEV_SSH_PORT:-2222}:2222"
+      - "127.0.0.1:8080:8080"
 
     # Optional: expose the device's HTTPS config server for host-side testing
     # once Configure mode is implemented (adjust the container-side port).
