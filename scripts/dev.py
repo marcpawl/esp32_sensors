@@ -343,6 +343,8 @@ WIFI_HWSIM_DIR = "components/simulator/exe/wifi_hwsim"
 ESP_TIMER_STUB_DIR = "components/hal/tests/esp_timer/stub"
 ESP_TIMER_BOARD_DIR = "components/hal/tests/esp_timer/board"
 ESP_IDF_STABILITY_DIR = "unit-tests/esp-idf-stability"
+ESP_IDF_STABILITY_VERSION_FILE = "validated-idf-version.txt"
+ESP_IDF_STABILITY_SUBPROJECT = "esp-idf-stability"
 UNIT_TESTS_LINUX_DIR = "unit-tests/unit-tests-linux"
 UNIT_TESTS_ESP32_DIR = "unit-tests/unit-tests-esp32"
 
@@ -2001,7 +2003,80 @@ def _analyzer_command(build_dir: Path) -> list[str]:
     return [sys.executable, str(REPO_ROOT / ANALYZER_SCRIPT), str(build_dir)]
 
 
-def _root_build_commands() -> list[list[str]]:
+def _current_idf_version() -> str | None:
+    """The container's ESP-IDF identifier, or None when it is unavailable."""
+    idf_path = os.environ.get("IDF_PATH")
+    if not idf_path:
+        return None
+    try:
+        result = subprocess.run(
+            ("git", "-C", idf_path, "describe", "--tags", "--always"),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError:
+        return None
+    version = result.stdout.strip()
+    return version if result.returncode == 0 and version else None
+
+
+def _recorded_idf_version(root: Path = REPO_ROOT) -> str | None:
+    """The ESP-IDF build the stability suite last passed under."""
+    path = root / ESP_IDF_STABILITY_DIR / ESP_IDF_STABILITY_VERSION_FILE
+    try:
+        version = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return None
+    return version or None
+
+
+def _stability_is_due(current: str | None, recorded: str | None) -> bool:
+    """Whether the stability suite must be built and run. Pure (testable).
+
+    The suite pins `esp_private` ESP-IDF behaviour, so it only needs to run
+    again when the container's ESP-IDF build differs from the one it last
+    passed under. An unreadable current version or a missing record counts
+    as a change: silently skipping the tripwire is the worse failure.
+    """
+    return current is None or recorded is None or current != recorded
+
+
+def _selects_stability(
+    directories: list[Path], root: Path = REPO_ROOT
+) -> bool:
+    """Whether the caller named the stability suite's own directory. Pure."""
+    suite = (root / ESP_IDF_STABILITY_DIR).resolve()
+    return any(directory.resolve() == suite for directory in directories)
+
+
+def _stability_suite_enabled(
+    directories: list[Path], root: Path = REPO_ROOT
+) -> bool:
+    """Whether this selection should build and run the stability suite."""
+    if _selects_stability(directories, root):
+        return True
+    return _stability_is_due(
+        _current_idf_version(), _recorded_idf_version(root)
+    )
+
+
+def _active_subprojects(root: Path = REPO_ROOT) -> tuple[str, ...]:
+    """`ROOT_SUBPROJECTS` without the stability suite on a known version."""
+    if _stability_is_due(
+        _current_idf_version(), _recorded_idf_version(root)
+    ):
+        return ROOT_SUBPROJECTS
+    return tuple(
+        name
+        for name in ROOT_SUBPROJECTS
+        if name != ESP_IDF_STABILITY_SUBPROJECT
+    )
+
+
+def _root_build_commands(
+    subprojects: tuple[str, ...] = ROOT_SUBPROJECTS,
+) -> list[list[str]]:
     """Configure and build the root aggregator project. Pure (testable).
 
     The root project is plain CMake (not ESP-IDF). `SUBPROJECTS` is passed
@@ -2017,7 +2092,7 @@ def _root_build_commands() -> list[list[str]]:
             "cmake",
             "-S", ".",
             "-B", ROOT_BUILD_DIR,
-            f"-DSUBPROJECTS={';'.join(ROOT_SUBPROJECTS)}",
+            f"-DSUBPROJECTS={';'.join(subprojects)}",
             _analyzer_define(False),
         ],
         ["cmake", "--build", ROOT_BUILD_DIR],
@@ -2026,15 +2101,16 @@ def _root_build_commands() -> list[list[str]]:
 
 def _build_all() -> int:
     """Build every subproject through the root aggregator. No container hop."""
+    subprojects = _active_subprojects()
     started = time.monotonic()
-    for index, cmd in enumerate(_root_build_commands()):
+    for index, cmd in enumerate(_root_build_commands(subprojects)):
         label = "build configure" if index == 0 else "build"
         rc = run_task(cmd, label)
         if rc != 0:
             return rc
     _report_success(
         "build",
-        f"{len(ROOT_SUBPROJECTS)} subprojects",
+        f"{len(subprojects)} subprojects",
         time.monotonic() - started,
     )
     return 0
@@ -2219,6 +2295,12 @@ def cmd_build(arguments: list[str], analyzer: bool = False) -> int:
     projects = _build_directories(directories)
     if projects is None:
         return 1
+    if not _stability_suite_enabled(directories):
+        projects = [
+            project
+            for project in projects
+            if _repo_relative(project) != ESP_IDF_STABILITY_DIR
+        ]
     if analyzer:
         return _analyze_project_directories(projects)
     if directories == [REPO_ROOT]:
@@ -2366,6 +2448,12 @@ def cmd_test_linux(arguments: list[str] | None = None) -> int:
     projects = _test_projects(escalated)
     if projects is None:
         return 1
+    if not _stability_suite_enabled(escalated):
+        projects = [
+            project
+            for project in projects
+            if _repo_relative(project.directory) != ESP_IDF_STABILITY_DIR
+        ]
     return _run_suites([
         (project.directory, f"{project.name}.elf") for project in projects
     ])
