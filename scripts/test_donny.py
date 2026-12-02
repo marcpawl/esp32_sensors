@@ -17,6 +17,7 @@ import io
 import json
 import os
 from pathlib import Path
+import struct
 import sys
 import tempfile
 import unittest
@@ -61,6 +62,152 @@ class ContainerGuardTests(unittest.TestCase):
         self.assertIn(
             "./scripts/dev.py build components/simulator/exe/donny", message
         )
+
+
+def _partition_entry(
+    magic: int,
+    kind: int,
+    subtype: int,
+    offset: int,
+    size: int,
+    label: bytes = b"",
+) -> bytes:
+    """One 32-byte `esp_partition_info_t` record."""
+    return struct.pack(
+        donny.PARTITION_ENTRY_FORMAT,
+        magic,
+        kind,
+        subtype,
+        offset,
+        size,
+        label.ljust(16, b"\0"),
+        0,
+    )
+
+
+def _partition_table() -> list[bytes]:
+    """nvs, phy_init, factory, then the terminator."""
+    return [
+        _partition_entry(0x50AA, 0x01, 0x02, 0x9000, 0x6000, b"nvs"),
+        _partition_entry(0x50AA, 0x01, 0x01, 0xF000, 0x1000, b"phy_init"),
+        _partition_entry(0x50AA, 0x00, 0x00, 0x10000, 0x100000, b"factory"),
+        _partition_entry(0xFFFF, 0xFF, 0xFF, 0xFFFFFFFF, 0xFFFFFFFF),
+    ]
+
+
+def _write_image(
+    path: Path, entries: list[bytes], size: int = 0x110000
+) -> None:
+    """A flash image filled with 0xAA and the given partition table."""
+    data = bytearray([0xAA]) * size
+    table = b"".join(entries)
+    start = donny.PARTITION_TABLE_OFFSET
+    data[start:start + len(table)] = table
+    path.write_bytes(data)
+
+
+class FlashImageTests(unittest.TestCase):
+    """`donny.py --new-nvs` and the image it shares with donny.elf."""
+
+    def test_image_lives_beside_the_elf(self):
+        self.assertEqual(
+            donny.flash_image_path(Path("/x/build/donny.elf")),
+            Path("/x/build/donny_flash.bin"),
+        )
+
+    def test_reads_only_data_nvs_entries(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "flash.bin"
+            _write_image(image, _partition_table())
+            self.assertEqual(
+                donny.nvs_partition_ranges(image), [(0x9000, 0x6000)]
+            )
+
+    def test_erases_only_the_nvs_region(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "flash.bin"
+            _write_image(image, _partition_table())
+            self.assertTrue(donny.erase_nvs_partitions(image))
+
+            data = image.read_bytes()
+            self.assertEqual(set(data[0x9000:0xF000]), {0xFF})
+            self.assertEqual(set(data[0xF000:0x10000]), {0xAA})
+            self.assertEqual(set(data[0x10000:0x10100]), {0xAA})
+            # The table itself is still the little-endian 0x50AA magic.
+            self.assertEqual(data[0x8000:0x8002], b"\xAA\x50")
+
+    def test_a_missing_image_is_a_noop(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertFalse(
+                donny.erase_nvs_partitions(Path(tmp) / "absent.bin")
+            )
+
+    def test_a_missing_table_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "flash.bin"
+            image.write_bytes(b"\xFF" * 0x100)
+            with self.assertRaises(ValueError):
+                donny.erase_nvs_partitions(image)
+
+    def test_no_nvs_partition_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            image = Path(tmp) / "flash.bin"
+            _write_image(
+                image,
+                [
+                    _partition_entry(0x50AA, 0x01, 0x01, 0x9000, 0x1000),
+                    _partition_entry(
+                        0xFFFF, 0xFF, 0xFF, 0xFFFFFFFF, 0xFFFFFFFF
+                    ),
+                ],
+            )
+            with self.assertRaises(ValueError):
+                donny.nvs_partition_ranges(image)
+
+    def test_child_environment_pins_the_image(self):
+        env = donny._child_env(Path("/x/flash.bin"))
+        self.assertEqual(
+            env[donny.FLASH_FILE_ENV], "/x/flash.bin"
+        )
+        self.assertEqual(env.get("PATH"), os.environ.get("PATH"))
+
+
+class NewNvsTests(unittest.TestCase):
+    """`--new-nvs` erases once, before the console starts."""
+
+    def _main(self, elf: Path, *arguments: str) -> mock.MagicMock:
+        with (
+            mock.patch.object(donny, "in_container", return_value=True),
+            mock.patch.object(donny.curses, "wrapper") as wrapper,
+        ):
+            donny.main(["--elf", str(elf), *arguments])
+        return wrapper
+
+    def test_new_nvs_erases_before_the_tui(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            elf = Path(tmp) / "donny.elf"
+            elf.write_bytes(b"")
+            image = donny.flash_image_path(elf)
+            _write_image(image, _partition_table())
+
+            wrapper = self._main(elf, "--new-nvs")
+
+            self.assertTrue(wrapper.called)
+            self.assertEqual(
+                set(image.read_bytes()[0x9000:0xF000]), {0xFF}
+            )
+
+    def test_without_new_nvs_the_image_is_untouched(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            elf = Path(tmp) / "donny.elf"
+            elf.write_bytes(b"")
+            image = donny.flash_image_path(elf)
+            _write_image(image, _partition_table())
+            before = image.read_bytes()
+
+            self._main(elf)
+
+            self.assertEqual(image.read_bytes(), before)
 
 
 class CommandParserTests(unittest.TestCase):

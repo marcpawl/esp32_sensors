@@ -26,6 +26,7 @@
 
 #include <sys/prctl.h>
 
+#include "flash_image.hpp"
 #include "hal/board_types.hpp"
 #include "logic/application.hpp"
 #include "logic/board.hpp"
@@ -79,6 +80,11 @@ extern "C" void app_main(void)
     // Match the compile-time maximum so ESP_LOGD is emitted for every tag.
     esp_log_level_set("*", ESP_LOG_DEBUG);
     ESP_LOGI(kTag, "donny running (linux emulation)");
+
+    // Before the first NVS access, so the hook is in place when
+    // `restore_hardware()` opens its namespace.
+    ESP_ERROR_CHECK(thermo::simulator::install_persistent_flash() ? ESP_OK
+                                                                  : ESP_FAIL);
 
     allow_debugger_attach();
     thermo::simulator::BoardSimulator board;

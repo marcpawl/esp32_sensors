@@ -6,7 +6,10 @@ line-based JSON console protocol, and lets you inspect and change the
 simulated board model with tab-completed commands.
 
 Usage:
-    scripts/donny.py
+    scripts/donny.py [--new-nvs]
+
+`--new-nvs` erases the NVS partition in donny's flash image before the
+first launch, so the board starts from a first-boot state.
 
 The simulator prints each state response as `MODEL <json>` on stdout.
 
@@ -24,8 +27,10 @@ from __future__ import annotations
 import argparse
 import curses
 import json
+import os
 import queue
 import shlex
+import struct
 import subprocess
 import sys
 import threading
@@ -40,6 +45,22 @@ DEV_CONTAINER_MARKER = Path("/etc/esp32-sensors-dev-container")
 MODEL_PREFIX = "MODEL "
 CONSOLE_HISTORY = 200
 
+# donny.elf keeps its emulated flash beside itself; the driver uses the same
+# file so `--new-nvs` erases what the next launch will read. The environment
+# variable is the compile-time default's override in `flash_image.cpp`.
+FLASH_FILE_NAME = "donny_flash.bin"
+FLASH_FILE_ENV = "DONNY_FLASH_FILE"
+
+# On-flash partition table (see `esp_partition_info_t`): 32-byte packed
+# records at PARTITION_TABLE_OFFSET, terminated by a non-magic entry.
+PARTITION_TABLE_OFFSET = 0x8000
+PARTITION_ENTRY_FORMAT = "<HBBII16sI"
+PARTITION_ENTRY_SIZE = struct.calcsize(PARTITION_ENTRY_FORMAT)
+PARTITION_MAGIC = 0x50AA
+PARTITION_TYPE_DATA = 0x01
+PARTITION_SUBTYPE_DATA_NVS = 0x02
+ERASE_CHUNK = 4096
+
 
 def in_container() -> bool:
     """Return True when running inside the dev container."""
@@ -50,6 +71,71 @@ def die(message: str, code: int = 1) -> NoReturn:
     """Print an error and exit."""
     print(f"donny.py: {message}", file=sys.stderr)
     raise SystemExit(code)
+
+
+def flash_image_path(elf: Path) -> Path:
+    """The emulated flash image donny.elf uses by default."""
+    return elf.parent / FLASH_FILE_NAME
+
+
+def _child_env(image: Path) -> dict[str, str]:
+    """The child's environment, pinning the image the driver erases."""
+    return {**os.environ, FLASH_FILE_ENV: str(image)}
+
+
+def nvs_partition_ranges(image: Path) -> list[tuple[int, int]]:
+    """The (offset, size) of every DATA/NVS entry in the image.
+
+    The table comes from the image itself, so the layout is the one donny
+    actually uses. Raises ValueError when the table is missing, truncated,
+    or has no NVS partition.
+    """
+    ranges: list[tuple[int, int]] = []
+    with image.open("rb") as stream:
+        stream.seek(PARTITION_TABLE_OFFSET)
+        while True:
+            raw = stream.read(PARTITION_ENTRY_SIZE)
+            if len(raw) != PARTITION_ENTRY_SIZE:
+                raise ValueError("truncated partition table")
+            magic, kind, subtype, offset, size, _label, _flags = (
+                struct.unpack(PARTITION_ENTRY_FORMAT, raw)
+            )
+            if magic != PARTITION_MAGIC:
+                break
+            if (kind == PARTITION_TYPE_DATA
+                    and subtype == PARTITION_SUBTYPE_DATA_NVS):
+                ranges.append((offset, size))
+    if not ranges:
+        raise ValueError("no DATA/NVS partition in the image")
+    return ranges
+
+
+def erase_nvs_partitions(image: Path) -> bool:
+    """Overwrite every DATA/NVS region with 0xFF.
+
+    Returns False when the image does not exist yet: the next launch creates
+    a fresh one, so there is nothing to erase.
+    """
+    try:
+        ranges = nvs_partition_ranges(image)
+    except FileNotFoundError:
+        return False
+    with image.open("r+b") as stream:
+        length = os.fstat(stream.fileno()).st_size
+        for offset, size in ranges:
+            if offset + size > length:
+                raise ValueError(
+                    f"NVS partition at 0x{offset:x} runs past the image"
+                )
+            stream.seek(offset)
+            remaining = size
+            while remaining:
+                chunk = min(remaining, ERASE_CHUNK)
+                stream.write(b"\xff" * chunk)
+                remaining -= chunk
+        stream.flush()
+        os.fsync(stream.fileno())
+    return True
 
 
 class CommandParser(argparse.ArgumentParser):
@@ -128,8 +214,9 @@ def render_model(payload: dict) -> str:
 class DonnyConsole:
     """Driver for donny.elf with command state."""
 
-    def __init__(self, elf: Path) -> None:
+    def __init__(self, elf: Path, image: Path | None = None) -> None:
         self.elf = elf
+        self.image = image if image is not None else flash_image_path(elf)
         self.process: subprocess.Popen[str] | None = None
         self.parser = build_parser()
         self.model: dict | None = None
@@ -170,6 +257,7 @@ class DonnyConsole:
             stderr=subprocess.PIPE,
             text=True,
             bufsize=1,
+            env=_child_env(self.image),
         )
         with self._lock:
             self.process = process
@@ -609,9 +697,9 @@ class DonnyTUI:
         return 0
 
 
-def run_tui(stdscr, elf: Path) -> int:
+def run_tui(stdscr, elf: Path, image: Path) -> int:
     """Start console and run curses TUI."""
-    console = DonnyConsole(elf)
+    console = DonnyConsole(elf, image)
     console.quiet = True
     console.auto_restart = True
     try:
@@ -631,6 +719,11 @@ def main(argv: list[str] | None = None) -> int:
         default=DONNY_ELF,
         help="Path to donny.elf (default: %(default)s)",
     )
+    parser.add_argument(
+        "--new-nvs",
+        action="store_true",
+        help="Erase the NVS partition before starting donny",
+    )
     args = parser.parse_args(argv)
 
     if not in_container():
@@ -646,7 +739,19 @@ def main(argv: list[str] | None = None) -> int:
             "  ./scripts/dev.py build components/simulator/exe/donny"
         )
 
-    return curses.wrapper(lambda stdscr: run_tui(stdscr, elf))
+    image = flash_image_path(elf)
+    if args.new_nvs:
+        try:
+            erased = erase_nvs_partitions(image)
+        except (OSError, ValueError) as error:
+            die(f"cannot erase the NVS in {image}: {error}")
+        if not erased:
+            print(
+                f"donny.py: no flash image yet at {image}",
+                file=sys.stderr,
+            )
+
+    return curses.wrapper(lambda stdscr: run_tui(stdscr, elf, image))
 
 
 if __name__ == "__main__":

@@ -2235,6 +2235,7 @@ class SubprojectBuildTests(unittest.TestCase):
                 (dev.WIFI_HWSIM_DIR, "linux"),
                 ("components/hal/tests/esp_timer/stub", "linux"),
                 ("components/hal/tests/esp_timer/board", "esp32s3"),
+                (dev.ESP_IDF_STABILITY_DIR, "linux"),
                 (dev.UNIT_TESTS_LINUX_DIR, "linux"),
                 (dev.UNIT_TESTS_ESP32_DIR, "esp32s3"),
             },
@@ -2245,6 +2246,7 @@ class SubprojectBuildTests(unittest.TestCase):
         self.assertEqual(
             [dev._repo_relative(path) for path in projects],
             [
+                dev.ESP_IDF_STABILITY_DIR,
                 dev.HAL_COMMON_TEST_DIR,
                 dev.HAL_STUB_TEST_DIR,
                 "components/hal/tests/esp_timer/board",
@@ -2423,6 +2425,12 @@ class SubprojectBuildTests(unittest.TestCase):
         self.assertEqual(
             set(defines[0].removeprefix("-DSUBPROJECTS=").split(";")),
             known,
+        )
+
+    def test_root_build_commands_use_the_named_subprojects(self):
+        self.assertIn(
+            "-DSUBPROJECTS=mcgowan",
+            dev._root_build_commands(("mcgowan",))[0],
         )
 
     def test_build_parser_defaults_the_analyzer_off(self):
@@ -4927,6 +4935,7 @@ class CommandRegistryTests(unittest.TestCase):
                 for project in projects
             ],
             [
+                "unit-tests/esp-idf-stability",
                 "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
                 "components/hal/tests/esp_timer/stub",
@@ -5047,6 +5056,82 @@ class CleanCommandTests(unittest.TestCase):
         self.assertIn("outside the repository", err.getvalue())
 
 
+class StabilityVersionTests(unittest.TestCase):
+    """The ESP-IDF stability suite's version gate."""
+
+    def test_a_matching_version_is_not_due(self):
+        self.assertFalse(dev._stability_is_due("v1", "v1"))
+
+    def test_a_different_version_is_due(self):
+        self.assertTrue(dev._stability_is_due("v2", "v1"))
+
+    def test_an_unknown_current_version_is_due(self):
+        self.assertTrue(dev._stability_is_due(None, "v1"))
+
+    def test_a_missing_record_is_due(self):
+        self.assertTrue(dev._stability_is_due("v1", None))
+
+    def test_recorded_version_is_trimmed_and_read(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            suite = root / dev.ESP_IDF_STABILITY_DIR
+            suite.mkdir(parents=True)
+            (suite / dev.ESP_IDF_STABILITY_VERSION_FILE).write_text(
+                " v1 \n", encoding="utf-8"
+            )
+            self.assertEqual(dev._recorded_idf_version(root), "v1")
+
+    def test_a_missing_record_reads_as_none(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertIsNone(dev._recorded_idf_version(Path(tmp)))
+
+    def test_naming_the_suite_forces_it_on_a_matching_version(self):
+        with (
+            mock.patch.object(
+                dev, "_current_idf_version", return_value="v1"
+            ),
+            mock.patch.object(
+                dev, "_recorded_idf_version", return_value="v1"
+            ),
+        ):
+            self.assertTrue(
+                dev._stability_suite_enabled(
+                    [dev.REPO_ROOT / dev.ESP_IDF_STABILITY_DIR]
+                )
+            )
+            self.assertFalse(
+                dev._stability_suite_enabled([dev.REPO_ROOT])
+            )
+
+    def test_a_version_change_keeps_the_suite_in_the_root_build(self):
+        with (
+            mock.patch.object(
+                dev, "_current_idf_version", return_value="v2"
+            ),
+            mock.patch.object(
+                dev, "_recorded_idf_version", return_value="v1"
+            ),
+        ):
+            self.assertIn(
+                dev.ESP_IDF_STABILITY_SUBPROJECT,
+                dev._active_subprojects(),
+            )
+
+    def test_a_matching_version_drops_the_suite_from_the_root_build(self):
+        with (
+            mock.patch.object(
+                dev, "_current_idf_version", return_value="v1"
+            ),
+            mock.patch.object(
+                dev, "_recorded_idf_version", return_value="v1"
+            ),
+        ):
+            self.assertNotIn(
+                dev.ESP_IDF_STABILITY_SUBPROJECT,
+                dev._active_subprojects(),
+            )
+
+
 class HostTestCommandTests(unittest.TestCase):
     """`test-linux` builds and runs every host suite it discovers.
 
@@ -5061,6 +5146,13 @@ class HostTestCommandTests(unittest.TestCase):
         # otherwise; a real checked-out build tree may already be configured.
         patcher = mock.patch.object(
             dev, "_needs_set_target", return_value=True
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        # The version gate is exercised by StabilityVersionTests; the command
+        # tests below describe a run with the suite enabled.
+        patcher = mock.patch.object(
+            dev, "_stability_suite_enabled", return_value=True
         )
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -5132,6 +5224,7 @@ class HostTestCommandTests(unittest.TestCase):
         self.assertEqual(dev.cmd_test_linux(), 0)
         expected = []
         for relative in (
+            dev.ESP_IDF_STABILITY_DIR,
             dev.HAL_COMMON_TEST_DIR,
             dev.HAL_STUB_TEST_DIR,
             dev.ESP_TIMER_STUB_DIR,
@@ -5146,6 +5239,25 @@ class HostTestCommandTests(unittest.TestCase):
             cmd[-1] for cmd in self.calls if cmd[-1].endswith(".elf")
         ]
         self.assertEqual(executed, expected)
+
+    def test_a_matching_idf_version_skips_the_stability_suite(self):
+        with mock.patch.object(
+            dev, "_stability_suite_enabled", return_value=False
+        ):
+            self.assertEqual(dev.cmd_test_linux(), 0)
+        executed = [
+            cmd[-1] for cmd in self.calls if cmd[-1].endswith(".elf")
+        ]
+        self.assertNotIn(
+            f"./{dev.ESP_IDF_STABILITY_DIR}/{dev.TEST_BUILD_DIR}/"
+            "esp-idf-stability.elf",
+            executed,
+        )
+        self.assertIn(
+            f"./{dev.HAL_STUB_TEST_DIR}/{dev.TEST_BUILD_DIR}/"
+            "esp32_sensors_hal_stub_tests.elf",
+            executed,
+        )
 
     def test_a_configured_suite_is_built_without_set_target(self):
         # `set-target` wipes ninja's dependency log; on a repeat run it must
@@ -5587,7 +5699,7 @@ class TidyConfigurationTests(unittest.TestCase):
         # Every discovered project is analyzable; a project that discovery
         # misses silently weakens the gate.
         self.assertEqual(
-            len(dev._discover_projects(dev.REPO_ROOT)), 9
+            len(dev._discover_projects(dev.REPO_ROOT)), 10
         )
 
     def test_every_discovered_project_has_a_target(self):
