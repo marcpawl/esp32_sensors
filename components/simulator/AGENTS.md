@@ -74,6 +74,25 @@ Non-obvious constraints:
   analyzing the vendored general-purpose JSON library's parse path on this
   host, so the simulator does not use it.
 
+## Persistent emulated flash
+
+`donny` keeps NVS in `<build_dir>/donny_flash.bin`, so a value written
+before a restart or an abort is read on the next launch. The image is
+created from `partition_table/partition-table.bin` on first use. Deleting
+the file, or running `scripts/donny.py --new-nvs`, returns to a first-boot
+state; `--new-nvs` overwrites only the `DATA/NVS` partition.
+
+- `DONNY_FLASH_FILE` overrides the image path, for a driver or a one-off
+  run. Without it, the compile-time default is used, so the shell and the
+  CLion run configuration persist with no environment.
+- An image whose partition table no longer matches the build is refused
+  with a message to delete it: NVS must not write through a stale layout.
+- `install_persistent_flash()` runs at the top of `app_main`, before
+  `restore_hardware()` opens the first `Nvs`. It uses the same
+  `esp_private` hook that `unit-tests/esp-idf-stability` pins; that suite
+  runs first only when the container's ESP-IDF differs from the version it
+  last passed under.
+
 ## Host tests
 
 `tests/libsimulatortestcases/` publicly requires `libsimulator` and

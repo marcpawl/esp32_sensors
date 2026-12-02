@@ -6,7 +6,10 @@ line-based JSON console protocol, and lets you inspect and change the
 simulated board model with tab-completed commands.
 
 Usage:
-    scripts/donny.py
+    scripts/donny.py [--new-nvs]
+
+`--new-nvs` erases the NVS partition in donny's flash image before the
+first launch, so the board starts from a first-boot state.
 
 The simulator prints each state response as `MODEL <json>` on stdout.
 
