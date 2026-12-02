@@ -5,6 +5,7 @@
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #include "esp_log.h"
+#include "esp_netif.h"
 #include "esp_wifi_default.h"
 #pragma GCC diagnostic pop
 
@@ -76,6 +77,11 @@ void fail_create_station_netif() noexcept
     mutable_state().create_station_netif_fails = true;
 }
 
+void fail_get_ap_ip_info() noexcept
+{
+    mutable_state().get_ap_ip_info_fails = true;
+}
+
 void clear_failures() noexcept
 {
     State& state = mutable_state();
@@ -87,6 +93,7 @@ void clear_failures() noexcept
     state.connect_fails = false;
     state.create_ap_netif_fails = false;
     state.create_station_netif_fails = false;
+    state.get_ap_ip_info_fails = false;
 }
 
 }  // namespace thermo::wifi_stub
@@ -204,6 +211,32 @@ extern "C" esp_netif_t* esp_netif_create_default_wifi_sta(void)
         return nullptr;
     }
     return reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::station_netif);
+}
+
+// The stub's netifs are placeholders, so the address is synthesized rather than
+// read from lwIP. Loopback lets a host browser reach the configuration page.
+extern "C" esp_err_t esp_netif_get_ip_info(esp_netif_t* esp_netif,
+                                           esp_netif_ip_info_t* ip_info)
+{
+    if (ip_info == nullptr) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *ip_info = {};
+    if (esp_netif ==
+        reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::ap_netif)) {
+        auto& state = thermo::wifi_stub::mutable_state();
+        ++state.get_ap_ip_info_calls;
+        if (state.get_ap_ip_info_fails) {
+            return ESP_FAIL;
+        }
+        ip_info->ip.addr = 0x0100007F;  // Network order of 127.0.0.1.
+        return ESP_OK;
+    }
+    if (esp_netif ==
+        reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::station_netif)) {
+        return ESP_OK;
+    }
+    return ESP_ERR_INVALID_ARG;
 }
 
 // The stub's netifs are placeholders, not real `esp_netif` objects, so this

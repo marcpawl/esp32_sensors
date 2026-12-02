@@ -10,12 +10,14 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_netif_ip_addr.h"
 #include "esp_wifi.h"
 #include "esp_wifi_default.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
 
 #include <cassert>
+#include <cstdio>
 #include <cstring>
 
 namespace thermo::espidfcpp {
@@ -180,6 +182,22 @@ esp_err_t WifiRadio::start_ap(AccessPointConfig const& config) noexcept
     }
     ESP_LOGI(kTag, "SoftAP '%s' started", config.ssid.data());
     return ESP_OK;
+}
+
+std::expected<Ipv4AddressText, esp_err_t> WifiRadio::ap_ip_address()
+    const noexcept
+{
+    if (ap_enabled_ != InterfaceState::active || ap_netif_ == nullptr) {
+        return std::unexpected(ESP_ERR_INVALID_STATE);
+    }
+    esp_netif_ip_info_t ip{};
+    esp_err_t const err = esp_netif_get_ip_info(ap_netif_, &ip);
+    if (err != ESP_OK) {
+        return std::unexpected(err);
+    }
+    char text[kMaxIpv4TextLength + 1]{};
+    std::snprintf(text, sizeof(text), IPSTR, IP2STR(&ip.ip));
+    return Ipv4AddressText{text};
 }
 
 esp_err_t WifiRadio::stop_ap() noexcept

@@ -89,7 +89,15 @@ void Application::initialize_state()
         ESP_LOGE(kTag, "Failed to start HTTP server");
         logic::reboot();
     }
-    ESP_LOGI(kTag, "Configuration page at http://<ap address>:8080/");
+
+    auto const host_name = wifi_radio_.ap_ip_address();
+    if (host_name) {
+        ESP_LOGI(kTag, "Configuration page at http://%s:8080/",
+                 host_name->c_str());
+    } else {
+        ESP_LOGE(kTag, "Configuration page address unavailable: %s",
+                 esp_err_to_name(host_name.error()));
+    }
 
     for (;;) {
         if (configuration_web.reboot_requested()) {

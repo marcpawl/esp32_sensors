@@ -31,6 +31,7 @@ struct State {
     std::uint32_t create_station_netif_calls{};
     std::uint32_t destroy_ap_netif_calls{};
     std::uint32_t destroy_station_netif_calls{};
+    std::uint32_t get_ap_ip_info_calls{};
 
     wifi_mode_t mode = WIFI_MODE_NULL;
     wifi_ap_config_t ap_config{};
@@ -47,6 +48,7 @@ struct State {
     bool connect_fails = false;
     bool create_ap_netif_fails = false;
     bool create_station_netif_fails = false;
+    bool get_ap_ip_info_fails = false;
 };
 
 void reset() noexcept;
@@ -62,6 +64,8 @@ void fail_connect() noexcept;
 // Make the matching default-netif creator return null.
 void fail_create_ap_netif() noexcept;
 void fail_create_station_netif() noexcept;
+// Make reading the AP's address fail.
+void fail_get_ap_ip_info() noexcept;
 
 // Clears the injected failures while keeping the observed call counters.
 void clear_failures() noexcept;

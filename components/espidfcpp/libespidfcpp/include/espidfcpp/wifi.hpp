@@ -11,6 +11,7 @@
 // NOLINTEND
 
 #include <cstdint>
+#include <expected>
 
 #include "espidfcpp/wifi_types.hpp"
 
@@ -50,6 +51,12 @@ class WifiRadio {
     // Stops the SoftAP. Succeeds if the AP was not running. The station, if
     // running, is unaffected.
     [[nodiscard]] esp_err_t stop_ap() noexcept;
+
+    // The SoftAP's IPv4 address as dotted-quad text once the AP is running.
+    // Returns ESP_ERR_INVALID_STATE if the AP is not running, or the network
+    // stack's error if the address cannot be read.
+    [[nodiscard]] std::expected<Ipv4AddressText, esp_err_t> ap_ip_address()
+        const noexcept;
 
     // Configures the station from `config` and starts it connecting. If the
     // station is already running it is disconnected and restarted with the

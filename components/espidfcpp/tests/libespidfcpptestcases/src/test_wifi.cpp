@@ -134,6 +134,43 @@ TEST_CASE("espidfcpp WifiRadio: start_ap maps the configuration",
                      thermo::wifi_stub::DriverState::started);
 }
 
+TEST_CASE("espidfcpp WifiRadio: ap_ip_address reports the AP address",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, radio.ap_ip_address().error());
+
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, radio.ap_ip_address().error());
+    TEST_ASSERT_EQUAL_UINT32(0,
+                             thermo::wifi_stub::state().get_ap_ip_info_calls);
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
+    auto const address = radio.ap_ip_address();
+    TEST_ASSERT_TRUE(address.has_value());
+    TEST_ASSERT_EQUAL_STRING("127.0.0.1", address->c_str());
+    TEST_ASSERT_EQUAL_UINT32(1,
+                             thermo::wifi_stub::state().get_ap_ip_info_calls);
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.stop_ap());
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, radio.ap_ip_address().error());
+}
+
+TEST_CASE("espidfcpp WifiRadio: ap_ip_address reports a netif failure",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
+
+    thermo::wifi_stub::fail_get_ap_ip_info();
+    auto const address = radio.ap_ip_address();
+    TEST_ASSERT_FALSE(address.has_value());
+    TEST_ASSERT_EQUAL(ESP_FAIL, address.error());
+}
+
 TEST_CASE("espidfcpp WifiRadio: an empty AP password selects open auth",
           "[espidfcpp_wifi]")
 {
