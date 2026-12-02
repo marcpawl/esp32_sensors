@@ -6,6 +6,7 @@
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "esp_log.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
 
@@ -23,6 +24,8 @@ namespace {
 
 using espidfcpp::HttpField;
 using espidfcpp::HttpRequest;
+
+constexpr char const* const kTag = "configuration_submission";
 
 void add_error(ConfigurationErrors& errors, ConfigurationField field,
                std::string_view message) noexcept
@@ -129,6 +132,7 @@ ConfigurationSubmission apply_submission(ConfigurationData const& current,
     for (const HttpField& field : request.fields) {
         const std::string_view name(field.name.c_str(), field.name.size());
         const std::string_view value(field.value.c_str(), field.value.size());
+        ESP_LOGD(kTag, "%s = %s", name.data(), value.data());
 
         const auto parsed =
             configuration_page::configuration_field_from_name(name);

@@ -68,14 +68,14 @@ void Application::initialize_state()
         logic::reboot();
     }
     ESP_LOGI(kTag, "AP started %s",
-             configuration_data_.wifi_.access_point_.ssid);
+             configuration_data_.wifi_.access_point_.ssid.c_str());
 
     // Try to have the station connect, failure is acceptable since the remote
     // device might not be available.
     error = wifi_radio_.start_station(configuration_data_.wifi_.station_);
     if (error == ESP_OK) {
         ESP_LOGI(kTag, "Wifi station started %s",
-                 configuration_data_.wifi_.station_.ssid);
+                 configuration_data_.wifi_.station_.ssid.c_str());
     } else {
         ESP_LOGW(kTag, "Failed to start station");
     }

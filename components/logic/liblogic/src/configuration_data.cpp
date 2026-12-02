@@ -11,11 +11,13 @@
 
 #include "espidfcpp/nvs.hpp"
 #include "espidfcpp/wifi_types.hpp"
+#include "logic/application.hpp"
 
 namespace thermo::logic {
 
 namespace {
 
+constexpr char const * const kTag = "configuration_data";
 // §5.2 NVS namespace and keys. They must match the firmware's stored config.
 constexpr char kNamespace[] = "thermo_cfg";
 constexpr char kAccessPointSsid[] = "ap_ssid";
@@ -42,6 +44,7 @@ ConfigurationData read_configuration_data()
     espidfcpp::Nvs<espidfcpp::NvsMode::Read> nvs(kNamespace);
     data.wifi_.access_point_.ssid =
         nvs.read<32>(kAccessPointSsid, kAccessPointSsid_default);
+    ESP_LOGD(kTag, "read %s=%s", kAccessPointSsid, data.wifi_.access_point_.ssid.c_str());
     data.wifi_.access_point_.password =
         nvs.read<64>(kAccessPointPassword, kAccessPointPassword_default);
     data.wifi_.access_point_.channel = nvs.read<std::uint8_t>(
@@ -68,6 +71,7 @@ void write_configuration_fields(const ConfigurationData& data,
         switch (field) {
             case ConfigurationField::kAccessPointSsid:
                 nvs.write(kAccessPointSsid, data.wifi_.access_point_.ssid);
+                ESP_LOGD(kTag, "write %s=%s", kAccessPointSsid, data.wifi_.access_point_.ssid.c_str());
                 break;
             case ConfigurationField::kAccessPointPassword:
                 nvs.write(kAccessPointPassword,
