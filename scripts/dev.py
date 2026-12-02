@@ -99,6 +99,10 @@ ROOTS = (
 # input order.
 UNLAYERED_ORDER = (-1, 0)
 LAYER_ORDER: tuple[tuple[str, tuple[int, int]], ...] = (
+    # Layer -1 is the ESP-IDF stability suite: it pins the private linux
+    # flash-emulation API that persistent NVS depends on, so it must fail
+    # before any other host suite runs.
+    ("unit-tests/esp-idf-stability", (-1, 0)),
     ("components/utility", (0, 0)),
     ("components/utility/tests", (0, 1)),
     ("components/hal/hal_common", (1, 0)),
@@ -338,6 +342,7 @@ DONNY_DIR = "components/simulator/exe/donny"
 WIFI_HWSIM_DIR = "components/simulator/exe/wifi_hwsim"
 ESP_TIMER_STUB_DIR = "components/hal/tests/esp_timer/stub"
 ESP_TIMER_BOARD_DIR = "components/hal/tests/esp_timer/board"
+ESP_IDF_STABILITY_DIR = "unit-tests/esp-idf-stability"
 UNIT_TESTS_LINUX_DIR = "unit-tests/unit-tests-linux"
 UNIT_TESTS_ESP32_DIR = "unit-tests/unit-tests-esp32"
 
@@ -392,6 +397,7 @@ ROOT_SUBPROJECTS = (
     "wifi-hwsim",
     "test-esp_timer-stub",
     "test-esp_timer-board",
+    "esp-idf-stability",
     "unit-tests-linux",
     "unit-tests-esp32",
 )

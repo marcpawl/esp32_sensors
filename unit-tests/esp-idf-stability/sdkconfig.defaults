@@ -1,0 +1,9 @@
+# Host (linux) target for the ESP-IDF stability suite.
+CONFIG_IDF_TARGET="linux"
+
+# Keep ESP-IDF logging out of the Unity transcript.
+CONFIG_LOG_DEFAULT_LEVEL_WARN=y
+
+# Sanitizer reports and child-process failures are easier to read with
+# predictable code, like the other host test drivers.
+CONFIG_COMPILER_OPTIMIZATION_NONE=y

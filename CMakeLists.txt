@@ -26,6 +26,10 @@ cmake_minimum_required(VERSION 3.22)
 #   components/hal/tests/esp_timer/board/
 #                    esp_timer on-target tests, ESP32-S3
 #                                   -> .../esp_timer/board/build_esp32s3/
+#   unit-tests/esp-idf-stability/
+#                    layer -1 host suite pinning ESP-IDF's linux flash
+#                    emulation, `linux`
+#                            -> unit-tests/esp-idf-stability/build_linux/
 #   unit-tests/unit-tests-linux/
 #                    consolidated host Unity runner, `linux`
 #                            -> unit-tests/unit-tests-linux/build_linux/
@@ -93,13 +97,13 @@ project(esp32_sensors_subprojects NONE)
 
 # Which subprojects to build. Default: all of them.
 set(SUBPROJECTS
-    "mcgowan;test-hal-stub;test-hal-common;donny;wifi-hwsim;test-esp_timer-stub;test-esp_timer-board;unit-tests-linux;unit-tests-esp32"
+    "mcgowan;test-hal-stub;test-hal-common;donny;wifi-hwsim;test-esp_timer-stub;test-esp_timer-board;esp-idf-stability;unit-tests-linux;unit-tests-esp32"
     CACHE STRING
-    "Subprojects to build: mcgowan, test-hal-stub, test-hal-common, donny, wifi-hwsim, test-esp_timer-stub, test-esp_timer-board, unit-tests-linux, unit-tests-esp32")
+    "Subprojects to build: mcgowan, test-hal-stub, test-hal-common, donny, wifi-hwsim, test-esp_timer-stub, test-esp_timer-board, esp-idf-stability, unit-tests-linux, unit-tests-esp32")
 set_property(CACHE SUBPROJECTS PROPERTY STRINGS
     mcgowan test-hal-stub test-hal-common donny wifi-hwsim
     test-esp_timer-stub test-esp_timer-board
-    unit-tests-linux unit-tests-esp32)
+    esp-idf-stability unit-tests-linux unit-tests-esp32)
 
 # GCC static analyzer for the C++ subprojects. Off by default; pass
 # `-DTHERMO_GCC_ANALYZER=ON` to put the flags in the compile databases.
@@ -112,7 +116,7 @@ option(THERMO_GCC_ANALYZER
 set(KNOWN_SUBPROJECTS
     mcgowan test-hal-stub test-hal-common donny wifi-hwsim
     test-esp_timer-stub test-esp_timer-board
-    unit-tests-linux unit-tests-esp32)
+    esp-idf-stability unit-tests-linux unit-tests-esp32)
 foreach(sub IN LISTS SUBPROJECTS)
     if(NOT sub IN_LIST KNOWN_SUBPROJECTS)
         message(FATAL_ERROR
@@ -237,6 +241,14 @@ endif()
 if(test-esp_timer-board IN_LIST SUBPROJECTS)
     _idf_subproject(test-esp_timer-board components/hal/tests/esp_timer/board
         build_esp32s3 "build")
+endif()
+
+# --- esp-idf-stability: layer -1 host suite (linux) -> *_build ------------
+# Built here so the normal build and analyzer cover it; `test-linux` runs it
+# first because its LAYER_ORDER entry sits below the component layers.
+if(esp-idf-stability IN_LIST SUBPROJECTS)
+    _idf_subproject(esp-idf-stability unit-tests/esp-idf-stability build_linux
+        "--preview|set-target|linux" "build")
 endif()
 
 # --- unit-tests-linux: consolidated host Unity runner -> *_build ----------

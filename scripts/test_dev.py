@@ -2235,6 +2235,7 @@ class SubprojectBuildTests(unittest.TestCase):
                 (dev.WIFI_HWSIM_DIR, "linux"),
                 ("components/hal/tests/esp_timer/stub", "linux"),
                 ("components/hal/tests/esp_timer/board", "esp32s3"),
+                (dev.ESP_IDF_STABILITY_DIR, "linux"),
                 (dev.UNIT_TESTS_LINUX_DIR, "linux"),
                 (dev.UNIT_TESTS_ESP32_DIR, "esp32s3"),
             },
@@ -2245,6 +2246,7 @@ class SubprojectBuildTests(unittest.TestCase):
         self.assertEqual(
             [dev._repo_relative(path) for path in projects],
             [
+                dev.ESP_IDF_STABILITY_DIR,
                 dev.HAL_COMMON_TEST_DIR,
                 dev.HAL_STUB_TEST_DIR,
                 "components/hal/tests/esp_timer/board",
@@ -4927,6 +4929,7 @@ class CommandRegistryTests(unittest.TestCase):
                 for project in projects
             ],
             [
+                "unit-tests/esp-idf-stability",
                 "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
                 "components/hal/tests/esp_timer/stub",
@@ -5132,6 +5135,7 @@ class HostTestCommandTests(unittest.TestCase):
         self.assertEqual(dev.cmd_test_linux(), 0)
         expected = []
         for relative in (
+            dev.ESP_IDF_STABILITY_DIR,
             dev.HAL_COMMON_TEST_DIR,
             dev.HAL_STUB_TEST_DIR,
             dev.ESP_TIMER_STUB_DIR,
@@ -5587,7 +5591,7 @@ class TidyConfigurationTests(unittest.TestCase):
         # Every discovered project is analyzable; a project that discovery
         # misses silently weakens the gate.
         self.assertEqual(
-            len(dev._discover_projects(dev.REPO_ROOT)), 9
+            len(dev._discover_projects(dev.REPO_ROOT)), 10
         )
 
     def test_every_discovered_project_has_a_target(self):

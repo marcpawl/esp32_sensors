@@ -9,6 +9,8 @@
 #   components/hal/tests/test-hal-common/build_linux/  host tests for hal/hal_common
 #   components/simulator/exe/donny/build_linux/
 #                                 linux-emulated application (donny)
+#   unit-tests/esp-idf-stability/build_linux/
+#                                 layer -1 ESP-IDF stability suite
 #   unit-tests/unit-tests-linux/build_linux/
 #                                 consolidated host Unity runner
 #   unit-tests/unit-tests-esp32/build_esp32s3/
@@ -29,6 +31,7 @@ components/hal/tests/test-hal-common/build_linux/
 components/hal/tests/esp_timer/board/build_esp32s3/
 components/hal/tests/esp_timer/stub/build_linux/
 components/simulator/exe/donny/build_linux/
+unit-tests/esp-idf-stability/build_linux/
 unit-tests/unit-tests-linux/build_linux/
 unit-tests/unit-tests-esp32/build_esp32s3/
 managed_components/
@@ -48,6 +51,7 @@ mcgowan/sdkconfig
 components/hal/tests/test-hal-stub/sdkconfig
 components/hal/tests/test-hal-common/sdkconfig
 components/simulator/exe/donny/sdkconfig
+unit-tests/esp-idf-stability/sdkconfig
 unit-tests/unit-tests-linux/sdkconfig
 unit-tests/unit-tests-esp32/sdkconfig
 sdkconfig.old
@@ -55,6 +59,7 @@ mcgowan/sdkconfig.old
 components/hal/tests/test-hal-stub/sdkconfig.old
 components/hal/tests/test-hal-common/sdkconfig.old
 components/simulator/exe/donny/sdkconfig.old
+unit-tests/esp-idf-stability/sdkconfig.old
 unit-tests/unit-tests-linux/sdkconfig.old
 unit-tests/unit-tests-esp32/sdkconfig.old
 

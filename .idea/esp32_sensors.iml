@@ -44,6 +44,8 @@
       <excludeFolder url="file://$MODULE_DIR$/third_party" />
 
       <!-- Consolidated test-driver build output. -->
+      <excludeFolder url="file://$MODULE_DIR$/unit-tests/esp-idf-stability/build_linux" />
+      <excludeFolder url="file://$MODULE_DIR$/unit-tests/esp-idf-stability/cmake-build-linux-esp-idf-stability" />
       <excludeFolder url="file://$MODULE_DIR$/unit-tests/unit-tests-esp32/build_esp32s3" />
       <excludeFolder url="file://$MODULE_DIR$/unit-tests/unit-tests-linux/build_linux" />
       <excludeFolder url="file://$MODULE_DIR$/unit-tests/unit-tests-linux/cmake-build-linux-unit-tests-linux" />
