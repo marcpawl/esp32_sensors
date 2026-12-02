@@ -54,7 +54,9 @@ espidfcpp::HttpResponse ConfigurationWeb::form_handler(Context& ctx)
 
     configuration_page::render_form(active_->data_, ConfigurationErrors{},
                                     ctx.body);
-    return {.status = espidfcpp::HttpStatus::kOk, .content_type = "text/html"};
+    return {.status = espidfcpp::HttpStatus::kOk,
+            .content_type = "text/html",
+            .no_cache = true};
 }
 
 espidfcpp::HttpResponse ConfigurationWeb::submit_handler(Context& ctx)
@@ -80,7 +82,8 @@ espidfcpp::HttpResponse ConfigurationWeb::submit_handler(Context& ctx)
         configuration_page::render_form(submission.candidate, submission.errors,
                                         ctx.body);
         return {.status = espidfcpp::HttpStatus::kBadRequest,
-                .content_type = "text/html"};
+                .content_type = "text/html",
+                .no_cache = true};
     }
 
     // Write only the fields the page posted, so unchanged keys keep their
@@ -90,7 +93,9 @@ espidfcpp::HttpResponse ConfigurationWeb::submit_handler(Context& ctx)
     active_->reboot_requested_ = true;
 
     configuration_page::render_saved(ctx.body);
-    return {.status = espidfcpp::HttpStatus::kOk, .content_type = "text/html"};
+    return {.status = espidfcpp::HttpStatus::kOk,
+            .content_type = "text/html",
+            .no_cache = true};
 }
 
 }  // namespace thermo::logic::web

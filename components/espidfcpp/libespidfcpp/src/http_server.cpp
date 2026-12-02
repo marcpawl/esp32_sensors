@@ -72,10 +72,11 @@ void make_status_line(static_string<kMaxStatusLine>& out,
 
 // Sends `body` with `status` and `content_type`. Both strings only need to
 // stay valid for the duration of the call; an empty content type means
-// "text/plain".
+// "text/plain". When `no_cache` is set, headers that prevent browser caching
+// are added before the response is written.
 esp_err_t send_response(httpd_req_t* req, HttpStatus status,
-                        std::string_view content_type,
-                        std::string_view body) noexcept
+                        std::string_view content_type, std::string_view body,
+                        bool no_cache) noexcept
 {
     static_string<kMaxStatusLine> status_line;
     make_status_line(status_line, status);
@@ -91,6 +92,13 @@ esp_err_t send_response(httpd_req_t* req, HttpStatus status,
     static_string<kMaxContentType> type;
     type.append(content_type.data(), content_type.size());
     httpd_resp_set_type(req, type.c_str());
+
+    if (no_cache) {
+        httpd_resp_set_hdr(req, "Cache-Control",
+                           "no-store, no-cache, must-revalidate, max-age=0");
+        httpd_resp_set_hdr(req, "Pragma", "no-cache");
+        httpd_resp_set_hdr(req, "Expires", "0");
+    }
 
     return httpd_resp_send(req, body.data(), static_cast<ssize_t>(body.size()));
 }
@@ -453,7 +461,7 @@ esp_err_t HttpServer<BodyCapacity>::send_error(httpd_req_t* req,
     // `curl`) shows something useful.
     const char* reason = to_reason(status);
     return send_response(req, status, content_type_,
-                         std::string_view(reason, std::strlen(reason)));
+                         std::string_view(reason, std::strlen(reason)), false);
 }
 
 template<std::size_t BodyCapacity>
@@ -593,11 +601,13 @@ esp_err_t HttpServer<BodyCapacity>::serve(httpd_req_t* req) noexcept
         // An error without a body still gets the status text.
         const char* reason = to_reason(response.status);
         return send_response(req, response.status, content_type,
-                             std::string_view(reason, std::strlen(reason)));
+                             std::string_view(reason, std::strlen(reason)),
+                             response.no_cache);
     }
     return send_response(
         req, response.status, content_type,
-        std::string_view(ctx.response.data(), ctx.response.size()));
+        std::string_view(ctx.response.data(), ctx.response.size()),
+        response.no_cache);
 }
 
 // Explicit instantiations for the body capacities in use (the firmware's and

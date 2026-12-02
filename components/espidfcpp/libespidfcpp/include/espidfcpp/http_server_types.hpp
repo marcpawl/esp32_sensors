@@ -243,6 +243,10 @@ enum class HttpStatus : std::uint8_t {
 struct HttpResponse {
     HttpStatus status = HttpStatus::kOk;
     std::string_view content_type = "text/plain";
+    // Send headers that stop a browser from caching the body: `Cache-Control:
+    // no-store`, `Pragma: no-cache`, and `Expires: 0`. Use it for a page whose
+    // content changes on the device (such as a configuration form).
+    bool no_cache = false;
 };
 
 // What a handler is called with: the request and the response buffer it writes
