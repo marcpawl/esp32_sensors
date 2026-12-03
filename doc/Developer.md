@@ -258,6 +258,63 @@ $ ./scripts/dev.py wifi \
     sleep 2 && iw dev wlan0 station dump && iw dev wlan1 link"
 ```
 
+### Debugging the firmware (JTAG)
+
+The board has two USB ports, and they do different jobs:
+
+- the **console** port is the USB-UART bridge wired to UART0. `flash`,
+  `monitor`, and esptool use it. It enumerates as `/dev/ttyUSB*` or
+  `/dev/ttyACM*`, depending on the bridge chip. Set `ESP32_PORT` to it when
+  autodetection could pick the other port; `dev.py` passes it to `idf.py`
+  as `-p`.
+- the **debug** port is the ESP32-S3's own USB-Serial/JTAG peripheral
+  (`303a:1001`). It appears under `/dev/serial/by-id` as
+  `usb-Espressif_USB_JTAG_serial_debug_unit_<serial>-if00`. OpenOCD claims
+  the USB device itself, selecting it by that USB serial.
+
+`debug` finds the debug device, prints the `ESP32_DEBUG_PORT` value it uses,
+builds or flashes the project, then opens a session:
+
+```console
+$ ./scripts/dev.py debug mcgowan                     # flash, then gdb at app_main
+$ ./scripts/dev.py debug --no-flash mcgowan          # debug what is on the board
+$ ./scripts/dev.py debug --build --no-flash mcgowan  # rebuild, then debug
+$ ./scripts/dev.py debug --server mcgowan            # leave OpenOCD for an IDE
+```
+
+- The directory defaults to the current one and must name exactly one
+  ESP-IDF project; a parent with several is reported with the candidates
+  instead of guessed. `linux` projects are never candidates.
+- `--build/--no-build` and `--flash/--no-flash` are last-one-wins. Flashing
+  but not building is the default, so the session matches the board.
+- Flash uses `ESP32_PORT` when set and the debug tty otherwise, which is
+  always unambiguous.
+- `ESP32_DEBUG_PORT` accepts the tty path (`/dev/ttyACM0`), the
+  `/dev/serial/by-id` name, or the USB serial. A single plugged-in device
+  is detected; none or several are errors that list what was found.
+- Ctrl+C in interactive gdb interrupts the target. Quitting gdb stops
+  OpenOCD; there is no daemon left behind.
+
+#### IDE attach contract
+
+`debug --server` leaves OpenOCD serving with the target stopped at
+`app_main`. An IDE configuration only needs these values:
+
+| Setting    | Value |
+| ---------- | ----- |
+| gdb server | `localhost:3333` |
+| ELF        | `<project>/build_esp32s3/<project>.elf`, e.g. `mcgowan/build_esp32s3/mcgowan.elf` |
+| target     | halted at `app_main`, ready to continue |
+
+Start the server with `./scripts/dev.py debug --server <project>` and do not
+launch a second OpenOCD from the IDE: only one process can drive the USB
+device, and the session ends when the server command is stopped with
+Ctrl+C. Run it **inside the container the IDE is attached to** — CLion's
+built-in terminal or `./scripts/dev.py ssh` — because port 3333 is bound in
+that container's network namespace. Started from the host, `debug --server`
+runs in a separate, ephemeral `compose run` container, and the IDE's
+`localhost:3333` would not reach it.
+
 ### Updating or publishing the dev image
 
 The `Dockerfile` is kept so the image can still be rebuilt, but a rebuild

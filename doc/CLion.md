@@ -94,3 +94,22 @@ one.
 - Selecting a Linux ELF configuration also activates the matching CMake
   profile in `.idea/cmake.xml`. See **Run > Edit Configurations...** to inspect
   the shared configurations.
+
+### Debug the ESP32-S3 firmware (JTAG)
+
+Start the debug server in CLion's built-in terminal, so it shares the
+container CLion is attached to:
+
+```console
+$ ./scripts/dev.py debug --server mcgowan
+```
+
+The target is left halted at `app_main`, and OpenOCD serves gdb on
+`localhost:3333`. Attach with a **GDB Remote Debug** configuration that
+loads `/project/mcgowan/build_esp32s3/mcgowan.elf` and connects to that
+port. Do not start a second OpenOCD from the IDE: it cannot share the USB
+device, and the session ends when the server command is stopped.
+
+See [Developer.md](Developer.md), "Debugging the firmware (JTAG)", for the
+port selection, build/flash flags, and the full attach contract. Committed
+shared configurations are a follow-on step.

@@ -79,6 +79,24 @@ No output means the server was reused. A line naming an archive under `/tmp`
 means the client downloaded instead: its commit differs from the seeded entry,
 so compare `code --version` with the entry's directory name.
 
+## Debugging the firmware
+
+Run the server in the integrated terminal, which is inside the dev
+container, so the IDE and OpenOCD share a network namespace:
+
+```console
+$ ./scripts/dev.py debug --server mcgowan
+```
+
+The target is left halted at `app_main`, and OpenOCD serves gdb on
+`localhost:3333`. Attach with a gdb client that loads
+`/project/mcgowan/build_esp32s3/mcgowan.elf` and connects to that port. Do
+not launch a second OpenOCD: only one process can drive the USB device.
+
+See [Developer.md](Developer.md), "Debugging the firmware (JTAG)", for port
+selection, the build/flash flags, and the full attach contract. A committed
+launch configuration is a follow-on step.
+
 The same code path can be exercised without a client. It must print
 `Web UI available at ...` and no download line:
 
