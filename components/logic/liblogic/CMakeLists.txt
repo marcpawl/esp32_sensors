@@ -22,6 +22,10 @@ idf_component_register(
     SRCS
         "src/application.cpp"
         "src/configuration_data.cpp"
+        "src/configuration_validation.cpp"
+        "src/web/configuration_page.cpp"
+        "src/web/configuration_submission.cpp"
+        "src/web/configuration_web.cpp"
         "src/temp_format.cpp"
         "src/rtc_buffer.cpp"
         "src/self_signed_cert.cpp"
@@ -56,6 +60,7 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/application.hpp"
     "include/logic/board.hpp"
     "include/logic/configuration_data.hpp"
+    "include/logic/configuration_validation.hpp"
     "include/logic/interrupt_handle.hpp"
     "include/logic/led_manager.hpp"
     "include/logic/led_task.hpp"
@@ -69,5 +74,8 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/rtc_state.hpp"
     "include/logic/self_signed_cert.hpp"
     "include/logic/temp_format.hpp"
+    "include/logic/web/configuration_page.hpp"
+    "include/logic/web/configuration_submission.hpp"
+    "include/logic/web/configuration_web.hpp"
     "include/logic/wifi_configuration.hpp"
 )

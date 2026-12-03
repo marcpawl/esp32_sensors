@@ -15,6 +15,7 @@
 #include "espidfcpp/task.hpp"
 #include "logic/mode_selection.hpp"
 #include "logic/reboot.hpp"
+#include "logic/web/configuration_web.hpp"
 #include "logic/wifi_configuration.hpp"
 
 namespace thermo::logic {
@@ -40,12 +41,7 @@ void Application::initialize_state()
 
     configuration_data_ = read_configuration_data();
 
-    esp_err_t const wifi_err = configure_wifi(wifi_radio_, configuration_data_);
-    if (wifi_err != ESP_OK) {
-        ESP_LOGE(kTag, "WiFi configuration failed: %s",
-                 esp_err_to_name(wifi_err));
-        std::abort();
-    }
+    wifi_radio_.init();
 
     auto after = std::chrono::steady_clock::now();
     auto duration = after - before;
@@ -65,16 +61,76 @@ void Application::initialize_state()
 
     led_task_.set_state(LedState::kConfig);
 
-    do {
-        espidfcpp::vTaskDelay(std::chrono::seconds{5});
-    } while (false);
-    logic::reboot();
+    esp_err_t error =
+        wifi_radio_.start_ap(configuration_data_.wifi_.access_point_);
+    if (error != ESP_OK) {
+        ESP_LOGE(kTag, "Failed to start AP");
+        logic::reboot();
+    }
+    ESP_LOGI(kTag, "AP started %s",
+             configuration_data_.wifi_.access_point_.ssid.c_str());
+
+    // Try to have the station connect, failure is acceptable since the remote
+    // device might not be available.
+    error = wifi_radio_.start_station(configuration_data_.wifi_.station_);
+    if (error == ESP_OK) {
+        ESP_LOGI(kTag, "Wifi station started %s",
+                 configuration_data_.wifi_.station_.ssid.c_str());
+    } else {
+        ESP_LOGW(kTag, "Failed to start station");
+    }
+
+    // Registers `/config` and `/`; the object must outlive the server.
+    web::ConfigurationWeb configuration_web(http_server_, configuration_data_);
+
+    http_server_.set_port(8080);
+    const esp_err_t server_error = http_server_.start();
+    if (server_error != ESP_OK) {
+        ESP_LOGE(kTag, "Failed to start HTTP server");
+        logic::reboot();
+    }
+
+    auto const host_name = wifi_radio_.ap_ip_address();
+    if (host_name) {
+        ESP_LOGI(kTag, "Configuration page at http://%s:8080/",
+                 host_name->c_str());
+    } else {
+        ESP_LOGE(kTag, "Configuration page address unavailable: %s",
+                 esp_err_to_name(host_name.error()));
+    }
+
+    for (;;) {
+        if (configuration_web.reboot_requested()) {
+            // reboot() waits before restarting, so the response is delivered.
+            ESP_LOGI(kTag, "Configuration saved; rebooting");
+            logic::reboot();
+        }
+
+        // Moving the selector leaves Configure mode; rebooting re-reads the
+        // switches and dispatches to the new mode.
+        update_mode();
+        if (mode_ != Mode::kConfigure) {
+            ESP_LOGI(kTag, "Mode changed; rebooting");
+            logic::reboot();
+        }
+
+        espidfcpp::vTaskDelay(std::chrono::milliseconds{200});
+    }
 }
 
 [[noreturn]] void Application::run_state()
 {
     ESP_LOGI(kTag, "run_state");
     led_task_.set_state(LedState::kRun);
+
+    esp_err_t error =
+        wifi_radio_.start_station(configuration_data_.wifi_.station_);
+    if (error != ESP_OK) {
+        char err_buf[64];
+        ESP_LOGE(kTag, "Failed to start station %d %s", error,
+                 esp_err_to_name_r(error, err_buf, sizeof(err_buf)));
+    }
+
     do {
         espidfcpp::vTaskDelay(std::chrono::seconds{5});
     } while (false);

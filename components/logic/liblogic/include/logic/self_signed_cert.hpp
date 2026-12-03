@@ -4,7 +4,7 @@
 // Regenerate with openssl:
 //   openssl req -x509 -newkey rsa:2048 -keyout key.pem -out cert.pem
 //       -days 3650 -nodes -subj "/CN=esp32-thermo.local"
-//       -addext "subjectAltName=DNS:esp32-thermo.local,IP:192.168.4.1"
+//       -addext "subjectAltName=DNS:esp32-thermo.local,IP:172.168.99.1"
 //
 // This is a DEVELOPMENT certificate; replace before production deployment.
 #pragma once

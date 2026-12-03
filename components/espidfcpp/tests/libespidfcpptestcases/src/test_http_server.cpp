@@ -107,6 +107,15 @@ HttpResponse json(HttpHandlerContext<kBody>& ctx)
     return {.status = HttpStatus::kOk, .content_type = "application/json"};
 }
 
+// Answers with a page that must not be cached by the browser.
+HttpResponse uncached(HttpHandlerContext<kBody>& ctx)
+{
+    ctx.body.append("uncached");
+    return {.status = HttpStatus::kOk,
+            .content_type = "text/html",
+            .no_cache = true};
+}
+
 // Fills the response buffer exactly and checks that the non-aborting appends
 // are all-or-nothing: a slice that does not fit is refused whole, and the
 // buffer is never overrun. `body.capacity()` (the buffer handed to handlers) is
@@ -665,6 +674,22 @@ TEST_CASE("http_server: a handler-chosen error gets the status text",
     TEST_ASSERT_EQUAL_INT(503, response.status);
     TEST_ASSERT_EQUAL_STRING("Service Unavailable",
                              std::string(response.body).c_str());
+}
+
+TEST_CASE("http_server: no_cache sends cache-prevention headers",
+          "[http_server]")
+{
+    std::string storage;
+    RawResponse response;
+    const std::uint16_t port = prepare([](Server& srv) {
+        TEST_ASSERT_EQUAL(ESP_OK, srv.register_route("/page", uncached));
+    });
+    round_trip(port, "GET /page HTTP/1.1\r\nHost: t\r\n\r\n", storage,
+               response);
+    TEST_ASSERT_EQUAL_INT(200, response.status);
+    TEST_ASSERT_TRUE(has_header(response.headers, "cache-control: no-store"));
+    TEST_ASSERT_TRUE(has_header(response.headers, "pragma: no-cache"));
+    TEST_ASSERT_TRUE(has_header(response.headers, "expires: 0"));
 }
 
 TEST_CASE("http_server: a handler can fill its response buffer exactly",

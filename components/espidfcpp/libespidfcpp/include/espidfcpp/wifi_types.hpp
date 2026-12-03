@@ -25,6 +25,10 @@ inline constexpr std::size_t kMaxSsidLength = 32;
 inline constexpr std::size_t kMinPasswordLength = 8;
 inline constexpr std::size_t kMaxPasswordLength = 63;
 
+// Longest IPv4 dotted-quad text: "255.255.255.255" is 15 characters.
+inline constexpr std::size_t kMaxIpv4TextLength = 15;
+using Ipv4AddressText = utility::static_string<kMaxIpv4TextLength>;
+
 enum class SsidVisibility : std::uint8_t { hidden = 0, visible };
 
 enum class SsidPresence : std::uint8_t { absent = 0, present };

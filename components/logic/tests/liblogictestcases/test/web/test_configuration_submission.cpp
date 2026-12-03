@@ -1,0 +1,298 @@
+// Tests for applying a posted configuration form (§5.1.1).
+//
+// The page posts only changed fields, so the cases focus on the merge: absent
+// fields keep their current values, present fields replace them, and a bad
+// value rejects the whole candidate without touching the field it names.
+#include "logic/web/configuration_submission.hpp"
+
+// NOLINTBEGIN
+#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#pragma GCC diagnostic pop
+// NOLINTEND
+
+#include <initializer_list>
+#include <string_view>
+#include <utility>
+
+#include <cstddef>
+#include <cstdint>
+
+#include "espidfcpp/http_server_types.hpp"
+#include "espidfcpp/wifi_types.hpp"
+#include "logic/configuration_data.hpp"
+#include "logic/configuration_validation.hpp"
+#include "unity.h"
+
+namespace {
+
+using thermo::espidfcpp::HttpField;
+using thermo::espidfcpp::HttpRequest;
+using thermo::espidfcpp::SsidVisibility;
+using thermo::logic::ConfigurationData;
+using thermo::logic::ConfigurationField;
+using thermo::logic::ConfigurationValidationResult;
+using thermo::logic::configuration_submission::apply_submission;
+using thermo::logic::configuration_submission::ConfigurationSubmission;
+using thermo::logic::configuration_submission::SubmissionStatus;
+
+ConfigurationData make_current()
+{
+    ConfigurationData data;
+    data.wifi_.access_point_.ssid = "Thermo";
+    data.wifi_.access_point_.password = "thermo12";
+    data.wifi_.access_point_.channel = 6;
+    data.wifi_.access_point_.visibility = SsidVisibility::visible;
+    data.wifi_.station_.ssid = "OfficeWiFi";
+    data.wifi_.station_.password = "station12";
+    return data;
+}
+
+HttpRequest request_with(
+    std::initializer_list<std::pair<const char*, const char*>> fields)
+{
+    HttpRequest request;
+    for (const auto& [name, value] : fields) {
+        HttpField field;
+        field.name.assign(name);
+        field.value.assign(value);
+        request.fields.push_back(field);
+    }
+    return request;
+}
+
+bool same_config(ConfigurationData const& lhs, ConfigurationData const& rhs)
+{
+    const auto& a = lhs.wifi_.access_point_;
+    const auto& b = rhs.wifi_.access_point_;
+    const auto& s = lhs.wifi_.station_;
+    const auto& t = rhs.wifi_.station_;
+    return a.ssid == b.ssid && a.password == b.password &&
+           a.channel == b.channel && a.max_connections == b.max_connections &&
+           a.visibility == b.visibility && s.ssid == t.ssid &&
+           s.password == t.password;
+}
+
+bool has_error(ConfigurationSubmission const& submission,
+               ConfigurationField field)
+{
+    for (const auto& error : submission.errors) {
+        if (error.field == field) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool has_changed(ConfigurationSubmission const& submission,
+                 ConfigurationField field)
+{
+    for (const auto changed : submission.changed_fields) {
+        if (changed == field) {
+            return true;
+        }
+    }
+    return false;
+}
+
+}  // namespace
+
+// --- Merging -----------------------------------------------------------------
+
+TEST_CASE("configuration submission: an empty request keeps the config",
+          "[configuration_submission]")
+{
+    const auto current = make_current();
+    const auto result = apply_submission(current, request_with({}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_TRUE(same_config(current, result.candidate));
+}
+
+TEST_CASE("configuration submission: only the posted field changes",
+          "[configuration_submission]")
+{
+    const auto current = make_current();
+    const auto result =
+        apply_submission(current, request_with({{"ap_channel", "3"}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_EQUAL_UINT8(3, result.candidate.wifi_.access_point_.channel);
+    TEST_ASSERT_EQUAL_STRING(current.wifi_.access_point_.ssid.c_str(),
+                             result.candidate.wifi_.access_point_.ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING(current.wifi_.station_.password.c_str(),
+                             result.candidate.wifi_.station_.password.c_str());
+}
+
+TEST_CASE("configuration submission: every field can be replaced",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current(), request_with({{"ap_ssid", "NewThermo"},
+                                      {"ap_password", "newpass12"},
+                                      {"ap_channel", "11"},
+                                      {"ap_visibility", "hidden"},
+                                      {"sta_ssid", "HomeWiFi"},
+                                      {"sta_password", "homepass1"}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_EQUAL_STRING("NewThermo",
+                             result.candidate.wifi_.access_point_.ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "newpass12", result.candidate.wifi_.access_point_.password.c_str());
+    TEST_ASSERT_EQUAL_UINT8(11, result.candidate.wifi_.access_point_.channel);
+    TEST_ASSERT_TRUE(result.candidate.wifi_.access_point_.visibility ==
+                     SsidVisibility::hidden);
+    TEST_ASSERT_EQUAL_STRING("HomeWiFi",
+                             result.candidate.wifi_.station_.ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING("homepass1",
+                             result.candidate.wifi_.station_.password.c_str());
+}
+
+TEST_CASE(
+    "configuration submission: clearing the station SSID keeps its password",
+    "[configuration_submission]")
+{
+    const auto result =
+        apply_submission(make_current(), request_with({{"sta_ssid", ""}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_TRUE(result.candidate.wifi_.station_.ssid.empty());
+    TEST_ASSERT_EQUAL_STRING("station12",
+                             result.candidate.wifi_.station_.password.c_str());
+}
+
+TEST_CASE("configuration submission: changed fields are the posted fields",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current(),
+        request_with({{"ap_channel", "3"}, {"sta_ssid", "HomeWiFi"}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_EQUAL_UINT(2, result.changed_fields.size());
+    TEST_ASSERT_TRUE(
+        has_changed(result, ConfigurationField::kAccessPointChannel));
+    TEST_ASSERT_TRUE(has_changed(result, ConfigurationField::kStationSsid));
+    TEST_ASSERT_FALSE(
+        has_changed(result, ConfigurationField::kAccessPointSsid));
+}
+
+TEST_CASE("configuration submission: an empty request changes no fields",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(make_current(), request_with({}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_TRUE(result.changed_fields.empty());
+}
+
+// --- Unusable values ---------------------------------------------------------
+
+TEST_CASE("configuration submission: a non-numeric channel is rejected",
+          "[configuration_submission]")
+{
+    const auto result =
+        apply_submission(make_current(), request_with({{"ap_channel", "abc"}}));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kInvalid),
+                          static_cast<int>(result.status));
+    TEST_ASSERT_TRUE(
+        has_error(result, ConfigurationField::kAccessPointChannel));
+    // The field keeps its current value.
+    TEST_ASSERT_EQUAL_UINT8(6, result.candidate.wifi_.access_point_.channel);
+}
+
+TEST_CASE("configuration submission: an out-of-range channel is rejected",
+          "[configuration_submission]")
+{
+    const auto result =
+        apply_submission(make_current(), request_with({{"ap_channel", "14"}}));
+    TEST_ASSERT_TRUE(
+        has_error(result, ConfigurationField::kAccessPointChannel));
+}
+
+TEST_CASE(
+    "configuration submission: the retired client-limit field is malformed",
+    "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current(), request_with({{"ap_max_connections", "2"}}));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kMalformed),
+                          static_cast<int>(result.status));
+}
+
+TEST_CASE("configuration submission: an unknown visibility is rejected",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current(), request_with({{"ap_visibility", "sometimes"}}));
+    TEST_ASSERT_TRUE(
+        has_error(result, ConfigurationField::kAccessPointVisibility));
+}
+
+TEST_CASE("configuration submission: an empty AP SSID is rejected",
+          "[configuration_submission]")
+{
+    const auto result =
+        apply_submission(make_current(), request_with({{"ap_ssid", ""}}));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kAccessPointSsid));
+}
+
+TEST_CASE(
+    "configuration submission: an oversized SSID is rejected without aborting",
+    "[configuration_submission]")
+{
+    // 33 characters: one past the field's capacity, so the merge must report
+    // it instead of assigning into `static_string`.
+    const char* oversized = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const auto result = apply_submission(
+        make_current(), request_with({{"ap_ssid", oversized}}));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kAccessPointSsid));
+    TEST_ASSERT_EQUAL_STRING("Thermo",
+                             result.candidate.wifi_.access_point_.ssid.c_str());
+}
+
+TEST_CASE("configuration submission: a 64-character password is rejected",
+          "[configuration_submission]")
+{
+    // Fits the field's storage but exceeds the IEEE maximum of 63.
+    const char* oversized =
+        "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA";
+    const auto result = apply_submission(
+        make_current(), request_with({{"ap_password", oversized}}));
+    TEST_ASSERT_TRUE(
+        has_error(result, ConfigurationField::kAccessPointPassword));
+}
+
+TEST_CASE("configuration submission: a station needs a password",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current(),
+        request_with({{"sta_ssid", "HomeWiFi"}, {"sta_password", ""}}));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kStationPassword));
+}
+
+// --- Malformed requests ------------------------------------------------------
+
+TEST_CASE("configuration submission: an unknown field is malformed",
+          "[configuration_submission]")
+{
+    const auto result =
+        apply_submission(make_current(), request_with({{"not_a_field", "1"}}));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kMalformed),
+                          static_cast<int>(result.status));
+}
+
+TEST_CASE("configuration submission: a duplicate field is malformed",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current(),
+        request_with({{"ap_channel", "3"}, {"ap_channel", "4"}}));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kMalformed),
+                          static_cast<int>(result.status));
+}
+
+TEST_CASE("configuration submission: a truncated request is malformed",
+          "[configuration_submission]")
+{
+    HttpRequest request = request_with({{"ap_channel", "3"}});
+    request.fields_truncated = true;
+    const auto result = apply_submission(make_current(), request);
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kMalformed),
+                          static_cast<int>(result.status));
+}

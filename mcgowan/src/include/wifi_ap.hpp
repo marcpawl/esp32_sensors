@@ -28,7 +28,7 @@ class WifiAp {
     // Brings up SoftAP using the configured AP SSID/password.
     esp_err_t start(const Config& cfg);
 
-    // Returns the AP's IP address (typically 192.168.4.1) once started.
+    // Returns the AP's IP address (172.168.99.1) once started.
     [[nodiscard]] IpAddressText ip_address() const;
 
   private:

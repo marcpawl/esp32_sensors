@@ -7,8 +7,8 @@
 //
 // Coverage:
 //
-//   * an empty namespace returning empty-string and AP-setting defaults and
-//     remaining openable in read mode;
+//   * an empty namespace returning the factory AP defaults and remaining
+//     openable in read mode;
 //   * write/read round trips and replacement of stored values for both the
 //     access point and the station;
 //   * empty strings and strings at each field's maximum capacity;
@@ -38,8 +38,11 @@ using thermo::espidfcpp::NvsMode;
 using thermo::espidfcpp::SsidPresence;
 using thermo::espidfcpp::SsidVisibility;
 using thermo::logic::ConfigurationData;
+using thermo::logic::ConfigurationField;
+using thermo::logic::ConfigurationFields;
 using thermo::logic::read_configuration_data;
 using thermo::logic::write_configuration_data;
+using thermo::logic::write_configuration_fields;
 using thermo::utility::static_string;
 
 constexpr char kNamespace[] = "thermo_cfg";
@@ -49,6 +52,8 @@ constexpr char kApMaxConnections[] = "ap_max_clients";
 constexpr char kApVisibility[] = "ap_visibility";
 constexpr char kStaSsid[] = "sta_ssid";
 constexpr char kStaPass[] = "sta_pass";
+constexpr char kDefaultApSsid[] = "thermo";
+constexpr char kDefaultApPassword[] = "thermo12";
 
 void erase_configuration_keys()
 {
@@ -73,16 +78,18 @@ void set_station_credentials(ConfigurationData& data, char const* ssid,
 
 // --- Reading ----------------------------------------------------------------
 
-TEST_CASE("configuration data: an empty namespace reads as empty strings",
+TEST_CASE("configuration data: an empty namespace reads the factory defaults",
           "[configuration]")
 {
     erase_configuration_keys();
 
     const auto data = read_configuration_data();
-    TEST_ASSERT_TRUE(data.wifi_.access_point_.ssid.empty());
-    TEST_ASSERT_TRUE(data.wifi_.access_point_.password.empty());
+    TEST_ASSERT_EQUAL_STRING(kDefaultApSsid,
+                             data.wifi_.access_point_.ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING(kDefaultApPassword,
+                             data.wifi_.access_point_.password.c_str());
     TEST_ASSERT_EQUAL_UINT8(1, data.wifi_.access_point_.channel);
-    TEST_ASSERT_EQUAL_UINT8(4, data.wifi_.access_point_.max_connections);
+    TEST_ASSERT_EQUAL_UINT8(1, data.wifi_.access_point_.max_connections);
     TEST_ASSERT_TRUE(data.wifi_.access_point_.visibility ==
                      SsidVisibility::visible);
     TEST_ASSERT_TRUE(data.wifi_.station_.ssid_presence() ==
@@ -115,7 +122,6 @@ TEST_CASE("configuration data: write and read round trip", "[configuration]")
     written.wifi_.access_point_.ssid = "ThermoSetup";
     written.wifi_.access_point_.password = "setup1234";
     written.wifi_.access_point_.channel = 6;
-    written.wifi_.access_point_.max_connections = 3;
     written.wifi_.access_point_.visibility = SsidVisibility::hidden;
     set_station_credentials(written, "HomeNetwork", "station1234");
     write_configuration_data(written);
@@ -126,7 +132,7 @@ TEST_CASE("configuration data: write and read round trip", "[configuration]")
     TEST_ASSERT_EQUAL_STRING("setup1234",
                              read_back.wifi_.access_point_.password.c_str());
     TEST_ASSERT_EQUAL_UINT8(6, read_back.wifi_.access_point_.channel);
-    TEST_ASSERT_EQUAL_UINT8(3, read_back.wifi_.access_point_.max_connections);
+    TEST_ASSERT_EQUAL_UINT8(1, read_back.wifi_.access_point_.max_connections);
     TEST_ASSERT_TRUE(read_back.wifi_.access_point_.visibility ==
                      SsidVisibility::hidden);
     TEST_ASSERT_EQUAL_STRING("HomeNetwork",
@@ -144,7 +150,6 @@ TEST_CASE("configuration data: a second write replaces stored values",
     written.wifi_.access_point_.ssid = "first-ssid";
     written.wifi_.access_point_.password = "first-password";
     written.wifi_.access_point_.channel = 1;
-    written.wifi_.access_point_.max_connections = 2;
     written.wifi_.access_point_.visibility = SsidVisibility::visible;
     set_station_credentials(written, "first-station", "first-station-password");
     write_configuration_data(written);
@@ -152,7 +157,6 @@ TEST_CASE("configuration data: a second write replaces stored values",
     written.wifi_.access_point_.ssid = "second-ssid";
     written.wifi_.access_point_.password = "second-password";
     written.wifi_.access_point_.channel = 11;
-    written.wifi_.access_point_.max_connections = 5;
     written.wifi_.access_point_.visibility = SsidVisibility::hidden;
     set_station_credentials(written, "second-station",
                             "second-station-password");
@@ -164,13 +168,47 @@ TEST_CASE("configuration data: a second write replaces stored values",
     TEST_ASSERT_EQUAL_STRING("second-password",
                              read_back.wifi_.access_point_.password.c_str());
     TEST_ASSERT_EQUAL_UINT8(11, read_back.wifi_.access_point_.channel);
-    TEST_ASSERT_EQUAL_UINT8(5, read_back.wifi_.access_point_.max_connections);
+    TEST_ASSERT_EQUAL_UINT8(1, read_back.wifi_.access_point_.max_connections);
     TEST_ASSERT_TRUE(read_back.wifi_.access_point_.visibility ==
                      SsidVisibility::hidden);
     TEST_ASSERT_EQUAL_STRING("second-station",
                              read_back.wifi_.station_.ssid.data());
     TEST_ASSERT_EQUAL_STRING("second-station-password",
                              read_back.wifi_.station_.password.data());
+}
+
+TEST_CASE("configuration data: a partial write leaves other keys untouched",
+          "[configuration]")
+{
+    erase_configuration_keys();
+
+    ConfigurationData first;
+    first.wifi_.access_point_.ssid = "first-ssid";
+    first.wifi_.access_point_.password = "first-password";
+    first.wifi_.access_point_.channel = 1;
+    first.wifi_.access_point_.visibility = SsidVisibility::visible;
+    set_station_credentials(first, "first-station", "first-station-password");
+    write_configuration_data(first);
+
+    // Only the channel is selected, so the other changed values in `second`
+    // must not reach NVS.
+    ConfigurationData second = first;
+    second.wifi_.access_point_.ssid = "second-ssid";
+    second.wifi_.access_point_.channel = 11;
+    second.wifi_.station_.ssid = "second-station";
+
+    ConfigurationFields fields;
+    fields.push_back(ConfigurationField::kAccessPointChannel);
+    write_configuration_fields(second, fields);
+
+    const auto read_back = read_configuration_data();
+    TEST_ASSERT_EQUAL_STRING("first-ssid",
+                             read_back.wifi_.access_point_.ssid.c_str());
+    TEST_ASSERT_EQUAL_UINT8(11, read_back.wifi_.access_point_.channel);
+    TEST_ASSERT_EQUAL_STRING("first-station",
+                             read_back.wifi_.station_.ssid.c_str());
+    TEST_ASSERT_EQUAL_STRING("first-station-password",
+                             read_back.wifi_.station_.password.c_str());
 }
 
 TEST_CASE("configuration data: empty strings round trip", "[configuration]")
@@ -184,7 +222,7 @@ TEST_CASE("configuration data: empty strings round trip", "[configuration]")
     TEST_ASSERT_TRUE(read_back.wifi_.access_point_.ssid.empty());
     TEST_ASSERT_TRUE(read_back.wifi_.access_point_.password.empty());
     TEST_ASSERT_EQUAL_UINT8(1, read_back.wifi_.access_point_.channel);
-    TEST_ASSERT_EQUAL_UINT8(4, read_back.wifi_.access_point_.max_connections);
+    TEST_ASSERT_EQUAL_UINT8(1, read_back.wifi_.access_point_.max_connections);
     TEST_ASSERT_TRUE(read_back.wifi_.access_point_.visibility ==
                      SsidVisibility::visible);
     TEST_ASSERT_TRUE(read_back.wifi_.station_.ssid_presence() ==
@@ -276,7 +314,6 @@ TEST_CASE("configuration data: AP settings use their NVS keys",
 
     ConfigurationData written;
     written.wifi_.access_point_.channel = 11;
-    written.wifi_.access_point_.max_connections = 3;
     written.wifi_.access_point_.visibility = SsidVisibility::hidden;
     write_configuration_data(written);
 
@@ -284,8 +321,9 @@ TEST_CASE("configuration data: AP settings use their NVS keys",
         Nvs<NvsMode::Read> verify{kNamespace};
         TEST_ASSERT_EQUAL_UINT8(
             11, verify.read<std::uint8_t>(kApChannel, std::uint8_t{99}));
+        // The client limit is fixed, so it is never written.
         TEST_ASSERT_EQUAL_UINT8(
-            3, verify.read<std::uint8_t>(kApMaxConnections, std::uint8_t{99}));
+            99, verify.read<std::uint8_t>(kApMaxConnections, std::uint8_t{99}));
         TEST_ASSERT_EQUAL_UINT8(
             0, verify.read<std::uint8_t>(kApVisibility, std::uint8_t{99}));
     }
@@ -295,6 +333,8 @@ TEST_CASE("configuration data: AP settings use their NVS keys",
     {
         Nvs<NvsMode::ReadWrite> seed{kNamespace};
         seed.write(kApChannel, std::uint8_t{7});
+        // An older firmware could have stored a different client limit; the
+        // reader must ignore it and report the fixed one.
         seed.write(kApMaxConnections, std::uint8_t{5});
         seed.write(kApVisibility,
                    static_cast<std::uint8_t>(SsidVisibility::visible));
@@ -302,7 +342,7 @@ TEST_CASE("configuration data: AP settings use their NVS keys",
 
     const auto read_back = read_configuration_data();
     TEST_ASSERT_EQUAL_UINT8(7, read_back.wifi_.access_point_.channel);
-    TEST_ASSERT_EQUAL_UINT8(5, read_back.wifi_.access_point_.max_connections);
+    TEST_ASSERT_EQUAL_UINT8(1, read_back.wifi_.access_point_.max_connections);
     TEST_ASSERT_TRUE(read_back.wifi_.access_point_.visibility ==
                      SsidVisibility::visible);
 }

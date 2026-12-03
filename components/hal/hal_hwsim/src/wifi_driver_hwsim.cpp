@@ -44,6 +44,7 @@ constexpr char kScanFrequency[] = "2412";
 State g_state{};
 char ap_netif{};
 char station_netif{};
+esp_netif_ip_info_t g_ap_ip_info{};
 
 State& mutable_state() noexcept
 {
@@ -471,6 +472,59 @@ extern "C" esp_netif_t* esp_netif_create_default_wifi_sta(void)
 {
     return reinterpret_cast<esp_netif_t*>(
         &thermo::hwsim::detail::station_netif);
+}
+
+// The backend's netifs are placeholders, so the network stack and the address
+// the wrapper sets through them stay inert; hostapd owns the integration's
+// addressing. Supplying these symbols keeps the linux esp_netif loopback out
+// of the link, which would otherwise duplicate them.
+extern "C" esp_err_t esp_netif_init(void)
+{
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_netif_dhcps_stop(esp_netif_t* esp_netif)
+{
+    (void)esp_netif;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_netif_set_ip_info(esp_netif_t* esp_netif,
+                                           const esp_netif_ip_info_t* ip_info)
+{
+    if (ip_info == nullptr) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (esp_netif ==
+        reinterpret_cast<esp_netif_t*>(&thermo::hwsim::detail::ap_netif)) {
+        thermo::hwsim::detail::g_ap_ip_info = *ip_info;
+    }
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_netif_get_ip_info(esp_netif_t* esp_netif,
+                                           esp_netif_ip_info_t* ip_info)
+{
+    if (ip_info == nullptr) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *ip_info = {};
+    if (esp_netif ==
+        reinterpret_cast<esp_netif_t*>(&thermo::hwsim::detail::ap_netif)) {
+        *ip_info = thermo::hwsim::detail::g_ap_ip_info;
+        return ESP_OK;
+    }
+    if (esp_netif ==
+        reinterpret_cast<esp_netif_t*>(&thermo::hwsim::detail::station_netif)) {
+        return ESP_OK;
+    }
+    return ESP_ERR_INVALID_ARG;
+}
+
+extern "C" esp_err_t esp_netif_dhcps_start(esp_netif_t* esp_netif)
+{
+    (void)esp_netif;
+    return ESP_OK;
 }
 
 // The backend's netifs are placeholders, so there is nothing to release; the
