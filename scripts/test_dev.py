@@ -7452,6 +7452,199 @@ class SelfCheckModuleTests(unittest.TestCase):
         self.assertIn("is_in_container()", body)
 
 
+class DebugPortTests(unittest.TestCase):
+    """`debug`'s USB-Serial/JTAG discovery and selection."""
+
+    SERIAL = "A4:CB:8F:D9:83:68"
+
+    def _by_id(self, directory: Path, serial: str,
+               tty: str = "ttyACM0") -> Path:
+        (directory / tty).touch()
+        entry = directory / (
+            "usb-Espressif_USB_JTAG_serial_debug_unit_"
+            f"{serial}-if00"
+        )
+        entry.symlink_to(directory / tty)
+        return entry
+
+    def test_a_by_id_entry_names_the_tty_and_the_usb_serial(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            self._by_id(directory, self.SERIAL)
+            self.assertEqual(
+                dev._debug_ports(directory),
+                [dev.DebugPort(
+                    str(directory / "ttyACM0"),
+                    self.SERIAL,
+                    "usb-Espressif_USB_JTAG_serial_debug_unit_"
+                    f"{self.SERIAL}-if00",
+                )],
+            )
+
+    def test_other_serial_devices_are_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "ttyUSB0").touch()
+            (directory / "usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0") \
+                .symlink_to(directory / "ttyUSB0")
+            self._by_id(directory, self.SERIAL)
+            self.assertEqual(
+                [port.serial for port in dev._debug_ports(directory)],
+                [self.SERIAL],
+            )
+
+    def test_a_missing_directory_means_no_device(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(
+                dev._debug_ports(Path(tmp) / "missing"), []
+            )
+
+    def test_one_device_is_selected_without_a_variable(self):
+        port = dev.DebugPort("/dev/ttyACM0", self.SERIAL, "by-id")
+        self.assertEqual(
+            dev._select_debug_port(None, [port]), (port, None)
+        )
+
+    def test_an_empty_variable_still_auto_detects(self):
+        port = dev.DebugPort("/dev/ttyACM0", self.SERIAL, "by-id")
+        self.assertEqual(
+            dev._select_debug_port("  ", [port]), (port, None)
+        )
+
+    def test_the_variable_accepts_the_tty_serial_or_by_id(self):
+        port = dev.DebugPort("/dev/ttyACM0", self.SERIAL, "by-id")
+        for value in (
+            "/dev/ttyACM0",
+            self.SERIAL,
+            "by-id",
+            f"{dev.DEBUG_BY_ID_DIR}/by-id",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    dev._select_debug_port(value, [port]), (port, None)
+                )
+
+    def test_two_devices_without_a_variable_are_listed_and_rejected(self):
+        ports = [
+            dev.DebugPort("/dev/ttyACM0", "SERIAL-A", "by-id-a"),
+            dev.DebugPort("/dev/ttyACM1", "SERIAL-B", "by-id-b"),
+        ]
+        selected, error = dev._select_debug_port(None, ports)
+        self.assertIsNone(selected)
+        self.assertIn("2 ESP32 USB-Serial/JTAG devices found", error)
+        self.assertIn("set ESP32_DEBUG_PORT", error)
+        self.assertIn("/dev/ttyACM0", error)
+        self.assertIn("SERIAL-B", error)
+
+    def test_an_unknown_device_lists_what_was_found(self):
+        port = dev.DebugPort("/dev/ttyACM0", self.SERIAL, "by-id")
+        selected, error = dev._select_debug_port("/dev/ttyUSB1", [port])
+        self.assertIsNone(selected)
+        self.assertIn("ESP32_DEBUG_PORT=/dev/ttyUSB1", error)
+        self.assertIn("/dev/ttyACM0", error)
+
+    def test_no_device_names_the_variable(self):
+        selected, error = dev._select_debug_port(None, [])
+        self.assertIsNone(selected)
+        self.assertIn("no ESP32 USB-Serial/JTAG device", error)
+        self.assertIn("ESP32_DEBUG_PORT", error)
+
+
+class DebugProjectTests(unittest.TestCase):
+    """`debug`'s one-ELF project selection."""
+
+    def _project(self, root: Path, relative: str, name: str,
+                 target: str) -> Path:
+        directory = root / relative
+        directory.mkdir(parents=True)
+        (directory / "CMakeLists.txt").write_text(
+            "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n"
+            f"project({name})\n"
+        )
+        (directory / "sdkconfig.defaults").write_text(
+            f'CONFIG_IDF_TARGET="{target}"\n'
+        )
+        return directory
+
+    def test_a_single_chip_project_is_selected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._project(root, "firmware", "firmware", "esp32s3")
+            projects = dev._debug_projects(root, root)
+            self.assertEqual(len(projects), 1)
+            self.assertEqual(
+                dev._single_debug_project(projects, root, root),
+                (projects[0], None),
+            )
+
+    def test_host_projects_do_not_count_as_candidates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._project(root, "src/firmware", "firmware", "esp32s3")
+            self._project(root, "src/host-tests", "host-tests", "linux")
+            projects = dev._debug_projects(root, root)
+            self.assertEqual(
+                [project.name for project in projects], ["firmware"]
+            )
+
+    def test_several_projects_are_listed_and_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._project(root, "alpha", "alpha", "esp32s3")
+            self._project(root, "beta", "beta", "esp32s3")
+            projects = dev._debug_projects(root, root)
+            selected, error = dev._single_debug_project(
+                projects, root, root
+            )
+            self.assertIsNone(selected)
+            self.assertIn("2 ESP-IDF projects found", error)
+            self.assertIn("  alpha  (alpha)", error)
+            self.assertIn("  beta  (beta)", error)
+
+    def test_no_project_is_an_error_not_an_empty_selection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            selected, error = dev._single_debug_project([], root, root)
+            self.assertIsNone(selected)
+            self.assertIn("no ESP-IDF project", error)
+
+    def test_the_elf_lives_in_the_build_tree(self):
+        project = dev.Project(Path("/repo/mcgowan"), "mcgowan", "esp32s3")
+        self.assertEqual(
+            dev._project_elf(project),
+            Path("/repo/mcgowan/build_esp32s3/mcgowan.elf"),
+        )
+
+
+class IdfPortTests(unittest.TestCase):
+    """`ESP32_PORT` reaching `idf.py` as `-p`."""
+
+    def test_unset_or_blank_means_no_port(self):
+        self.assertIsNone(dev._configured_port({}))
+        self.assertIsNone(dev._configured_port({"ESP32_PORT": "  "}))
+
+    def test_the_value_is_used_verbatim(self):
+        self.assertEqual(
+            dev._configured_port({"ESP32_PORT": "/dev/ttyUSB0"}),
+            "/dev/ttyUSB0",
+        )
+
+    def test_idf_names_the_port_before_the_project(self):
+        self.assertEqual(
+            dev._idf("mcgowan", "build_esp32s3", "flash",
+                     port="/dev/ttyUSB0"),
+            ["idf.py", "-p", "/dev/ttyUSB0", "-C", "mcgowan",
+             "-B", "mcgowan/build_esp32s3", "flash"],
+        )
+
+    def test_idf_without_a_port_is_unchanged(self):
+        self.assertEqual(
+            dev._idf("mcgowan", "build_esp32s3", "monitor"),
+            ["idf.py", "-C", "mcgowan", "-B", "mcgowan/build_esp32s3",
+             "monitor"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -18,9 +18,13 @@
 #   scripts/dev.py --help        # full help, including per-command details
 #
 # Environment:
-#   ESP32_PORT   Serial device for flash/monitor (optional)
-#                docker-compose.yml will pass into the container the value
-#                on the host.
+#   ESP32_PORT   Serial device for flash/monitor/menuconfig (optional). It is
+#                passed to idf.py as `-p`; docker-compose.yml forwards the
+#                host's value into the container.
+#   ESP32_DEBUG_PORT  The board's USB-Serial/JTAG device for `debug`
+#                (optional). Accepts the tty path, the /dev/serial/by-id name,
+#                or the USB serial; a single plugged-in device is detected
+#                automatically. docker-compose.yml forwards it too.
 #   DEV_QUIET    Print only a one-line summary (or the failing material) even
 #                in a terminal. Same as `--quiet`.
 #   DEV_VERBOSE  Stream every command's output even without a terminal. Same as
@@ -362,6 +366,30 @@ class Project(NamedTuple):
     target: str
 
 
+class DebugPort(NamedTuple):
+    """A USB-Serial/JTAG device `debug` can drive.
+
+    `path` is the host tty, `serial` the chip's USB serial number (what
+    OpenOCD selects with `adapter serial`), and `by_id` the stable
+    `/dev/serial/by-id` name that carries both.
+    """
+
+    path: str
+    serial: str
+    by_id: str
+
+
+# The board's own USB-Serial/JTAG peripheral is the debug transport. OpenOCD
+# claims it by USB serial, so the tty the host shows is only a way to name the
+# device; `ESP32_DEBUG_PORT` accepts any of the three forms in `DebugPort`.
+DEBUG_PORT_ENV = "ESP32_DEBUG_PORT"
+DEBUG_BY_ID_DIR = Path("/dev/serial/by-id")
+# e.g. usb-Espressif_USB_JTAG_serial_debug_unit_A4:CB:8F:D9:83:68-if00
+_DEBUG_BY_ID = re.compile(
+    r"^usb-Espressif_USB_JTAG_serial_debug_unit_(.+)-if\d+$"
+)
+
+
 # A directory is an ESP-IDF project when its top-level CMakeLists.txt includes
 # ESP-IDF's project.cmake. Components and the root aggregator do not, so this
 # tells the projects apart from the component libraries they build.
@@ -581,6 +609,133 @@ def _project_compile_db(project: Project) -> Path:
     """The compile database `build` writes for `project`. Pure."""
     build_dir = TEST_BUILD_DIR if project.target == "linux" else FW_BUILD_DIR
     return project.directory / build_dir / "compile_commands.json"
+
+
+def _project_elf(project: Project) -> Path:
+    """The ELF `idf.py` links for `project`. Pure."""
+    build_dir = TEST_BUILD_DIR if project.target == "linux" else FW_BUILD_DIR
+    return project.directory / build_dir / f"{project.name}.elf"
+
+
+def _debug_port_at(entry: Path) -> DebugPort | None:
+    """The `DebugPort` a `/dev/serial/by-id` entry names, or None. Pure.
+
+    Resolving a dangling symlink still yields the tty path the device will
+    have, so a device that vanished mid-scan is reported rather than hidden.
+    """
+    match = _DEBUG_BY_ID.match(entry.name)
+    if match is None:
+        return None
+    return DebugPort(str(entry.resolve()), match.group(1), entry.name)
+
+
+def _debug_ports(directory: Path = DEBUG_BY_ID_DIR) -> list[DebugPort]:
+    """Every ESP32 USB-Serial/JTAG device under `directory`. Pure reads.
+
+    The by-id tree holds one entry per interface, so a device with several is
+    listed once, by its first entry. A missing directory is not an error: it
+    simply means no debug device is plugged in.
+    """
+    try:
+        entries = sorted(directory.iterdir())
+    except OSError:
+        return []
+    ports: list[DebugPort] = []
+    seen: set[str] = set()
+    for entry in entries:
+        port = _debug_port_at(entry)
+        if port is None or port.serial in seen:
+            continue
+        seen.add(port.serial)
+        ports.append(port)
+    return ports
+
+
+def _describe_debug_ports(ports: list[DebugPort]) -> str:
+    """One indented line per debug device, for an error message. Pure."""
+    return "\n".join(
+        f"  {port.path}  (USB serial {port.serial})" for port in ports
+    )
+
+
+def _select_debug_port(
+    requested: str | None,
+    ports: list[DebugPort],
+    env_name: str = DEBUG_PORT_ENV,
+) -> tuple[DebugPort | None, str | None]:
+    """Resolve the debug device, returning `(port, error)`. Pure.
+
+    `requested` is `ESP32_DEBUG_PORT`; it may name the tty, the by-id entry,
+    or the USB serial. Without it, a single device is selected. Both a
+    missing device and an ambiguous one are errors rather than guesses: the
+    message lists what was found so the value can be copied from it.
+    """
+    if not ports:
+        return None, (
+            "no ESP32 USB-Serial/JTAG device found; plug in the debug USB "
+            f"port, or set {env_name} to a /dev/serial/by-id name"
+        )
+    if requested is None or not requested.strip():
+        if len(ports) == 1:
+            return ports[0], None
+        return None, (
+            f"{len(ports)} ESP32 USB-Serial/JTAG devices found; "
+            f"set {env_name} to one of:\n{_describe_debug_ports(ports)}"
+        )
+    value = requested.strip()
+    for port in ports:
+        if value in (
+            port.path,
+            port.serial,
+            port.by_id,
+            f"{DEBUG_BY_ID_DIR}/{port.by_id}",
+        ):
+            return port, None
+    return None, (
+        f"{env_name}={value} is not an ESP32 USB-Serial/JTAG device; "
+        f"found:\n{_describe_debug_ports(ports)}"
+    )
+
+
+def _debug_projects(
+    directory: Path, root: Path = REPO_ROOT
+) -> list[Project]:
+    """The chip projects `debug` can drive at or under `directory`. Pure.
+
+    Host (`linux`) projects have no target to debug, so they are skipped:
+    `unit-tests/` then names exactly the on-target suite even though its
+    linux sibling sits beside it.
+    """
+    return [
+        project
+        for project in _espidf_projects_under(directory, root)
+        if project.target != "linux"
+    ]
+
+
+def _single_debug_project(
+    projects: list[Project], directory: Path, root: Path = REPO_ROOT
+) -> tuple[Project | None, str | None]:
+    """The one project `debug` should use, returning `(project, error)`.
+
+    Debugging needs one ELF, so an ambiguous selection is reported instead of
+    guessed: the user names one of the listed directories. Pure.
+    """
+    if not projects:
+        return None, (
+            "no ESP-IDF project at or under "
+            f"{_repo_relative(directory, root)}"
+        )
+    if len(projects) > 1:
+        lines = "\n".join(
+            f"  {_repo_relative(project.directory, root)}  "
+            f"({project.name})"
+            for project in projects
+        )
+        return None, (
+            f"{len(projects)} ESP-IDF projects found; name one of:\n{lines}"
+        )
+    return projects[0], None
 
 
 def _clion_databases(root: Path = REPO_ROOT) -> list[tuple[Project, Path]]:
@@ -1605,13 +1760,27 @@ def cmd_down() -> int:
     return run(_compose_command("down", "--remove-orphans"))
 
 
-def _idf(directory: str, build_dir: str, *args: str) -> list[str]:
+def _idf(
+    directory: str, build_dir: str, *args: str, port: str | None = None
+) -> list[str]:
     """`idf.py` argv for a project directory relative to the repo root. Pure.
 
-    The build directory lives inside the project directory.
+    The build directory lives inside the project directory. `port`, when set,
+    is the serial device `idf.py -p` must use: with both USB ports plugged in,
+    autodetection can pick the USB-JTAG port and fail to flash.
     """
-    return ["idf.py", "-C", directory, "-B", f"{directory}/{build_dir}",
-            *args]
+    port_args = ("-p", port) if port else ()
+    return ["idf.py", *port_args, "-C", directory,
+            "-B", f"{directory}/{build_dir}", *args]
+
+
+def _configured_port(
+    env: Mapping[str, str] | None = None
+) -> str | None:
+    """`ESP32_PORT` as `idf.py -p` expects it, or None. Pure (testable)."""
+    values = os.environ if env is None else env
+    value = values.get("ESP32_PORT", "").strip()
+    return value or None
 
 
 def _path_pattern(
@@ -2317,22 +2486,24 @@ def cmd_build(arguments: list[str], analyzer: bool = False) -> int:
 def cmd_flash() -> int:
     """Flash then attach the serial monitor; exit it with Ctrl+]."""
     change_to_container()
-    # No need to pass in the port since it is either in the
-    # container environment of idf.py will hunt for the board
-    # across all the tty devices.
-    return run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "flash", "monitor"))
+    # Name the port explicitly: the board exposes a USB-JTAG port as well as
+    # the console port, and autodetection may pick the wrong one.
+    return run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "flash", "monitor",
+                    port=_configured_port()))
 
 
 def cmd_monitor() -> int:
     """Attach the serial monitor; exit it with Ctrl+]."""
     change_to_container()
-    return run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "monitor"))
+    return run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "monitor",
+                    port=_configured_port()))
 
 
 def cmd_menuconfig() -> int:
     """Interactive Kconfig UI; edits sdkconfig (generated from defaults)."""
     change_to_container()
-    return run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "menuconfig"))
+    return run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "menuconfig",
+                    port=_configured_port()))
 
 
 def _run_suites(suites: list[tuple[Path, str]]) -> int:
