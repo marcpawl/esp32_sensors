@@ -53,6 +53,7 @@ import queue
 import re
 import shlex
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -804,6 +805,52 @@ def _debug_server_gdb_command(gdb: str, elf: Path) -> list[str]:
         "-ex", "continue",
         "-ex", "detach",
     ]
+
+
+def _project_gdbinit(elf: Path) -> Path | None:
+    """The gdb init script `build` writes beside `elf`, or None. Pure."""
+    path = elf.parent / "gdbinit" / "gdbinit"
+    return path if path.is_file() else None
+
+
+def _debug_gdb_command(
+    gdb: str, elf: Path, gdbinit: Path | None
+) -> list[str]:
+    """Interactive gdb argv that stops at app_main. Pure.
+
+    The generated script loads the ROM, bootloader, and application symbols
+    before connecting, so the session starts with names rather than bare
+    addresses. An older build tree without it gets the same stop from `-ex`
+    commands, just without the extra symbols.
+    """
+    if gdbinit is not None:
+        return [gdb, "-x", str(gdbinit)]
+    return [
+        gdb, str(elf),
+        "-ex", "set confirm off",
+        "-ex", f"target remote :{DEBUG_GDB_PORT}",
+        "-ex", "monitor reset halt",
+        "-ex", "thbreak app_main",
+        "-ex", "continue",
+    ]
+
+
+def _run_interactive_gdb(cmd: list[str]) -> int:
+    """Run gdb in the foreground and return its exit status.
+
+    OpenOCD runs in its own session, so a terminal Ctrl+C reaches only gdb,
+    where it interrupts the target. dev.py ignores SIGINT while it waits: an
+    unhandled KeyboardInterrupt would tear down the session it supervises.
+    gdb is spawned before the handler changes so it does not inherit the
+    ignored signal.
+    """
+    print(cmd)
+    process = subprocess.Popen(cmd, env=_run_env(), cwd=REPO_ROOT)
+    previous = signal.signal(signal.SIGINT, signal.SIG_IGN)
+    try:
+        return process.wait()
+    finally:
+        signal.signal(signal.SIGINT, previous)
 
 
 def _port_is_listening(
@@ -2647,12 +2694,13 @@ def cmd_debug(
 
     Resolves the board's USB-Serial/JTAG device, prints the
     `ESP32_DEBUG_PORT` value it uses, and optionally builds and flashes the
-    project. `--server` leaves OpenOCD serving an IDE on port 3333 with the
-    target stopped at app_main; it stays in the foreground until Ctrl+C.
+    project. By default an interactive gdb session opens stopped at
+    app_main. `--server` instead leaves OpenOCD serving an IDE on port 3333,
+    with the target stopped at app_main, until Ctrl+C.
 
+        scripts/dev.py debug mcgowan
         scripts/dev.py debug --server mcgowan
-        scripts/dev.py debug --server --no-flash
-        scripts/dev.py debug --server --build --flash
+        scripts/dev.py debug --no-flash --build
 
     `--build/--no-build` and `--flash/--no-flash` are last-one-wins; the
     default is to flash but not build, so the session matches the board.
@@ -2673,12 +2721,6 @@ def cmd_debug(
         trailing.append("--flash" if flash else "--no-flash")
         trailing.append(relative)
         change_to_container(trailing)
-
-    if not server:
-        # Interactive gdb is the next step; keep the server path reviewable.
-        print("debug: only `debug --server` is available so far",
-              file=sys.stderr)
-        return 1
 
     port, error = _select_debug_port(
         os.environ.get(DEBUG_PORT_ENV), _debug_ports()
@@ -2731,7 +2773,11 @@ def cmd_debug(
         _debug_openocd_command(project.target, port.serial),
         env=_run_env(),
         cwd=REPO_ROOT,
+        # Keep the terminal's Ctrl+C away from OpenOCD: in interactive mode it
+        # means "interrupt the target" and must not end the debug server.
+        start_new_session=True,
     )
+    gdb = _debug_gdb_tool(project.target)
     try:
         if not _wait_for_debug_server(process):
             print(
@@ -2740,10 +2786,12 @@ def cmd_debug(
                 file=sys.stderr,
             )
             return 1
+        if not server:
+            return _run_interactive_gdb(
+                _debug_gdb_command(gdb, elf, _project_gdbinit(elf))
+            )
         rc = run(
-            _debug_server_gdb_command(
-                _debug_gdb_tool(project.target), elf
-            ),
+            _debug_server_gdb_command(gdb, elf),
             timeout=DEBUG_APP_MAIN_TIMEOUT,
         )
         if rc != 0:

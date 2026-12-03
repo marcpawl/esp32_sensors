@@ -7702,6 +7702,39 @@ class DebugDirectoryTests(unittest.TestCase):
         self.assertIn("continue", command)
         self.assertIn("detach", command)
 
+    def test_the_interactive_session_uses_the_generated_gdbinit(self):
+        self.assertEqual(
+            dev._debug_gdb_command(
+                "xtensa-esp32s3-elf-gdb",
+                Path("/repo/app.elf"),
+                Path("/repo/build/gdbinit/gdbinit"),
+            ),
+            ["xtensa-esp32s3-elf-gdb", "-x",
+             "/repo/build/gdbinit/gdbinit"],
+        )
+
+    def test_without_gdbinit_the_same_stop_is_reproduced(self):
+        command = dev._debug_gdb_command(
+            "xtensa-esp32s3-elf-gdb", Path("/repo/app.elf"), None
+        )
+        self.assertIn("/repo/app.elf", command)
+        self.assertIn("monitor reset halt", command)
+        self.assertIn("thbreak app_main", command)
+        self.assertIn("continue", command)
+        self.assertNotIn("detach", command)
+
+    def test_the_generated_gdbinit_is_found_beside_the_elf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            elf = Path(tmp) / "build" / "app.elf"
+            elf.parent.mkdir()
+            self.assertIsNone(dev._project_gdbinit(elf))
+            (elf.parent / "gdbinit").mkdir()
+            (elf.parent / "gdbinit" / "gdbinit").write_text("")
+            self.assertEqual(
+                dev._project_gdbinit(elf),
+                elf.parent / "gdbinit" / "gdbinit",
+            )
+
 
 class DebugListeningPortTests(unittest.TestCase):
     """The socket-table check that replaces probing OpenOCD's gdb port."""
