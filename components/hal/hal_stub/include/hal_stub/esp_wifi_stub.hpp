@@ -7,6 +7,7 @@
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "esp_netif.h"
 #include "esp_wifi.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
@@ -31,11 +32,15 @@ struct State {
     std::uint32_t create_station_netif_calls{};
     std::uint32_t destroy_ap_netif_calls{};
     std::uint32_t destroy_station_netif_calls{};
+    std::uint32_t dhcps_stop_calls{};
+    std::uint32_t set_ap_ip_info_calls{};
+    std::uint32_t dhcps_start_calls{};
     std::uint32_t get_ap_ip_info_calls{};
 
     wifi_mode_t mode = WIFI_MODE_NULL;
     wifi_ap_config_t ap_config{};
     wifi_sta_config_t station_config{};
+    esp_netif_ip_info_t ap_ip_info{};
     DriverState driver_state = DriverState::stopped;
     bool initialized = false;
     // Failure injection for the abort cases: each makes the matching call fail

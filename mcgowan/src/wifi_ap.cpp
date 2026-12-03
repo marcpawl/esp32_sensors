@@ -23,6 +23,23 @@ constexpr const char* kTag = "wifi_ap";
 bool g_stack_initialized = false;
 esp_netif_t* g_ap_netif = nullptr;
 
+// Points the AP netif at its static address so the DHCP server hands out
+// clients from 172.168.99.x. The server must be stopped before the address
+// changes and is restarted on the new subnet.
+void configure_ap_address(esp_netif_t* netif)
+{
+    esp_err_t err = esp_netif_dhcps_stop(netif);
+    if (err != ESP_OK && err != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED) {
+        ESP_ERROR_CHECK(err);
+    }
+    esp_netif_ip_info_t ip{};
+    ip.ip.addr = ESP_IP4TOADDR(172, 168, 99, 1);
+    ip.gw.addr = ESP_IP4TOADDR(172, 168, 99, 1);
+    ip.netmask.addr = ESP_IP4TOADDR(255, 255, 255, 0);
+    ESP_ERROR_CHECK(esp_netif_set_ip_info(netif, &ip));
+    ESP_ERROR_CHECK(esp_netif_dhcps_start(netif));
+}
+
 void ensure_netif_and_events()
 {
     if (!g_stack_initialized) {
@@ -32,6 +49,7 @@ void ensure_netif_and_events()
     }
     if (g_ap_netif == nullptr) {
         g_ap_netif = esp_netif_create_default_wifi_ap();
+        configure_ap_address(g_ap_netif);
     }
 }
 
@@ -74,7 +92,7 @@ esp_err_t WifiAp::start(const Config& cfg)
 
 IpAddressText WifiAp::ip_address() const
 {
-    const char* address = "192.168.4.1";
+    const char* address = "172.168.99.1";
     char buf[16]{};
     if (g_ap_netif != nullptr) {
         esp_netif_ip_info_t ip{};

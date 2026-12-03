@@ -12,6 +12,7 @@
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #include "esp_err.h"
+#include "esp_netif.h"
 #include "esp_wifi.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
@@ -98,6 +99,28 @@ TEST_CASE("espidfcpp WifiRadio: init installs the driver", "[espidfcpp_wifi]")
     TEST_ASSERT_EQUAL_UINT32(1, thermo::wifi_stub::state().init_calls);
 }
 
+TEST_CASE("espidfcpp WifiRadio: init configures the AP subnet",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+
+    auto const& state = thermo::wifi_stub::state();
+    TEST_ASSERT_EQUAL_UINT32(1, state.dhcps_stop_calls);
+    TEST_ASSERT_EQUAL_UINT32(1, state.set_ap_ip_info_calls);
+    TEST_ASSERT_EQUAL_UINT32(1, state.dhcps_start_calls);
+
+    esp_netif_ip_info_t expected{};
+    expected.ip.addr = ESP_IP4TOADDR(172, 168, 99, 1);
+    expected.gw.addr = ESP_IP4TOADDR(172, 168, 99, 1);
+    expected.netmask.addr = ESP_IP4TOADDR(255, 255, 255, 0);
+    TEST_ASSERT_EQUAL_UINT32(expected.ip.addr, state.ap_ip_info.ip.addr);
+    TEST_ASSERT_EQUAL_UINT32(expected.gw.addr, state.ap_ip_info.gw.addr);
+    TEST_ASSERT_EQUAL_UINT32(expected.netmask.addr,
+                             state.ap_ip_info.netmask.addr);
+}
+
 TEST_CASE("espidfcpp WifiRadio: methods before init fail", "[espidfcpp_wifi]")
 {
     thermo::wifi_stub::reset();
@@ -149,7 +172,7 @@ TEST_CASE("espidfcpp WifiRadio: ap_ip_address reports the AP address",
     TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
     auto const address = radio.ap_ip_address();
     TEST_ASSERT_TRUE(address.has_value());
-    TEST_ASSERT_EQUAL_STRING("127.0.0.1", address->c_str());
+    TEST_ASSERT_EQUAL_STRING("172.168.99.1", address->c_str());
     TEST_ASSERT_EQUAL_UINT32(1,
                              thermo::wifi_stub::state().get_ap_ip_info_calls);
 

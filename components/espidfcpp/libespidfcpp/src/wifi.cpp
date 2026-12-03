@@ -38,6 +38,29 @@ static_assert(StationConfig{}.password.capacity() >=
 
 bool g_stack_initialized = false;
 
+// The SoftAP's fixed network. Its DHCP server hands out addresses from this
+// subnet, so clients always land on 172.168.99.x.
+constexpr std::uint8_t kApAddressLastOctet = 1;
+
+// Points the AP netif at its static address. The DHCP server must be stopped
+// before the address can be changed and is restarted on the new subnet.
+esp_err_t configure_ap_address(esp_netif_t* netif)
+{
+    esp_err_t err = esp_netif_dhcps_stop(netif);
+    if (err != ESP_OK && err != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED) {
+        return err;
+    }
+    esp_netif_ip_info_t ip{};
+    ip.ip.addr = ESP_IP4TOADDR(172, 168, 99, kApAddressLastOctet);
+    ip.gw.addr = ESP_IP4TOADDR(172, 168, 99, kApAddressLastOctet);
+    ip.netmask.addr = ESP_IP4TOADDR(255, 255, 255, 0);
+    err = esp_netif_set_ip_info(netif, &ip);
+    if (err != ESP_OK) {
+        return err;
+    }
+    return esp_netif_dhcps_start(netif);
+}
+
 wifi_auth_mode_t ap_auth_mode(AccessPointConfig const& config)
 {
     return config.password[0] == '\0' ? WIFI_AUTH_OPEN : WIFI_AUTH_WPA2_PSK;
@@ -139,6 +162,14 @@ void WifiRadio::init() noexcept
         // `init()` neither leaks it nor asks the driver for it twice.
         if (ap_netif_ == nullptr) {
             ap_netif_ = esp_netif_create_default_wifi_ap();
+            if (ap_netif_ != nullptr) {
+                esp_err_t const err = configure_ap_address(ap_netif_);
+                if (err != ESP_OK) {
+                    ESP_LOGE(kTag, "AP address config failed: %s",
+                             esp_err_to_name(err));
+                    abort();
+                }
+            }
         }
         if (station_netif_ == nullptr) {
             station_netif_ = esp_netif_create_default_wifi_sta();
