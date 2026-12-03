@@ -132,7 +132,8 @@ ConfigurationSubmission apply_submission(ConfigurationData const& current,
     for (const HttpField& field : request.fields) {
         const std::string_view name(field.name.c_str(), field.name.size());
         const std::string_view value(field.value.c_str(), field.value.size());
-        ESP_LOGD(kTag, "%s = %s", name.data(), value.data());
+        ESP_LOGD(kTag, "%.*s = %.*s", static_cast<int>(name.size()),
+                 name.data(), static_cast<int>(value.size()), value.data());
 
         const auto parsed =
             configuration_page::configuration_field_from_name(name);
