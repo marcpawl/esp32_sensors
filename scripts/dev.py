@@ -10,11 +10,11 @@
 #
 # Usage:
 #   scripts/dev.py [pull|image|up|down|submodules|clean|build|\
-#                   flash|monitor|menuconfig|test-linux|test-esp32|self-check|\
-#                   format|format-check|format-check-staged|pycodestyle|\
-#                   clang-tidy|install-hooks|shell|ssh|clion-archive|\
-#                   vscode-archive|clion-compdb|clion-manual-test|\
-#                   clion-run-configs]
+#                   flash|monitor|menuconfig|debug|test-linux|test-esp32|\
+#                   self-check|format|format-check|format-check-staged|\
+#                   pycodestyle|clang-tidy|install-hooks|shell|ssh|\
+#                   clion-archive|vscode-archive|clion-compdb|\
+#                   clion-manual-test|clion-run-configs]
 #   scripts/dev.py --help        # full help, including per-command details
 #
 # Environment:
@@ -389,6 +389,13 @@ _DEBUG_BY_ID = re.compile(
     r"^usb-Espressif_USB_JTAG_serial_debug_unit_(.+)-if\d+$"
 )
 
+# OpenOCD's gdb server port and the time `debug` allows it to come up and the
+# target to reach app_main. A board that boots slowly still fits in two
+# minutes; a board running other firmware fails instead of hanging forever.
+DEBUG_GDB_PORT = 3333
+DEBUG_OPENOCD_TIMEOUT = 30.0
+DEBUG_APP_MAIN_TIMEOUT = 120.0
+
 
 # A directory is an ESP-IDF project when its top-level CMakeLists.txt includes
 # ESP-IDF's project.cmake. Components and the root aggregator do not, so this
@@ -736,6 +743,121 @@ def _single_debug_project(
             f"{len(projects)} ESP-IDF projects found; name one of:\n{lines}"
         )
     return projects[0], None
+
+
+def _debug_directory(
+    value: str | None,
+    cwd: Path | None = None,
+    root: Path = REPO_ROOT,
+) -> tuple[Path | None, str | None]:
+    """The repository directory `debug` operates in, returning `(path, error)`.
+
+    `value` is the optional command-line directory; without it the caller's
+    working directory is used, so `cd mcgowan && ../scripts/dev.py debug`
+    debugs the firmware rather than the whole tree. The container hop would
+    otherwise reset the working directory to `/project`, which is why the
+    command resolves this on the host and passes the result along. Pure.
+    """
+    base = Path.cwd() if cwd is None else cwd
+    path = (base if value is None else base / value).resolve()
+    try:
+        path.relative_to(root.resolve())
+    except ValueError:
+        return None, f"{path} is outside the repository ({root.resolve()})"
+    return path, None
+
+
+def _debug_gdb_tool(target: str) -> str:
+    """The ESP-IDF gdb binary that can debug `target`. Pure."""
+    if target.startswith(("esp32c", "esp32h", "esp32p")):
+        return "riscv32-esp-elf-gdb"
+    return f"xtensa-{target}-elf-gdb"
+
+
+def _debug_openocd_command(target: str, serial: str) -> list[str]:
+    """OpenOCD argv for the board's built-in USB-JTAG probe. Pure.
+
+    `serial` is what `adapter serial` selects, so several boards can be
+    plugged in at once without OpenOCD choosing the first one it finds.
+    """
+    return [
+        "openocd",
+        "-f", f"board/{target}-builtin.cfg",
+        "-c", f"adapter serial {serial}",
+    ]
+
+
+def _debug_server_gdb_command(gdb: str, elf: Path) -> list[str]:
+    """gdb's batch argv that runs the target to app_main and detaches. Pure.
+
+    The breakpoint is temporary, which makes gdb install it as a hardware
+    breakpoint. A software breakpoint would need the application's flash
+    mapping, which does not exist yet right after reset. `detach` leaves the
+    target halted at app_main, where an IDE can then take it over.
+    """
+    return [
+        gdb, "-batch", str(elf),
+        "-ex", "set confirm off",
+        "-ex", f"target remote :{DEBUG_GDB_PORT}",
+        "-ex", "monitor reset halt",
+        "-ex", "thbreak app_main",
+        "-ex", "continue",
+        "-ex", "detach",
+    ]
+
+
+def _port_is_listening(
+    port: int, net_dir: Path = Path("/proc/net")
+) -> bool:
+    """Whether a TCP socket is listening on `port`. Pure apart from reads.
+
+    Reading the kernel's socket table avoids opening the port just to probe
+    it: a connection to OpenOCD's gdb port becomes a session, which the IDE
+    then cannot use.
+    """
+    for name in ("tcp", "tcp6"):
+        text = _read_text(net_dir / name)
+        if text is None:
+            continue
+        for line in text.splitlines()[1:]:
+            fields = line.split()
+            if len(fields) < 4 or fields[3] != "0A":
+                continue
+            try:
+                local = int(fields[1].rsplit(":", 1)[1], 16)
+            except (IndexError, ValueError):
+                continue
+            if local == port:
+                return True
+    return False
+
+
+def _stop_process(process: subprocess.Popen) -> None:
+    """Terminate a child gently, then kill it if it ignores SIGTERM."""
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=5)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
+def _wait_for_debug_server(
+    process: subprocess.Popen,
+    timeout: float = DEBUG_OPENOCD_TIMEOUT,
+    port: int = DEBUG_GDB_PORT,
+) -> bool:
+    """Wait until `process` listens on `port`, it exits, or time runs out."""
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        if _port_is_listening(port):
+            return True
+        if process.poll() is not None:
+            return False
+        time.sleep(0.1)
+    return False
 
 
 def _clion_databases(root: Path = REPO_ROOT) -> list[tuple[Project, Path]]:
@@ -1104,13 +1226,22 @@ def _run_env() -> dict[str, str]:
 
 
 def run(
-    cmd: list[str], cwd: Path | str = REPO_ROOT, echo: bool = True
+    cmd: list[str],
+    cwd: Path | str = REPO_ROOT,
+    echo: bool = True,
+    timeout: float | None = None,
 ) -> int:
     """Run a command in `cwd` (default: repo root), inheriting stdio."""
 
     if echo:
         print(cmd)
-    return subprocess.run(cmd, env=_run_env(), cwd=cwd).returncode
+    try:
+        return subprocess.run(
+            cmd, env=_run_env(), cwd=cwd, timeout=timeout
+        ).returncode
+    except subprocess.TimeoutExpired:
+        print(f"{cmd[0]}: timed out after {timeout:g}s", file=sys.stderr)
+        return 124
 
 
 # --- The output contract ---------------------------------------------------
@@ -2504,6 +2635,128 @@ def cmd_menuconfig() -> int:
     change_to_container()
     return run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "menuconfig",
                     port=_configured_port()))
+
+
+def cmd_debug(
+    directory: str | None = None,
+    server: bool = False,
+    build: bool = False,
+    flash: bool = True,
+) -> int:
+    """Debug the one ESP-IDF project at or under DIRECTORY (default: here).
+
+    Resolves the board's USB-Serial/JTAG device, prints the
+    `ESP32_DEBUG_PORT` value it uses, and optionally builds and flashes the
+    project. `--server` leaves OpenOCD serving an IDE on port 3333 with the
+    target stopped at app_main; it stays in the foreground until Ctrl+C.
+
+        scripts/dev.py debug --server mcgowan
+        scripts/dev.py debug --server --no-flash
+        scripts/dev.py debug --server --build --flash
+
+    `--build/--no-build` and `--flash/--no-flash` are last-one-wins; the
+    default is to flash but not build, so the session matches the board.
+    """
+    resolved, error = _debug_directory(directory)
+    if resolved is None:
+        print(f"debug: {error}", file=sys.stderr)
+        return 1
+    relative = _repo_relative(resolved)
+
+    if not is_in_container():
+        # The container starts in /project, so the resolved directory has to
+        # travel as an argument rather than as the caller's working directory.
+        trailing = ["debug"]
+        if server:
+            trailing.append("--server")
+        trailing.append("--build" if build else "--no-build")
+        trailing.append("--flash" if flash else "--no-flash")
+        trailing.append(relative)
+        change_to_container(trailing)
+
+    if not server:
+        # Interactive gdb is the next step; keep the server path reviewable.
+        print("debug: only `debug --server` is available so far",
+              file=sys.stderr)
+        return 1
+
+    port, error = _select_debug_port(
+        os.environ.get(DEBUG_PORT_ENV), _debug_ports()
+    )
+    if port is None:
+        print(f"debug: {error}", file=sys.stderr)
+        return 1
+    print(
+        f"debug: {DEBUG_PORT_ENV}={port.path} "
+        f"(USB serial {port.serial})"
+    )
+
+    project, error = _single_debug_project(
+        _debug_projects(resolved), resolved
+    )
+    if project is None:
+        print(f"debug: {error}", file=sys.stderr)
+        return 1
+    project_dir = _repo_relative(project.directory)
+    print(f"debug: project {project_dir} ({project.target})")
+
+    if build:
+        rc = _ensure_submodules()
+        if rc != 0:
+            return rc
+        rc = _build_project_directory(project.directory)
+        if rc != 0:
+            return rc
+
+    if flash:
+        # Flash over the console port when one is configured; otherwise over
+        # the USB-JTAG port, which is known here and always unambiguous.
+        rc = run(_idf(
+            relative, FW_BUILD_DIR, "flash",
+            port=_configured_port() or port.path,
+        ))
+        if rc != 0:
+            return rc
+
+    elf = _project_elf(project)
+    if not elf.is_file():
+        print(
+            f"debug: {_repo_relative(elf)} does not exist; run "
+            f"`scripts/dev.py debug --build {relative}` first",
+            file=sys.stderr,
+        )
+        return 1
+
+    process = subprocess.Popen(
+        _debug_openocd_command(project.target, port.serial),
+        env=_run_env(),
+        cwd=REPO_ROOT,
+    )
+    try:
+        if not _wait_for_debug_server(process):
+            print(
+                "debug: OpenOCD did not start; is another session holding "
+                f"port {DEBUG_GDB_PORT}?",
+                file=sys.stderr,
+            )
+            return 1
+        rc = run(
+            _debug_server_gdb_command(
+                _debug_gdb_tool(project.target), elf
+            ),
+            timeout=DEBUG_APP_MAIN_TIMEOUT,
+        )
+        if rc != 0:
+            return rc
+        print(
+            f"debug: target stopped at app_main; OpenOCD serves gdb on "
+            f":{DEBUG_GDB_PORT}. Attach the IDE, or press Ctrl+C to stop."
+        )
+        return process.wait()
+    except KeyboardInterrupt:
+        return 130
+    finally:
+        _stop_process(process)
 
 
 def _run_suites(suites: list[tuple[Path, str]]) -> int:
@@ -5181,6 +5434,7 @@ COMMANDS = {
     "build": cmd_build,
     "flash": cmd_flash,
     "monitor": cmd_monitor,
+    "debug": cmd_debug,
     "menuconfig": cmd_menuconfig,
     "test-linux": cmd_test_linux,
     "test-esp32": cmd_test_esp32,
@@ -5268,6 +5522,51 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="DIRECTORY",
         help="directories (every ESP-IDF project in or under one is built); "
              "omit for the current directory",
+    )
+
+    # `debug` drives the board's USB-Serial/JTAG port with OpenOCD. The two
+    # flag pairs share a dest, so repeating them is allowed and the last one
+    # wins (`--build --no-build` means no build).
+    debug_parser = subparsers.choices["debug"]
+    debug_parser.add_argument(
+        "--server",
+        action="store_true",
+        help="leave OpenOCD serving an IDE on port 3333, with the target "
+             "stopped at app_main, until Ctrl+C",
+    )
+    debug_parser.add_argument(
+        "--build",
+        dest="build",
+        action="store_true",
+        help="build the project before debugging (default: use the existing "
+             "build)",
+    )
+    debug_parser.add_argument(
+        "--no-build",
+        dest="build",
+        action="store_false",
+        help="skip the build; the last of --build/--no-build wins",
+    )
+    debug_parser.add_argument(
+        "--flash",
+        dest="flash",
+        action="store_true",
+        help="flash the project before debugging (default)",
+    )
+    debug_parser.add_argument(
+        "--no-flash",
+        dest="flash",
+        action="store_false",
+        help="debug the firmware already on the board; the last of "
+             "--flash/--no-flash wins",
+    )
+    debug_parser.set_defaults(build=False, flash=True)
+    debug_parser.add_argument(
+        "directory",
+        nargs="?",
+        metavar="DIRECTORY",
+        help="the one ESP-IDF project in or under this directory; omit for "
+             "the current directory",
     )
 
     # `test-linux` runs the host suites it discovers; `test-esp32` builds and
@@ -5418,6 +5717,9 @@ def _dispatch(args: argparse.Namespace) -> int:
         return cmd_vscode_archive(args.commit, args.quality, args.force)
     if args.command == "build":
         return cmd_build(args.directories, analyzer=args.analyzer)
+    if args.command == "debug":
+        return cmd_debug(args.directory, server=args.server,
+                         build=args.build, flash=args.flash)
     if args.command == "test-linux":
         return cmd_test_linux(args.directories)
     if args.command == "test-esp32":

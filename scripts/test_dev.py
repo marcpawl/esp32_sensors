@@ -7645,6 +7645,144 @@ class IdfPortTests(unittest.TestCase):
         )
 
 
+class DebugDirectoryTests(unittest.TestCase):
+    """`debug`'s directory resolution and gdb/OpenOCD argv."""
+
+    def test_no_argument_uses_the_caller_working_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cwd = root / "mcgowan"
+            cwd.mkdir()
+            path, error = dev._debug_directory(None, cwd, root)
+            self.assertEqual((path, error), (cwd.resolve(), None))
+
+    def test_a_relative_argument_is_resolved_from_the_caller(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "mcgowan").mkdir()
+            path, error = dev._debug_directory("mcgowan", root, root)
+            self.assertEqual((path, error), ((root / "mcgowan").resolve(),
+                                             None))
+
+    def test_a_directory_outside_the_repository_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            outside = Path(tmp) / "elsewhere"
+            root.mkdir()
+            outside.mkdir()
+            path, error = dev._debug_directory(str(outside), root, root)
+            self.assertIsNone(path)
+            self.assertIn("outside the repository", error)
+
+    def test_the_gdb_tool_follows_the_target_architecture(self):
+        self.assertEqual(
+            dev._debug_gdb_tool("esp32s3"), "xtensa-esp32s3-elf-gdb"
+        )
+        self.assertEqual(dev._debug_gdb_tool("esp32"), "xtensa-esp32-elf-gdb")
+        self.assertEqual(
+            dev._debug_gdb_tool("esp32c6"), "riscv32-esp-elf-gdb"
+        )
+
+    def test_openocd_selects_the_board_by_usb_serial(self):
+        self.assertEqual(
+            dev._debug_openocd_command("esp32s3", "AA:BB"),
+            ["openocd", "-f", "board/esp32s3-builtin.cfg",
+             "-c", "adapter serial AA:BB"],
+        )
+
+    def test_the_server_script_stops_at_app_main_and_detaches(self):
+        command = dev._debug_server_gdb_command(
+            "xtensa-esp32s3-elf-gdb", Path("/repo/mcgowan/build/mcgowan.elf")
+        )
+        self.assertEqual(command[0], "xtensa-esp32s3-elf-gdb")
+        self.assertIn("-batch", command)
+        self.assertIn("/repo/mcgowan/build/mcgowan.elf", command)
+        self.assertIn("monitor reset halt", command)
+        self.assertIn("thbreak app_main", command)
+        self.assertIn("continue", command)
+        self.assertIn("detach", command)
+
+
+class DebugListeningPortTests(unittest.TestCase):
+    """The socket-table check that replaces probing OpenOCD's gdb port."""
+
+    HEADER = "  sl  local_address rem_address   st tx_queue rx_queue\n"
+
+    def _net_dir(self, directory: Path, tcp: str, tcp6: str = "") -> Path:
+        (directory / "tcp").write_text(self.HEADER + tcp)
+        (directory / "tcp6").write_text(self.HEADER + tcp6)
+        return directory
+
+    def test_a_listening_socket_is_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            net = self._net_dir(
+                Path(tmp),
+                "   0: 00000000:0D05 00000000:0000 0A 00000000:0"
+                "0000000 00:00000000 00000000 1000 0 1\n",
+            )
+            self.assertTrue(dev._port_is_listening(3333, net))
+
+    def test_another_state_is_not_listening(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            net = self._net_dir(
+                Path(tmp),
+                "   0: 00000000:0D05 00000000:0000 01 00000000:0"
+                "0000000 00:00000000 00000000 1000 0 1\n",
+            )
+            self.assertFalse(dev._port_is_listening(3333, net))
+
+    def test_a_different_port_is_not_a_match(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            net = self._net_dir(
+                Path(tmp),
+                "   0: 00000000:1F90 00000000:0000 0A 00000000:0"
+                "0000000 00:00000000 00000000 1000 0 1\n",
+            )
+            self.assertFalse(dev._port_is_listening(3333, net))
+
+    def test_ipv6_sockets_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            net = self._net_dir(
+                Path(tmp),
+                "",
+                "   0: 00000000000000000000000000000000:0D05 "
+                "00000000000000000000000000000000:0000 0A 00000000:0"
+                "0000000 00:00000000 00000000 1000 0 1\n",
+            )
+            self.assertTrue(dev._port_is_listening(3333, net))
+
+    def test_a_missing_socket_table_is_not_listening(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertFalse(dev._port_is_listening(3333, Path(tmp)))
+
+
+class DebugArgumentTests(unittest.TestCase):
+    """`debug`'s flags, including last-one-wins pairs."""
+
+    def parse(self, *arguments: str):
+        return dev._build_parser().parse_args(["debug", *arguments])
+
+    def test_the_defaults_flash_without_building(self):
+        args = self.parse()
+        self.assertFalse(args.build)
+        self.assertTrue(args.flash)
+        self.assertFalse(args.server)
+        self.assertIsNone(args.directory)
+
+    def test_the_last_build_flag_wins(self):
+        self.assertFalse(self.parse("--build", "--no-build").build)
+        self.assertTrue(self.parse("--no-build", "--build").build)
+
+    def test_the_last_flash_flag_wins(self):
+        self.assertFalse(self.parse("--flash", "--no-flash").flash)
+        self.assertTrue(self.parse("--no-flash", "--flash").flash)
+
+    def test_the_server_flag_and_directory_are_taken(self):
+        args = self.parse("--server", "mcgowan")
+        self.assertTrue(args.server)
+        self.assertEqual(args.directory, "mcgowan")
+
+
 if __name__ == "__main__":
     unittest.main()
 
