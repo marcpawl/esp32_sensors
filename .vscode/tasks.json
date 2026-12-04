@@ -1,0 +1,18 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Debug server: start (container)",
+      "detail": "Flash mcgowan, run to app_main, serve gdb on localhost:3333",
+      "type": "shell",
+      "command": "./scripts/dev.py debug --server mcgowan",
+      "options": {
+        "cwd": "${workspaceFolder}"
+      },
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated"
+      }
+    }
+  ]
+}

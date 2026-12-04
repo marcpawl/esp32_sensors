@@ -97,19 +97,29 @@ one.
 
 ### Debug the ESP32-S3 firmware (JTAG)
 
-Start the debug server in CLion's built-in terminal, so it shares the
-container CLion is attached to:
+The checked-in **Debug server (container)** run configuration starts the
+server in CLion's terminal, which is inside the container CLion is attached
+to. Run it with **Run > Run 'Debug server (container)'** and wait for:
 
 ```console
-$ ./scripts/dev.py debug --server mcgowan
+debug: target stopped at app_main; OpenOCD serves gdb on :3333.
 ```
 
-The target is left halted at `app_main`, and OpenOCD serves gdb on
-`localhost:3333`. Attach with a **GDB Remote Debug** configuration that
-loads `/project/mcgowan/build_esp32s3/mcgowan.elf` and connects to that
-port. Do not start a second OpenOCD from the IDE: it cannot share the USB
-device, and the session ends when the server command is stopped.
+Then attach with a **GDB Remote Debug** configuration (**Run > Edit
+Configurations... > + > GDB Remote Debug**):
 
-See [Developer.md](Developer.md), "Debugging the firmware (JTAG)", for the
-port selection, build/flash flags, and the full attach contract. Committed
-shared configurations are a follow-on step.
+| Field                 | Value |
+| --------------------- | ----- |
+| GDB debugger          | `xtensa-esp32s3-elf-gdb` |
+| 'target remote' args  | `localhost:3333` |
+| Symbol file           | `/project/mcgowan/build_esp32s3/mcgowan.elf` |
+| Working directory     | `/project` |
+
+The target is already halted at `app_main`, so **Debug** starts from there.
+Do not start a second OpenOCD from the IDE: only one process can drive the
+USB device. Stop the server configuration with Ctrl+C to end the session.
+
+For another project, replace the directory and ELF name; the gdb binary
+follows the target. See [Developer.md](Developer.md), "Debugging the
+firmware (JTAG)", for port selection, the build/flash flags, and the full
+attach contract.

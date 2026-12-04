@@ -81,21 +81,25 @@ so compare `code --version` with the entry's directory name.
 
 ## Debugging the firmware
 
-Run the server in the integrated terminal, which is inside the dev
-container, so the IDE and OpenOCD share a network namespace:
+Two checked-in files drive it:
 
-```console
-$ ./scripts/dev.py debug --server mcgowan
-```
+- `.vscode/tasks.json` — **Terminal > Run Task... > Debug server: start
+  (container)**. It runs in the integrated terminal, which is inside the dev
+  container, flashes `mcgowan`, stops at `app_main`, and serves gdb on
+  `localhost:3333`.
+- `.vscode/launch.json` — **ESP32-S3 firmware (attach)** in the Run and
+  Debug view. It uses `xtensa-esp32s3-elf-gdb`, the ELF at
+  `mcgowan/build_esp32s3/mcgowan.elf`, and attaches to that server.
 
-The target is left halted at `app_main`, and OpenOCD serves gdb on
-`localhost:3333`. Attach with a gdb client that loads
-`/project/mcgowan/build_esp32s3/mcgowan.elf` and connects to that port. Do
-not launch a second OpenOCD: only one process can drive the USB device.
+Start the task first, then start the configuration. The debugger is the C/C++
+extension (`ms-vscode.cpptools`), which `.vscode/extensions.json` recommends
+when the workspace is opened in the container.
 
-See [Developer.md](Developer.md), "Debugging the firmware (JTAG)", for port
-selection, the build/flash flags, and the full attach contract. A committed
-launch configuration is a follow-on step.
+Do not launch a second OpenOCD: only one process can drive the USB device.
+Stop the task with Ctrl+C to end the session. For another project, change the
+directory in the task and the `program` path in `launch.json`; the gdb binary
+follows the target. See [Developer.md](Developer.md), "Debugging the firmware
+(JTAG)", for port selection, the build/flash flags, and the full contract.
 
 The same code path can be exercised without a client. It must print
 `Web UI available at ...` and no download line:

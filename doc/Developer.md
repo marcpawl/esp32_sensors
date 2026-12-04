@@ -315,6 +315,9 @@ that container's network namespace. Started from the host, `debug --server`
 runs in a separate, ephemeral `compose run` container, and the IDE's
 `localhost:3333` would not reach it.
 
+The shared attach configurations in [CLion.md](CLion.md) and
+[VSCode.md](VSCode.md) use these values.
+
 ### Updating or publishing the dev image
 
 The `Dockerfile` is kept so the image can still be rebuilt, but a rebuild

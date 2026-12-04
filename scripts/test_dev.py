@@ -7816,6 +7816,56 @@ class DebugArgumentTests(unittest.TestCase):
         self.assertEqual(args.directory, "mcgowan")
 
 
+class IdeConfigurationTests(unittest.TestCase):
+    """The checked-in CLion and VS Code debug configurations."""
+
+    def test_the_clion_server_configuration_starts_the_command(self):
+        import xml.etree.ElementTree as ET
+
+        path = (
+            dev.REPO_ROOT / ".idea" / "runConfigurations"
+            / "Debug_server__container_.xml"
+        )
+        configuration = ET.parse(path).getroot().find("configuration")
+        options = {
+            option.get("name"): option.get("value")
+            for option in configuration.findall("option")
+        }
+        self.assertEqual(configuration.get("type"), "ShConfigurationType")
+        self.assertEqual(
+            options["SCRIPT_TEXT"],
+            "python3 scripts/dev.py debug --server mcgowan",
+        )
+
+    def test_vscode_attaches_to_the_debug_port(self):
+        launch = json.loads(
+            (dev.REPO_ROOT / ".vscode" / "launch.json").read_text()
+        )
+        configuration = launch["configurations"][0]
+        self.assertEqual(configuration["type"], "cppdbg")
+        self.assertEqual(
+            configuration["miDebuggerServerAddress"],
+            f"localhost:{dev.DEBUG_GDB_PORT}",
+        )
+        self.assertEqual(
+            configuration["miDebuggerPath"], dev._debug_gdb_tool("esp32s3")
+        )
+        self.assertTrue(
+            configuration["program"].endswith(
+                "/mcgowan/build_esp32s3/mcgowan.elf"
+            )
+        )
+
+    def test_the_vscode_task_starts_the_server(self):
+        tasks = json.loads(
+            (dev.REPO_ROOT / ".vscode" / "tasks.json").read_text()
+        )
+        self.assertEqual(
+            tasks["tasks"][0]["command"],
+            "./scripts/dev.py debug --server mcgowan",
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
 
