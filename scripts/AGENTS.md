@@ -51,7 +51,9 @@ Behaviour the help text does not explain:
   `--server` runs a one-shot gdb that detaches, leaving the target halted
   at `app_main` with OpenOCD on port 3333 until Ctrl+C. OpenOCD is started
   in its own session so a terminal Ctrl+C reaches gdb, and is stopped in a
-  `finally` so no process is left holding the USB device.
+  `finally` so no process is left holding the USB device. A session whose
+  gdb port 3333 is already listening is refused before the USB device is
+  touched, and a failed flash prints `_serial_conflict_hint()`.
 - `flash`, `monitor`, and `menuconfig` pass `ESP32_PORT` to `idf.py` as
   `-p`. With both board USB ports plugged in, autodetection can select the
   USB-JTAG port and fail to flash.

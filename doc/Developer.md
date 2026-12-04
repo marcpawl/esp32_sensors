@@ -294,6 +294,10 @@ $ ./scripts/dev.py debug --server mcgowan            # leave OpenOCD for an IDE
   is detected; none or several are errors that list what was found.
 - Ctrl+C in interactive gdb interrupts the target. Quitting gdb stops
   OpenOCD; there is no daemon left behind.
+- A debug session that is still running is reported before the USB device
+  is touched. A busy-port failure from `flash`, `monitor`, or `debug` also
+  says how to end the holder: `quit` in gdb, Ctrl+] in `monitor`, or Ctrl+C
+  in `debug --server`.
 
 #### IDE attach contract
 

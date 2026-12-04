@@ -891,6 +891,21 @@ def _stop_process(process: subprocess.Popen) -> None:
         process.wait()
 
 
+def _serial_conflict_hint(port: str | None) -> str:
+    """What to do when the serial port is already in use. Pure.
+
+    esptool reports a busy port as a lock failure inside a CMake error, which
+    does not say that a `dev.py` session is the other holder. The command
+    that holds it matters, because each has a different way to end.
+    """
+    device = port or "the board's serial port"
+    return (
+        f"dev.py: if {device} was busy, another session is using it: "
+        "quit gdb (quit or Ctrl+D) to end `debug`, press Ctrl+] to end "
+        "`monitor`, or Ctrl+C to stop `debug --server`"
+    )
+
+
 def _wait_for_debug_server(
     process: subprocess.Popen,
     timeout: float = DEBUG_OPENOCD_TIMEOUT,
@@ -2666,15 +2681,22 @@ def cmd_flash() -> int:
     change_to_container()
     # Name the port explicitly: the board exposes a USB-JTAG port as well as
     # the console port, and autodetection may pick the wrong one.
-    return run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "flash", "monitor",
-                    port=_configured_port()))
+    port = _configured_port()
+    rc = run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "flash", "monitor",
+                  port=port))
+    if rc != 0:
+        print(_serial_conflict_hint(port), file=sys.stderr)
+    return rc
 
 
 def cmd_monitor() -> int:
     """Attach the serial monitor; exit it with Ctrl+]."""
     change_to_container()
-    return run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "monitor",
-                    port=_configured_port()))
+    port = _configured_port()
+    rc = run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "monitor", port=port))
+    if rc != 0:
+        print(_serial_conflict_hint(port), file=sys.stderr)
+    return rc
 
 
 def cmd_menuconfig() -> int:
@@ -2742,6 +2764,15 @@ def cmd_debug(
     project_dir = _repo_relative(project.directory)
     print(f"debug: project {project_dir} ({project.target})")
 
+    if _port_is_listening(DEBUG_GDB_PORT):
+        print(
+            f"debug: gdb port {DEBUG_GDB_PORT} is already in use; another "
+            "debug session is still running. Quit its gdb (quit or Ctrl+D) "
+            "or stop `debug --server` with Ctrl+C, then retry.",
+            file=sys.stderr,
+        )
+        return 1
+
     if build:
         rc = _ensure_submodules()
         if rc != 0:
@@ -2750,14 +2781,13 @@ def cmd_debug(
         if rc != 0:
             return rc
 
+    # Flash over the console port when one is configured; otherwise over
+    # the USB-JTAG port, which is known here and always unambiguous.
+    flash_port = _configured_port() or port.path
     if flash:
-        # Flash over the console port when one is configured; otherwise over
-        # the USB-JTAG port, which is known here and always unambiguous.
-        rc = run(_idf(
-            relative, FW_BUILD_DIR, "flash",
-            port=_configured_port() or port.path,
-        ))
+        rc = run(_idf(relative, FW_BUILD_DIR, "flash", port=flash_port))
         if rc != 0:
+            print(_serial_conflict_hint(flash_port), file=sys.stderr)
             return rc
 
     elf = _project_elf(project)
@@ -2787,6 +2817,11 @@ def cmd_debug(
             )
             return 1
         if not server:
+            print(
+                "debug: gdb is attached; `quit` (or Ctrl+D) ends the "
+                "session and releases the board, while Ctrl+C only "
+                "interrupts the target"
+            )
             return _run_interactive_gdb(
                 _debug_gdb_command(gdb, elf, _project_gdbinit(elf))
             )

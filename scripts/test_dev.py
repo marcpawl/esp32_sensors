@@ -7866,6 +7866,35 @@ class IdeConfigurationTests(unittest.TestCase):
         )
 
 
+class SerialConflictTests(unittest.TestCase):
+    """The hint printed when a serial device is already in use."""
+
+    def test_the_hint_names_each_session_and_how_to_end_it(self):
+        hint = dev._serial_conflict_hint("/dev/ttyACM0")
+        self.assertIn("/dev/ttyACM0", hint)
+        self.assertIn("quit", hint)
+        self.assertIn("Ctrl+]", hint)
+        self.assertIn("Ctrl+C", hint)
+
+    def test_without_a_known_port_it_still_explains_the_conflict(self):
+        self.assertIn("serial port", dev._serial_conflict_hint(None))
+
+    def test_a_failed_flash_prints_the_hint(self):
+        patches = (
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(dev, "run", return_value=1),
+            mock.patch.object(
+                dev, "_configured_port", return_value="/dev/ttyACM0"
+            ),
+        )
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        with redirect_stderr(io.StringIO()) as stderr:
+            self.assertEqual(dev.cmd_flash(), 1)
+        self.assertIn("Ctrl+]", stderr.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
 
