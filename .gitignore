@@ -140,7 +140,16 @@ compile_commands.json
 #     either `git add` it (shared) or add it to the ignore list above (local).
 #
 # `.idea/.gitignore` also ignores its own locals; see the file for details.
-.vscode/
+
+# VS Code: the debug configuration is shared, everything else (settings,
+# workspace state, extension storage) is local. `.vscode/*` ignores the
+# contents but not the directory, which is what lets the negations below
+# re-include individual files.
+.vscode/*
+!.vscode/extensions.json
+!.vscode/launch.json
+!.vscode/tasks.json
+
 *.swp
 *.swo
 *~

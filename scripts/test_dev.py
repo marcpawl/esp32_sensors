@@ -7460,6 +7460,449 @@ class SelfCheckModuleTests(unittest.TestCase):
         self.assertIn("is_in_container()", body)
 
 
+class DebugPortTests(unittest.TestCase):
+    """`debug`'s USB-Serial/JTAG discovery and selection."""
+
+    SERIAL = "A4:CB:8F:D9:83:68"
+
+    def _by_id(self, directory: Path, serial: str,
+               tty: str = "ttyACM0") -> Path:
+        (directory / tty).touch()
+        entry = directory / (
+            "usb-Espressif_USB_JTAG_serial_debug_unit_"
+            f"{serial}-if00"
+        )
+        entry.symlink_to(directory / tty)
+        return entry
+
+    def test_a_by_id_entry_names_the_tty_and_the_usb_serial(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            self._by_id(directory, self.SERIAL)
+            self.assertEqual(
+                dev._debug_ports(directory),
+                [dev.DebugPort(
+                    str(directory / "ttyACM0"),
+                    self.SERIAL,
+                    "usb-Espressif_USB_JTAG_serial_debug_unit_"
+                    f"{self.SERIAL}-if00",
+                )],
+            )
+
+    def test_other_serial_devices_are_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            (directory / "ttyUSB0").touch()
+            (directory / "usb-FTDI_FT232R_USB_UART_A50285BI-if00-port0") \
+                .symlink_to(directory / "ttyUSB0")
+            self._by_id(directory, self.SERIAL)
+            self.assertEqual(
+                [port.serial for port in dev._debug_ports(directory)],
+                [self.SERIAL],
+            )
+
+    def test_a_missing_directory_means_no_device(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(
+                dev._debug_ports(Path(tmp) / "missing"), []
+            )
+
+    def test_one_device_is_selected_without_a_variable(self):
+        port = dev.DebugPort("/dev/ttyACM0", self.SERIAL, "by-id")
+        self.assertEqual(
+            dev._select_debug_port(None, [port]), (port, None)
+        )
+
+    def test_an_empty_variable_still_auto_detects(self):
+        port = dev.DebugPort("/dev/ttyACM0", self.SERIAL, "by-id")
+        self.assertEqual(
+            dev._select_debug_port("  ", [port]), (port, None)
+        )
+
+    def test_the_variable_accepts_the_tty_serial_or_by_id(self):
+        port = dev.DebugPort("/dev/ttyACM0", self.SERIAL, "by-id")
+        for value in (
+            "/dev/ttyACM0",
+            self.SERIAL,
+            "by-id",
+            f"{dev.DEBUG_BY_ID_DIR}/by-id",
+        ):
+            with self.subTest(value=value):
+                self.assertEqual(
+                    dev._select_debug_port(value, [port]), (port, None)
+                )
+
+    def test_two_devices_without_a_variable_are_listed_and_rejected(self):
+        ports = [
+            dev.DebugPort("/dev/ttyACM0", "SERIAL-A", "by-id-a"),
+            dev.DebugPort("/dev/ttyACM1", "SERIAL-B", "by-id-b"),
+        ]
+        selected, error = dev._select_debug_port(None, ports)
+        self.assertIsNone(selected)
+        self.assertIn("2 ESP32 USB-Serial/JTAG devices found", error)
+        self.assertIn("set ESP32_DEBUG_PORT", error)
+        self.assertIn("/dev/ttyACM0", error)
+        self.assertIn("SERIAL-B", error)
+
+    def test_an_unknown_device_lists_what_was_found(self):
+        port = dev.DebugPort("/dev/ttyACM0", self.SERIAL, "by-id")
+        selected, error = dev._select_debug_port("/dev/ttyUSB1", [port])
+        self.assertIsNone(selected)
+        self.assertIn("ESP32_DEBUG_PORT=/dev/ttyUSB1", error)
+        self.assertIn("/dev/ttyACM0", error)
+
+    def test_no_device_names_the_variable(self):
+        selected, error = dev._select_debug_port(None, [])
+        self.assertIsNone(selected)
+        self.assertIn("no ESP32 USB-Serial/JTAG device", error)
+        self.assertIn("ESP32_DEBUG_PORT", error)
+
+
+class DebugProjectTests(unittest.TestCase):
+    """`debug`'s one-ELF project selection."""
+
+    def _project(self, root: Path, relative: str, name: str,
+                 target: str) -> Path:
+        directory = root / relative
+        directory.mkdir(parents=True)
+        (directory / "CMakeLists.txt").write_text(
+            "include($ENV{IDF_PATH}/tools/cmake/project.cmake)\n"
+            f"project({name})\n"
+        )
+        (directory / "sdkconfig.defaults").write_text(
+            f'CONFIG_IDF_TARGET="{target}"\n'
+        )
+        return directory
+
+    def test_a_single_chip_project_is_selected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._project(root, "firmware", "firmware", "esp32s3")
+            projects = dev._debug_projects(root, root)
+            self.assertEqual(len(projects), 1)
+            self.assertEqual(
+                dev._single_debug_project(projects, root, root),
+                (projects[0], None),
+            )
+
+    def test_host_projects_do_not_count_as_candidates(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._project(root, "src/firmware", "firmware", "esp32s3")
+            self._project(root, "src/host-tests", "host-tests", "linux")
+            projects = dev._debug_projects(root, root)
+            self.assertEqual(
+                [project.name for project in projects], ["firmware"]
+            )
+
+    def test_several_projects_are_listed_and_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._project(root, "alpha", "alpha", "esp32s3")
+            self._project(root, "beta", "beta", "esp32s3")
+            projects = dev._debug_projects(root, root)
+            selected, error = dev._single_debug_project(
+                projects, root, root
+            )
+            self.assertIsNone(selected)
+            self.assertIn("2 ESP-IDF projects found", error)
+            self.assertIn("  alpha  (alpha)", error)
+            self.assertIn("  beta  (beta)", error)
+
+    def test_no_project_is_an_error_not_an_empty_selection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            selected, error = dev._single_debug_project([], root, root)
+            self.assertIsNone(selected)
+            self.assertIn("no ESP-IDF project", error)
+
+    def test_the_elf_lives_in_the_build_tree(self):
+        project = dev.Project(Path("/repo/mcgowan"), "mcgowan", "esp32s3")
+        self.assertEqual(
+            dev._project_elf(project),
+            Path("/repo/mcgowan/build_esp32s3/mcgowan.elf"),
+        )
+
+
+class IdfPortTests(unittest.TestCase):
+    """`ESP32_PORT` reaching `idf.py` as `-p`."""
+
+    def test_unset_or_blank_means_no_port(self):
+        self.assertIsNone(dev._configured_port({}))
+        self.assertIsNone(dev._configured_port({"ESP32_PORT": "  "}))
+
+    def test_the_value_is_used_verbatim(self):
+        self.assertEqual(
+            dev._configured_port({"ESP32_PORT": "/dev/ttyUSB0"}),
+            "/dev/ttyUSB0",
+        )
+
+    def test_idf_names_the_port_before_the_project(self):
+        self.assertEqual(
+            dev._idf("mcgowan", "build_esp32s3", "flash",
+                     port="/dev/ttyUSB0"),
+            ["idf.py", "-p", "/dev/ttyUSB0", "-C", "mcgowan",
+             "-B", "mcgowan/build_esp32s3", "flash"],
+        )
+
+    def test_idf_without_a_port_is_unchanged(self):
+        self.assertEqual(
+            dev._idf("mcgowan", "build_esp32s3", "monitor"),
+            ["idf.py", "-C", "mcgowan", "-B", "mcgowan/build_esp32s3",
+             "monitor"],
+        )
+
+
+class DebugDirectoryTests(unittest.TestCase):
+    """`debug`'s directory resolution and gdb/OpenOCD argv."""
+
+    def test_no_argument_uses_the_caller_working_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cwd = root / "mcgowan"
+            cwd.mkdir()
+            path, error = dev._debug_directory(None, cwd, root)
+            self.assertEqual((path, error), (cwd.resolve(), None))
+
+    def test_a_relative_argument_is_resolved_from_the_caller(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "mcgowan").mkdir()
+            path, error = dev._debug_directory("mcgowan", root, root)
+            self.assertEqual((path, error), ((root / "mcgowan").resolve(),
+                                             None))
+
+    def test_a_directory_outside_the_repository_is_an_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            outside = Path(tmp) / "elsewhere"
+            root.mkdir()
+            outside.mkdir()
+            path, error = dev._debug_directory(str(outside), root, root)
+            self.assertIsNone(path)
+            self.assertIn("outside the repository", error)
+
+    def test_the_gdb_tool_follows_the_target_architecture(self):
+        self.assertEqual(
+            dev._debug_gdb_tool("esp32s3"), "xtensa-esp32s3-elf-gdb"
+        )
+        self.assertEqual(dev._debug_gdb_tool("esp32"), "xtensa-esp32-elf-gdb")
+        self.assertEqual(
+            dev._debug_gdb_tool("esp32c6"), "riscv32-esp-elf-gdb"
+        )
+
+    def test_openocd_selects_the_board_by_usb_serial(self):
+        self.assertEqual(
+            dev._debug_openocd_command("esp32s3", "AA:BB"),
+            ["openocd", "-f", "board/esp32s3-builtin.cfg",
+             "-c", "adapter serial AA:BB"],
+        )
+
+    def test_the_server_script_stops_at_app_main_and_detaches(self):
+        command = dev._debug_server_gdb_command(
+            "xtensa-esp32s3-elf-gdb", Path("/repo/mcgowan/build/mcgowan.elf")
+        )
+        self.assertEqual(command[0], "xtensa-esp32s3-elf-gdb")
+        self.assertIn("-batch", command)
+        self.assertIn("/repo/mcgowan/build/mcgowan.elf", command)
+        self.assertIn("monitor reset halt", command)
+        self.assertIn("thbreak app_main", command)
+        self.assertIn("continue", command)
+        self.assertIn("detach", command)
+
+    def test_the_interactive_session_uses_the_generated_gdbinit(self):
+        self.assertEqual(
+            dev._debug_gdb_command(
+                "xtensa-esp32s3-elf-gdb",
+                Path("/repo/app.elf"),
+                Path("/repo/build/gdbinit/gdbinit"),
+            ),
+            ["xtensa-esp32s3-elf-gdb", "-x",
+             "/repo/build/gdbinit/gdbinit"],
+        )
+
+    def test_without_gdbinit_the_same_stop_is_reproduced(self):
+        command = dev._debug_gdb_command(
+            "xtensa-esp32s3-elf-gdb", Path("/repo/app.elf"), None
+        )
+        self.assertIn("/repo/app.elf", command)
+        self.assertIn("monitor reset halt", command)
+        self.assertIn("thbreak app_main", command)
+        self.assertIn("continue", command)
+        self.assertNotIn("detach", command)
+
+    def test_the_generated_gdbinit_is_found_beside_the_elf(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            elf = Path(tmp) / "build" / "app.elf"
+            elf.parent.mkdir()
+            self.assertIsNone(dev._project_gdbinit(elf))
+            (elf.parent / "gdbinit").mkdir()
+            (elf.parent / "gdbinit" / "gdbinit").write_text("")
+            self.assertEqual(
+                dev._project_gdbinit(elf),
+                elf.parent / "gdbinit" / "gdbinit",
+            )
+
+
+class DebugListeningPortTests(unittest.TestCase):
+    """The socket-table check that replaces probing OpenOCD's gdb port."""
+
+    HEADER = "  sl  local_address rem_address   st tx_queue rx_queue\n"
+
+    def _net_dir(self, directory: Path, tcp: str, tcp6: str = "") -> Path:
+        (directory / "tcp").write_text(self.HEADER + tcp)
+        (directory / "tcp6").write_text(self.HEADER + tcp6)
+        return directory
+
+    def test_a_listening_socket_is_found(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            net = self._net_dir(
+                Path(tmp),
+                "   0: 00000000:0D05 00000000:0000 0A 00000000:0"
+                "0000000 00:00000000 00000000 1000 0 1\n",
+            )
+            self.assertTrue(dev._port_is_listening(3333, net))
+
+    def test_another_state_is_not_listening(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            net = self._net_dir(
+                Path(tmp),
+                "   0: 00000000:0D05 00000000:0000 01 00000000:0"
+                "0000000 00:00000000 00000000 1000 0 1\n",
+            )
+            self.assertFalse(dev._port_is_listening(3333, net))
+
+    def test_a_different_port_is_not_a_match(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            net = self._net_dir(
+                Path(tmp),
+                "   0: 00000000:1F90 00000000:0000 0A 00000000:0"
+                "0000000 00:00000000 00000000 1000 0 1\n",
+            )
+            self.assertFalse(dev._port_is_listening(3333, net))
+
+    def test_ipv6_sockets_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            net = self._net_dir(
+                Path(tmp),
+                "",
+                "   0: 00000000000000000000000000000000:0D05 "
+                "00000000000000000000000000000000:0000 0A 00000000:0"
+                "0000000 00:00000000 00000000 1000 0 1\n",
+            )
+            self.assertTrue(dev._port_is_listening(3333, net))
+
+    def test_a_missing_socket_table_is_not_listening(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertFalse(dev._port_is_listening(3333, Path(tmp)))
+
+
+class DebugArgumentTests(unittest.TestCase):
+    """`debug`'s flags, including last-one-wins pairs."""
+
+    def parse(self, *arguments: str):
+        return dev._build_parser().parse_args(["debug", *arguments])
+
+    def test_the_defaults_flash_without_building(self):
+        args = self.parse()
+        self.assertFalse(args.build)
+        self.assertTrue(args.flash)
+        self.assertFalse(args.server)
+        self.assertIsNone(args.directory)
+
+    def test_the_last_build_flag_wins(self):
+        self.assertFalse(self.parse("--build", "--no-build").build)
+        self.assertTrue(self.parse("--no-build", "--build").build)
+
+    def test_the_last_flash_flag_wins(self):
+        self.assertFalse(self.parse("--flash", "--no-flash").flash)
+        self.assertTrue(self.parse("--no-flash", "--flash").flash)
+
+    def test_the_server_flag_and_directory_are_taken(self):
+        args = self.parse("--server", "mcgowan")
+        self.assertTrue(args.server)
+        self.assertEqual(args.directory, "mcgowan")
+
+
+class IdeConfigurationTests(unittest.TestCase):
+    """The checked-in CLion and VS Code debug configurations."""
+
+    def test_the_clion_server_configuration_starts_the_command(self):
+        import xml.etree.ElementTree as ET
+
+        path = (
+            dev.REPO_ROOT / ".idea" / "runConfigurations"
+            / "Debug_server__container_.xml"
+        )
+        configuration = ET.parse(path).getroot().find("configuration")
+        options = {
+            option.get("name"): option.get("value")
+            for option in configuration.findall("option")
+        }
+        self.assertEqual(configuration.get("type"), "ShConfigurationType")
+        self.assertEqual(
+            options["SCRIPT_TEXT"],
+            "python3 scripts/dev.py debug --server mcgowan",
+        )
+
+    def test_vscode_attaches_to_the_debug_port(self):
+        launch = json.loads(
+            (dev.REPO_ROOT / ".vscode" / "launch.json").read_text()
+        )
+        configuration = launch["configurations"][0]
+        self.assertEqual(configuration["type"], "cppdbg")
+        self.assertEqual(
+            configuration["miDebuggerServerAddress"],
+            f"localhost:{dev.DEBUG_GDB_PORT}",
+        )
+        self.assertEqual(
+            configuration["miDebuggerPath"], dev._debug_gdb_tool("esp32s3")
+        )
+        self.assertTrue(
+            configuration["program"].endswith(
+                "/mcgowan/build_esp32s3/mcgowan.elf"
+            )
+        )
+
+    def test_the_vscode_task_starts_the_server(self):
+        tasks = json.loads(
+            (dev.REPO_ROOT / ".vscode" / "tasks.json").read_text()
+        )
+        self.assertEqual(
+            tasks["tasks"][0]["command"],
+            "./scripts/dev.py debug --server mcgowan",
+        )
+
+
+class SerialConflictTests(unittest.TestCase):
+    """The hint printed when a serial device is already in use."""
+
+    def test_the_hint_names_each_session_and_how_to_end_it(self):
+        hint = dev._serial_conflict_hint("/dev/ttyACM0")
+        self.assertIn("/dev/ttyACM0", hint)
+        self.assertIn("quit", hint)
+        self.assertIn("Ctrl+]", hint)
+        self.assertIn("Ctrl+C", hint)
+
+    def test_without_a_known_port_it_still_explains_the_conflict(self):
+        self.assertIn("serial port", dev._serial_conflict_hint(None))
+
+    def test_a_failed_flash_prints_the_hint(self):
+        patches = (
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(dev, "run", return_value=1),
+            mock.patch.object(
+                dev, "_configured_port", return_value="/dev/ttyACM0"
+            ),
+        )
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+        with redirect_stderr(io.StringIO()) as stderr:
+            self.assertEqual(dev.cmd_flash(), 1)
+        self.assertIn("Ctrl+]", stderr.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()
 

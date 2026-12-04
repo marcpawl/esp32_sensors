@@ -1,0 +1,17 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "ESP32-S3 firmware (attach)",
+      "type": "cppdbg",
+      "request": "launch",
+      "program": "${workspaceFolder}/mcgowan/build_esp32s3/mcgowan.elf",
+      "miDebuggerPath": "xtensa-esp32s3-elf-gdb",
+      "miDebuggerServerAddress": "localhost:3333",
+      "cwd": "${workspaceFolder}",
+      "stopAtEntry": false,
+      "externalConsole": false,
+      "MIMode": "gdb"
+    }
+  ]
+}
