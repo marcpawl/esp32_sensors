@@ -132,3 +132,8 @@ Add coverage there when changing `dev.py`.
 - `dev.py-completion.bash` — bash completion via `dev.py complete <prefix>`.
 - `idf.sh` — establishes the ESP-IDF environment for the root aggregator,
   sourcing `$IDF_PATH/export.sh` when needed.
+- `on_target_driver.py` — the serial loop, port lookup, and flash call shared
+  by the on-target `test.py` drivers. A line that starts with an ESP-IDF
+  panic prefix ends the run as a failure, so the suite cannot reboot and
+  then print a pass sentinel. `test_on_target_driver.py` covers it in
+  `self-check`.

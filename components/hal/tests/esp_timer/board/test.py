@@ -7,7 +7,11 @@ sentinel after Unity finishes and this driver watches the serial log for it:
   * `idf.py flash` runs first; a failed flash ends the run immediately;
   * the run is bounded by `TIMEOUT_SECONDS` (120 s);
   * exit status is 0 only after the passing sentinel, and non-zero for a
-    failing sentinel, a timeout, or a reset before the suite finishes.
+    failing sentinel, a fatal firmware error (panic, stack overflow), or a
+    timeout.
+
+The serial loop is shared with the other on-target drivers in
+`scripts/on_target_driver.py`.
 
 Run it inside the dev container, either through
 `./scripts/dev.py test-esp32-timer` or from this directory with
@@ -17,89 +21,34 @@ Run it inside the dev container, either through
 from __future__ import annotations
 
 import argparse
-import os
 from pathlib import Path
-import subprocess
 import sys
-import time
 
-try:
-    import serial
-    from serial.tools import list_ports
-except ImportError:  # pragma: no cover - the dev image ships pyserial
-    serial = None
-    list_ports = None
+# `scripts/on_target_driver.py` holds the shared serial loop; find the
+# repository root so the import works from any caller's cwd.
+_SCRIPTS_DIR = next(
+    (
+        parent / "scripts"
+        for parent in Path(__file__).resolve().parents
+        if (parent / "scripts" / "on_target_driver.py").is_file()
+    ),
+    None,
+)
+if _SCRIPTS_DIR is None:  # pragma: no cover - a moved driver is a bug
+    raise SystemExit("test.py: cannot find scripts/on_target_driver.py")
+sys.path.insert(0, str(_SCRIPTS_DIR))
+
+from on_target_driver import (  # noqa: E402
+    find_port,
+    flash,
+    have_pyserial,
+    run_capture,
+)
 
 BUILD_DIR = "build_esp32s3"
-BAUD_RATE = 115200
 TIMEOUT_SECONDS = 120
 PASS_SENTINEL = "ESP_TIMER_BOARD_TESTS: PASS"
 FAIL_SENTINEL = "ESP_TIMER_BOARD_TESTS: FAIL"
-# USB vendor ID of the ESP32-S3's built-in USB-serial/JTAG bridge.
-ESPRESSIF_VID = 0x303A
-
-
-def find_port() -> str | None:
-    """The serial device: `ESP32_PORT`, else the first Espressif port."""
-    configured = os.environ.get("ESP32_PORT")
-    if configured:
-        return configured
-    if list_ports is None:
-        return None
-    for port in list_ports.comports():
-        if port.vid == ESPRESSIF_VID:
-            return port.device
-    return None
-
-
-def flash(project_dir: Path, port: str) -> bool:
-    """Run `idf.py flash`; return whether it succeeded."""
-    command = [
-        "idf.py",
-        "-B",
-        str(project_dir / BUILD_DIR),
-        "-p",
-        port,
-        "flash",
-    ]
-    print(command, flush=True)
-    result = subprocess.run(command, cwd=project_dir, check=False)
-    return result.returncode == 0
-
-
-def run_capture(port: str) -> int:
-    """Reset the board, then read until the sentinel or the deadline."""
-    try:
-        link = serial.Serial(port, BAUD_RATE, timeout=0.2)
-    except serial.SerialException as error:
-        print(f"test.py: cannot open {port}: {error}", file=sys.stderr)
-        return 1
-
-    with link:
-        # Pulse reset so the capture starts at boot, not at "already running":
-        # `idf.py flash` resets the chip before this port is reopened.
-        link.setDTR(False)
-        link.setRTS(True)
-        time.sleep(0.1)
-        link.setRTS(False)
-
-        deadline = time.monotonic() + TIMEOUT_SECONDS
-        while time.monotonic() < deadline:
-            line = link.readline()
-            if not line:
-                continue
-            text = line.decode(errors="replace").rstrip("\r\n")
-            print(text, flush=True)
-            if PASS_SENTINEL in text:
-                return 0
-            if FAIL_SENTINEL in text:
-                return 1
-
-    print(
-        f"test.py: no result within {TIMEOUT_SECONDS} seconds",
-        file=sys.stderr,
-    )
-    return 1
 
 
 def main() -> int:
@@ -110,7 +59,7 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    if serial is None:
+    if not have_pyserial():
         print(
             "test.py: pyserial is missing; run inside the dev container",
             file=sys.stderr,
@@ -126,10 +75,10 @@ def main() -> int:
         )
         return 1
 
-    if not flash(project_dir, port):
+    if not flash(project_dir, port, BUILD_DIR):
         print("test.py: idf.py flash failed", file=sys.stderr)
         return 1
-    return run_capture(port)
+    return run_capture(port, PASS_SENTINEL, FAIL_SENTINEL, TIMEOUT_SECONDS)
 
 
 if __name__ == "__main__":

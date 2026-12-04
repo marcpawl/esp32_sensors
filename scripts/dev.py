@@ -1001,6 +1001,7 @@ FW_BINARY = "mcgowan.bin"
 SELF_CHECK_MODULES = (
     "scripts.test_dev",
     "scripts.test_donny",
+    "scripts.test_on_target_driver",
     "scripts.test_pre_push_hook",
 )
 
