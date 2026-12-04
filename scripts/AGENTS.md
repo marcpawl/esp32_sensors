@@ -99,9 +99,9 @@ Behaviour the help text does not explain:
 - **Quiet is automatic** when stdout or stderr is not a terminal — an
   agent, a pipe, CI. The host decides and forwards the decision to the
   container as `DEV_OUTPUT`, because compose gives the container no TTY.
-- **`--verbose` / `DEV_VERBOSE=1`** restores the live output, and
-  **`--quiet` / `DEV_QUIET=1`** forces quiet in a terminal. Flags beat
-  environment variables.
+- **`--verbose` / `DEV_VERBOSE=1`** restores the live output (also
+  accepted as **`--no-quiet`**), and **`--quiet` / `DEV_QUIET=1`** forces
+  quiet in a terminal. Flags beat environment variables.
 - **Interactive commands are exempt** and always stream: `flash`,
   `monitor`, `menuconfig`, `shell`, `ssh`, and the CLion and VS Code
   helpers.
