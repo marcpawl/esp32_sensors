@@ -22,6 +22,12 @@ file only after the suite passes on a new dev image.
 Both drivers select `CONFIG_COMPILER_OPTIMIZATION_NONE=y`, so the runners and
 their linked cases build at `-O0` rather than ESP-IDF's `-Og` debug default.
 
+The on-target `test.py` drivers use `scripts/on_target_driver.py` for the
+serial loop. A line starting with an ESP-IDF panic prefix (`***ERROR***`,
+`Guru Meditation Error`, `abort() was called`, …) fails the run immediately:
+the panic handler reboots the chip, and the restarted suite could otherwise
+print a pass sentinel that hides the crash.
+
 `ordered_runner.hpp` sorts Unity's registrations by the layer that owns each
 case's source file, so the executable order is the platform-layer order even
 when link order changes. Add a case to the library belonging to the component
