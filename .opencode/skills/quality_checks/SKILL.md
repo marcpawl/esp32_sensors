@@ -92,9 +92,9 @@ only the failing material when they do not:
 Output is quiet automatically when stdout or stderr is not a terminal, which
 covers an agent, a pipe, and CI. A long quiet command prints a heartbeat on
 stderr every 30 s. Silence with exit code 0 means the gate passed — do not
-re-run it. When the filtered failure is not enough, `--verbose` (or
-`DEV_VERBOSE=1`) restores the full live output; `--quiet` (`DEV_QUIET=1`)
-forces quiet in a terminal.
+re-run it. When the filtered failure is not enough, `--verbose` (also
+`--no-quiet`, or `DEV_VERBOSE=1`) restores the full live output; `--quiet`
+(`DEV_QUIET=1`) forces quiet in a terminal.
 
 ## Do not bypass the gates
 

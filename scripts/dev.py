@@ -24,8 +24,8 @@
 #   DEV_QUIET    Print only a one-line summary (or the failing material) even
 #                in a terminal. Same as `--quiet`.
 #   DEV_VERBOSE  Stream every command's output even without a terminal. Same as
-#                `--verbose`. Without either, output is quiet unless both
-#                stdout and stderr are a terminal.
+#                `--verbose` (also accepted as `--no-quiet`). Without either,
+#                output is quiet unless both stdout and stderr are a terminal.
 #   DEV_SSH_PORT Host port for `ssh` (optional; default 2222). Set it when
 #                2222 is taken or several checkouts run at once.
 #   GH_TOKEN     GitHub token for `gh` inside the container (optional;
@@ -5046,9 +5046,11 @@ def _add_output_flags(parser: argparse.ArgumentParser) -> None:
     )
     group.add_argument(
         "--verbose",
+        "--no-quiet",
+        dest="verbose",
         action="store_true",
-        help="stream every command's output even without a terminal; same as "
-             "DEV_VERBOSE=1",
+        help="stream every command's output even without a terminal "
+             "(`--no-quiet` is an alias); same as DEV_VERBOSE=1",
     )
 
 

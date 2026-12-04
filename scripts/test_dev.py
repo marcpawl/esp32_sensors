@@ -117,11 +117,19 @@ class OutputModeTests(unittest.TestCase):
         self.assertFalse(parser.parse_args(["build"]).quiet)
         self.assertFalse(parser.parse_args(["build"]).verbose)
 
+    def test_no_quiet_is_an_alias_for_verbose(self):
+        parser = dev._build_parser()
+        self.assertTrue(parser.parse_args(["build", "--no-quiet"]).verbose)
+        self.assertFalse(parser.parse_args(["build", "--no-quiet"]).quiet)
+
     def test_the_output_flags_are_exclusive(self):
         parser = dev._build_parser()
         with redirect_stderr(io.StringIO()):
             with self.assertRaises(SystemExit):
                 parser.parse_args(["build", "--quiet", "--verbose"])
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                parser.parse_args(["build", "--quiet", "--no-quiet"])
 
 
 class DurationTests(unittest.TestCase):
