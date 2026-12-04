@@ -39,6 +39,24 @@ Behaviour the help text does not explain:
   capabilities, then drops to the work tree's owner, so commands run as
   that user and leave no root-owned files. The service is opt-in and
   privileged, so it is never used by builds, tests, CI, or CLion helpers.
+- `debug` resolves the board's USB-Serial/JTAG device from
+  `ESP32_DEBUG_PORT` (tty path, `/dev/serial/by-id` name, or USB serial)
+  and prints the value it uses. A single plugged-in device is detected
+  automatically; none or several are errors that list what was found. The
+  directory defaults to the caller's working directory, resolved before the
+  container hop, and must name exactly one non-`linux` ESP-IDF project.
+  `--build/--no-build` and `--flash/--no-flash` are last-one-wins, with
+  flash-but-no-build as the default. Interactive mode sources the
+  project's generated `<build>/gdbinit/gdbinit` and stops at `app_main`;
+  `--server` runs a one-shot gdb that detaches, leaving the target halted
+  at `app_main` with OpenOCD on port 3333 until Ctrl+C. OpenOCD is started
+  in its own session so a terminal Ctrl+C reaches gdb, and is stopped in a
+  `finally` so no process is left holding the USB device. A session whose
+  gdb port 3333 is already listening is refused before the USB device is
+  touched, and a failed flash prints `_serial_conflict_hint()`.
+- `flash`, `monitor`, and `menuconfig` pass `ESP32_PORT` to `idf.py` as
+  `-p`. With both board USB ports plugged in, autodetection can select the
+  USB-JTAG port and fail to flash.
 - `build`, `test-linux`, `test-esp32`, and `clang-tidy` fetch missing
   submodules first.
 - `build` and the test commands take directories only. `format`,

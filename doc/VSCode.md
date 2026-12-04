@@ -79,6 +79,28 @@ No output means the server was reused. A line naming an archive under `/tmp`
 means the client downloaded instead: its commit differs from the seeded entry,
 so compare `code --version` with the entry's directory name.
 
+## Debugging the firmware
+
+Two checked-in files drive it:
+
+- `.vscode/tasks.json` — **Terminal > Run Task... > Debug server: start
+  (container)**. It runs in the integrated terminal, which is inside the dev
+  container, flashes `mcgowan`, stops at `app_main`, and serves gdb on
+  `localhost:3333`.
+- `.vscode/launch.json` — **ESP32-S3 firmware (attach)** in the Run and
+  Debug view. It uses `xtensa-esp32s3-elf-gdb`, the ELF at
+  `mcgowan/build_esp32s3/mcgowan.elf`, and attaches to that server.
+
+Start the task first, then start the configuration. The debugger is the C/C++
+extension (`ms-vscode.cpptools`), which `.vscode/extensions.json` recommends
+when the workspace is opened in the container.
+
+Do not launch a second OpenOCD: only one process can drive the USB device.
+Stop the task with Ctrl+C to end the session. For another project, change the
+directory in the task and the `program` path in `launch.json`; the gdb binary
+follows the target. See [Developer.md](Developer.md), "Debugging the firmware
+(JTAG)", for port selection, the build/flash flags, and the full contract.
+
 The same code path can be exercised without a client. It must print
 `Web UI available at ...` and no download line:
 

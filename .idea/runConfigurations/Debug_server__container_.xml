@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  Shared CLion run configuration: start the JTAG debug server for the firmware.
+  It flashes the project, runs the target to app_main, and leaves OpenOCD
+  serving gdb on localhost:3333. Run it before the "GDB Remote Debug"
+  configuration described in doc/CLion.md, and stop it with Ctrl+C when the
+  debug session is over. Set ESP32_DEBUG_PORT to choose another board.
+-->
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Debug server (container)" type="ShConfigurationType">
+    <option name="SCRIPT_TEXT" value="python3 scripts/dev.py debug --server mcgowan" />
+    <option name="INDEPENDENT_SCRIPT_PATH" value="true" />
+    <option name="SCRIPT_PATH" value="" />
+    <option name="SCRIPT_OPTIONS" value="" />
+    <option name="INDEPENDENT_SCRIPT_WORKING_DIRECTORY" value="true" />
+    <option name="SCRIPT_WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+    <option name="INTERPRETER_PATH" value="/bin/bash" />
+    <option name="INTERPRETER_OPTIONS" value="" />
+    <option name="EXECUTE_IN_TERMINAL" value="true" />
+    <option name="EXECUTE_SCRIPT_FILE" value="false" />
+    <method v="2" />
+  </configuration>
+</component>

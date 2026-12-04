@@ -179,6 +179,9 @@ services:
       # actually set on the host, so the variable is absent (not empty) in
       # the container otherwise. A null value means "take from the host env".
       ESP32_PORT:
+      # The board's USB-Serial/JTAG device, which `debug` drives with
+      # OpenOCD. Forwarded by the same rule as ESP32_PORT.
+      ESP32_DEBUG_PORT:
       # Pass the host's GitHub token through when it is set, so `gh` is
       # authenticated in the container without touching any config file:
       # `GH_TOKEN` takes precedence over stored credentials, and works even
