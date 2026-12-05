@@ -16,23 +16,23 @@ upload flow below is still useful when checking a change interactively.
 
 | Part | Pin | Function |
 | --- | --- | --- |
-| CONFIG switch | GPIO 1 | Mode sense; HIGH is Configure |
-| RUN switch | GPIO 2 | Mode sense; HIGH is Run |
+| MODE switch | GPIO 1 / GPIO 2 | Common to 3V3; left = CONFIG, right = RUN |
 | RESTORE button | GPIO 15 | Active-low input, 10 kOhm pull-up |
 | Red LED | GPIO 16 | 220 Ohm series resistor to GND |
 | Green LED | GPIO 17 | 220 Ohm series resistor to GND |
 
-The two mode switches default to Off. Set exactly one on:
+The mode switch has two positions:
 
-| Position | CONFIG switch | RUN switch |
-| --- | --- | --- |
-| Configure | on (3V3) | off (GND) |
-| Off | off (GND) | off (GND) |
-| Run | off (GND) | on (3V3) |
+| Position | GPIO 1 | GPIO 2 | Mode |
+| --- | --- | --- | --- |
+| Left | HIGH | LOW | Configure |
+| Right | LOW | HIGH | Run |
 
-The reference hardware uses one DPDT ON-OFF-ON switch. Wokwi has no
-DPDT ON-OFF-ON part, so the diagram uses two SPDT slide switches, one
-per pole.
+The reference hardware uses one DPDT ON-OFF-ON switch. Wokwi's
+`wokwi-slide-switch` is SPDT, so the diagram uses one switch to route
+3V3 to either mode pin. The firmware enables internal pull-downs, so
+the inactive pin reads LOW. The physical center position cuts power;
+the simulated switch has no Off position.
 
 RESTORE is not a hardware reset. It is an active-low GPIO input so the
 firmware can time how long it is held. The planned behaviour

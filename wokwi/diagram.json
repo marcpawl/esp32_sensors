@@ -14,17 +14,8 @@
     },
     {
       "type": "wokwi-slide-switch",
-      "id": "sw_config",
-      "top": 72,
-      "left": 360,
-      "attrs": {
-        "bounce": "0"
-      }
-    },
-    {
-      "type": "wokwi-slide-switch",
-      "id": "sw_run",
-      "top": 144,
+      "id": "sw_mode",
+      "top": 100,
       "left": 360,
       "attrs": {
         "bounce": "0"
@@ -91,8 +82,8 @@
     {
       "type": "wokwi-text",
       "id": "txt_config",
-      "top": 72,
-      "left": 560,
+      "top": 60,
+      "left": 320,
       "attrs": {
         "text": "CONFIG"
       }
@@ -100,8 +91,8 @@
     {
       "type": "wokwi-text",
       "id": "txt_run",
-      "top": 144,
-      "left": 560,
+      "top": 60,
+      "left": 440,
       "attrs": {
         "text": "RUN"
       }
@@ -119,12 +110,9 @@
   "connections": [
     ["esp:TX", "$serialMonitor:RX", "", []],
     ["esp:RX", "$serialMonitor:TX", "", []],
-    ["sw_config:2", "esp:1", "green", []],
-    ["sw_config:1", "esp:GND.1", "black", []],
-    ["sw_config:3", "esp:3V3.1", "red", []],
-    ["sw_run:2", "esp:2", "green", []],
-    ["sw_run:1", "esp:GND.2", "black", []],
-    ["sw_run:3", "esp:3V3.2", "red", []],
+    ["sw_mode:2", "esp:3V3.1", "red", []],
+    ["sw_mode:1", "esp:1", "green", []],
+    ["sw_mode:3", "esp:2", "green", []],
     ["sw_restore:1.l", "esp:15", "blue", []],
     ["sw_restore:2.l", "esp:GND.3", "black", []],
     ["r_restore:1", "esp:3V3.1", "red", []],
