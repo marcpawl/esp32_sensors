@@ -70,9 +70,6 @@ void Application::initialize_state() noexcept
         ESP_LOGE(kTag, "Failed to start AP");
         logic::reboot();
     }
-    ESP_LOGI(kTag, "AP started %s",
-             configuration_data_.wifi_.access_point_.ssid.c_str());
-
     // Try to have the station connect, failure is acceptable since the remote
     // device might not be available.
     error = wifi_radio_.start_station(configuration_data_.wifi_.station_);
@@ -82,6 +79,12 @@ void Application::initialize_state() noexcept
     } else {
         ESP_LOGW(kTag, "Failed to start station");
     }
+
+    // The final AP start comes from the station's APSTA mode change, so wait
+    // for that start and its DHCP server before advertising the page.
+    wifi_radio_.wait_until_ap_ready();
+    ESP_LOGI(kTag, "SoftAP ready %s",
+             configuration_data_.wifi_.access_point_.ssid.c_str());
 
     // Registers `/config` and `/`; the object must outlive the server.
     web::ConfigurationWeb configuration_web(http_server_, configuration_data_);

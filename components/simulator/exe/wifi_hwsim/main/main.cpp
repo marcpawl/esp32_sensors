@@ -65,11 +65,17 @@ extern "C" void app_main(void)
 
     thermo::espidfcpp::WifiRadio radio;
     radio.init();
-    if (check(radio.start_ap(access_point), "start_ap") != Status::success ||
-        check(radio.start_station(station), "start_station") !=
-            Status::success) {
+    if (check(radio.start_ap(access_point), "start_ap") != Status::success) {
         std::exit(EXIT_FAILURE);
     }
+    // As in Configure mode, a missing station must not hide AP readiness.
+    if (check(radio.start_station(station), "start_station") !=
+        Status::success) {
+        ESP_LOGW(kTag, "station unavailable; continuing with the AP");
+    }
+    ESP_LOGI(kTag, "waiting for the SoftAP to become ready");
+    radio.wait_until_ap_ready();
+    ESP_LOGI(kTag, "SoftAP ready");
 
     auto const& state = thermo::hwsim::state();
     ESP_LOGI(
