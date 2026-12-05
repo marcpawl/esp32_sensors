@@ -21,6 +21,8 @@ Use `./scripts/dev.py` for builds, tests, formatting, and analysis; see
 - `third_party/` — vendored code and the `sml` submodule; see
   `third_party/AGENTS.md` before touching either.
 - `doc/` — developer docs; `doc/AGENTS.md` says when to read them.
+- `wokwi/` — the Wokwi project for the ESP32-S3 test firmware; see
+  `wokwi/Wokwi.md`.
 - `.opencode/` — skills and slash commands; OpenCode discovers them.
 
 The root `CMakeLists.txt` is a plain aggregator, not an ESP-IDF project:
