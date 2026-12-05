@@ -18,10 +18,12 @@
 // NOLINTEND
 
 #include <array>
+#include <charconv>
 #include <optional>
 #include <string_view>
 
 #include <cassert>
+#include <cstdint>
 #include <cstdlib>
 #include <cstring>
 
@@ -41,6 +43,10 @@ constexpr std::size_t kMaxContentTypeHeader = 64;
 
 // Longest response content type sent to the client.
 constexpr std::size_t kMaxContentType = 64;
+
+// Capacity of the "max-age=NNNNNNNNNN" cache header value. The 32-bit maximum
+// has 10 digits, plus the 8-character prefix.
+constexpr std::size_t kMaxCacheHeader = 24;
 
 // Capacity of the "NNN Reason Phrase" status line. The longest phrase used
 // here ("Internal Server Error", 21 chars) plus "500 " is 25 characters.
@@ -74,11 +80,12 @@ void make_status_line(static_string<kMaxStatusLine>& out,
 // Sends `body` with `status` and `content_type`. Both strings only need to
 // stay valid for the duration of the call; an empty content type means
 // "text/plain". When `no_cache` is set, headers that prevent browser caching
-// are added before the response is written.
-[[nodiscard]] esp_err_t send_response(httpd_req_t* req, HttpStatus status,
-                                      std::string_view content_type,
-                                      std::string_view body,
-                                      bool no_cache) noexcept
+// are added; otherwise `max_age` (when present) allows the browser to cache the
+// body for that many seconds.
+[[nodiscard]] esp_err_t send_response(
+    httpd_req_t* req, HttpStatus status, std::string_view content_type,
+    std::string_view body, bool no_cache,
+    std::optional<std::uint32_t> max_age = std::nullopt) noexcept
 {
     static_string<kMaxStatusLine> status_line;
     make_status_line(status_line, status);
@@ -95,11 +102,22 @@ void make_status_line(static_string<kMaxStatusLine>& out,
     type.append(content_type.data(), content_type.size());
     httpd_resp_set_type(req, type.c_str());
 
+    // ESP-IDF keeps the header pointer and reads it inside httpd_resp_send, so
+    // this buffer must outlive the block that formats it.
+    static_string<kMaxCacheHeader> cache_control;
     if (no_cache) {
         httpd_resp_set_hdr(req, "Cache-Control",
                            "no-store, no-cache, must-revalidate, max-age=0");
         httpd_resp_set_hdr(req, "Pragma", "no-cache");
         httpd_resp_set_hdr(req, "Expires", "0");
+    } else if (max_age.has_value()) {
+        cache_control.append("max-age=");
+        char digits[10];
+        const auto result =
+            std::to_chars(digits, digits + sizeof(digits), *max_age);
+        cache_control.append(digits,
+                             static_cast<std::size_t>(result.ptr - digits));
+        httpd_resp_set_hdr(req, "Cache-Control", cache_control.c_str());
     }
 
     return httpd_resp_send(req, body.data(), static_cast<ssize_t>(body.size()));
@@ -610,7 +628,7 @@ esp_err_t HttpServer<BodyCapacity>::serve(httpd_req_t* req) noexcept
     return send_response(
         req, response.status, content_type,
         std::string_view(ctx.response.data(), ctx.response.size()),
-        response.no_cache);
+        response.no_cache, response.max_age);
 }
 
 // Explicit instantiations for the body capacities in use (the firmware's and

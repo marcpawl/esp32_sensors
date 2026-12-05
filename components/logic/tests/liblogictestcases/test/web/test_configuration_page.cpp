@@ -29,6 +29,7 @@ using thermo::logic::ConfigurationField;
 using thermo::logic::configuration_page::Page;
 using thermo::logic::configuration_page::render_form;
 using thermo::logic::configuration_page::render_saved;
+using thermo::logic::configuration_page::script;
 
 std::string_view view(Page const& page)
 {
@@ -140,13 +141,38 @@ TEST_CASE("configuration page: field errors are rendered inline",
     TEST_ASSERT_TRUE(contains(page, "Password must be 8-63 characters"));
 }
 
-TEST_CASE("configuration page: the change-only script is present",
+TEST_CASE("configuration page: the form links the cached script",
           "[configuration_page]")
 {
     Page page;
     render_form(make_data(), ConfigurationErrors{}, page);
-    TEST_ASSERT_TRUE(contains(page, "field.defaultValue"));
-    TEST_ASSERT_TRUE(contains(page, "No changes to save."));
+    TEST_ASSERT_TRUE(contains(page, R"(<script src="/config.js?v=)"));
+    // The script moved out of the page; only the versioned link remains.
+    TEST_ASSERT_FALSE(contains(page, "field.defaultValue"));
+    TEST_ASSERT_FALSE(contains(page, "No changes to save."));
+}
+
+TEST_CASE("configuration page: each password has a reveal button",
+          "[configuration_page]")
+{
+    Page page;
+    render_form(make_data(), ConfigurationErrors{}, page);
+    TEST_ASSERT_TRUE(contains(
+        page, R"(type="button" class="reveal" data-target="ap_password")"));
+    TEST_ASSERT_TRUE(contains(page, R"(data-target="sta_password")"));
+    TEST_ASSERT_TRUE(contains(page, R"(aria-pressed="false")"));
+    TEST_ASSERT_TRUE(contains(page, R"(>Show</button>)"));
+}
+
+TEST_CASE("configuration page: the script asset carries the page logic",
+          "[configuration_page]")
+{
+    const std::string_view js = script();
+    TEST_ASSERT_TRUE(js.find("field.defaultValue") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("No changes to save.") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("button.reveal") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("data-target") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("aria-pressed") != std::string_view::npos);
 }
 
 // --- The success page --------------------------------------------------------
