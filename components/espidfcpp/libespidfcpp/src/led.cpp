@@ -1,4 +1,5 @@
-// Configures the LED's pin as an output and drives it to the requested level.
+// Configures the LED's pin as an input/output and drives it to the requested
+// level.
 #include "espidfcpp/led.hpp"
 
 // NOLINTBEGIN
@@ -20,7 +21,9 @@ void Led::init() noexcept
 {
     gpio_config_t cfg = {};
     cfg.pin_bit_mask = 1ULL << gpio_.as_gpio_num_t();
-    cfg.mode = GPIO_MODE_OUTPUT;
+    // Input+output, not output-only: `SoftLed` observes the LED by reading the
+    // pad, and `gpio_get_level()` returns 0 on an output-only pad.
+    cfg.mode = GPIO_MODE_INPUT_OUTPUT;
     cfg.pull_up_en = GPIO_PULLUP_DISABLE;
     cfg.pull_down_en = GPIO_PULLDOWN_DISABLE;
     cfg.intr_type = GPIO_INTR_DISABLE;
