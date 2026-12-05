@@ -17,7 +17,6 @@
 // NOLINTEND
 
 #include <cassert>
-#include <cstdio>
 #include <cstring>
 
 namespace thermo::espidfcpp {
@@ -229,9 +228,8 @@ std::expected<Ipv4AddressText, esp_err_t> WifiRadio::ap_ip_address()
     if (err != ESP_OK) {
         return std::unexpected(err);
     }
-    char text[kMaxIpv4TextLength + 1]{};
-    std::snprintf(text, sizeof(text), IPSTR, IP2STR(&ip.ip));
-    return Ipv4AddressText{text};
+    return format_ipv4_address(esp_ip4_addr1(&ip.ip), esp_ip4_addr2(&ip.ip),
+                               esp_ip4_addr3(&ip.ip), esp_ip4_addr4(&ip.ip));
 }
 
 esp_err_t WifiRadio::stop_ap() noexcept

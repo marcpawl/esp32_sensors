@@ -29,6 +29,36 @@ inline constexpr std::size_t kMaxPasswordLength = 63;
 inline constexpr std::size_t kMaxIpv4TextLength = 15;
 using Ipv4AddressText = utility::static_string<kMaxIpv4TextLength>;
 
+// Formats four octets as dotted-quad text (e.g. "172.168.99.1").
+//
+// The octets are explicit because `esp_ip4_addr_t::addr` stores them in memory
+// order: extracting them from a 32-bit value with shifts would be wrong on a
+// little-endian target. `constexpr`, so callers can format at compile time, and
+// written without a buffer or `snprintf`.
+[[nodiscard]] constexpr Ipv4AddressText format_ipv4_address(
+    std::uint8_t a, std::uint8_t b, std::uint8_t c, std::uint8_t d) noexcept
+{
+    Ipv4AddressText out;
+    const std::uint8_t octets[4]{a, b, c, d};
+    for (std::size_t i = 0; i < 4; ++i) {
+        if (i != 0) {
+            out.push_back('.');
+        }
+        // An octet is at most 255, so three digit slots suffice.
+        char digits[3]{};
+        std::size_t count = 0;
+        std::uint8_t value = octets[i];
+        do {
+            digits[count++] = static_cast<char>('0' + value % 10);
+            value = static_cast<std::uint8_t>(value / 10);
+        } while (value != 0);
+        while (count > 0) {
+            out.push_back(digits[--count]);
+        }
+    }
+    return out;
+}
+
 enum class SsidVisibility : std::uint8_t { hidden = 0, visible };
 
 enum class SsidPresence : std::uint8_t { absent = 0, present };
