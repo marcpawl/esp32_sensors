@@ -29,7 +29,7 @@ using thermo::hal::stub::ChipTemperature;
 ChipTemperature make_sensor()
 {
     ChipTemperature sensor = ChipTemperature::create();
-    sensor.init();
+    TEST_ASSERT_EQUAL(ESP_OK, sensor.init());
     return sensor;
 }
 

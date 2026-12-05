@@ -47,7 +47,7 @@ class ChipTemperature {
 
     // Installs and enables the internal temperature sensor. Must be called
     // before read().
-    esp_err_t init() noexcept;
+    [[nodiscard]] esp_err_t init() noexcept;
 
     // Returns the die temperature in hundredths of a degree Celsius (e.g. 2350
     // == 23.50 °C), matching the DS18B20 reading units.

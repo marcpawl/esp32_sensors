@@ -67,7 +67,8 @@ inline int sample(Gpio gpio) noexcept
 }
 
 // Dallas/Maxim CRC8, reflected polynomial 0x8C.
-std::uint8_t crc8(const std::uint8_t* data, std::size_t len) noexcept
+[[nodiscard]] constexpr std::uint8_t crc8(const std::uint8_t* data,
+                                          std::size_t len) noexcept
 {
     std::uint8_t crc = 0;
     for (std::size_t i = 0; i < len; ++i) {

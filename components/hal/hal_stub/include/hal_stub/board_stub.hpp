@@ -80,7 +80,7 @@ class BoardStub {
 
     // Initializes every device (all no-ops for the stub), returning the first
     // error encountered. Always succeeds for the stub.
-    esp_err_t init_all() noexcept;
+    [[nodiscard]] esp_err_t init_all() noexcept;
 
     // The on-die chip temperature sensor (stub; reading via set_celsius()).
     [[nodiscard]] ChipTemperature& chip_temperature() noexcept

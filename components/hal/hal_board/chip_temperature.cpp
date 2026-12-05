@@ -24,7 +24,7 @@ constexpr int kRangeMinC = -10;
 constexpr int kRangeMaxC = 80;
 
 // Converts a float Celsius reading to hundredths, rounded to nearest.
-std::int16_t to_x100(float celsius) noexcept
+[[nodiscard]] std::int16_t to_x100(float celsius) noexcept
 {
     return static_cast<std::int16_t>(std::lround(celsius * 100.0f));
 }

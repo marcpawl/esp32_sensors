@@ -59,7 +59,7 @@ constexpr BoardPins kPins{
 BoardStub make_board()
 {
     BoardStub b = BoardStub::create(kPins);
-    b.init_all();
+    TEST_ASSERT_EQUAL(ESP_OK, b.init_all());
     return b;
 }
 

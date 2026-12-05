@@ -53,7 +53,7 @@ class Board {
 
     // Initializes every device, returning the first error encountered (and
     // stopping there). Call once before using the board.
-    esp_err_t init_all() noexcept;
+    [[nodiscard]] esp_err_t init_all() noexcept;
 
     // The on-die chip temperature sensor.
     [[nodiscard]] ChipTemperature& chip_temperature() noexcept

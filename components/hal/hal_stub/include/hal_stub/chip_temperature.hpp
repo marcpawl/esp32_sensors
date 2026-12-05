@@ -48,7 +48,7 @@ class ChipTemperature {
     }
 
     // No-op for the stub (there is nothing to configure); always succeeds.
-    esp_err_t init() noexcept;
+    [[nodiscard]] esp_err_t init() noexcept;
 
     // Returns the temperature previously set with `set_celsius()`, in
     // hundredths of a degree Celsius (e.g. 2350 == 23.50 °C).
