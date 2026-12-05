@@ -66,7 +66,8 @@ TEST_CASE("static_slot: a held slot refuses a second acquire", "[static_slot]")
     TEST_ASSERT_EQUAL_UINT(1, Tracked::live);
 
     first.reset();
-    TEST_ASSERT_TRUE(slot.try_acquire().has_value());
+    std::optional<StaticSlot<Tracked>::Lease> second = slot.try_acquire();
+    TEST_ASSERT_TRUE(second.has_value());
     TEST_ASSERT_EQUAL_UINT(1, Tracked::live);
 }
 
@@ -119,12 +120,12 @@ TEST_CASE("static_slot: move assignment releases the previous value",
     TEST_ASSERT_TRUE(target.has_value());
 
     *target = std::move(*source);
-    TEST_ASSERT_FALSE(source_slot.in_use());
-    TEST_ASSERT_TRUE(target_slot.in_use());
+    TEST_ASSERT_TRUE(source_slot.in_use());
+    TEST_ASSERT_FALSE(target_slot.in_use());
     TEST_ASSERT_EQUAL_UINT(1, Tracked::live);
 
     target.reset();
-    TEST_ASSERT_FALSE(target_slot.in_use());
+    TEST_ASSERT_FALSE(source_slot.in_use());
     TEST_ASSERT_EQUAL_UINT(0, Tracked::live);
 }
 
