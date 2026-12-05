@@ -42,13 +42,13 @@ class static_vector {
     using iterator = T*;
     using const_iterator = const T*;
 
-    static constexpr size_type capacity() noexcept { return N; }
+    [[nodiscard]] static constexpr size_type capacity() noexcept { return N; }
 
     constexpr static_vector() noexcept = default;
 
     // Constructs from an iterator range. Asserts if the range does not fit.
     template<typename It>
-    constexpr static_vector(It first, It last)
+    constexpr static_vector(It first, It last) noexcept
     {
         for (; first != last; ++first) {
             assert(size_ < N);
@@ -56,11 +56,11 @@ class static_vector {
         }
     }
 
-    constexpr size_type size() const noexcept { return size_; }
+    [[nodiscard]] constexpr size_type size() const noexcept { return size_; }
 
-    constexpr bool empty() const noexcept { return size_ == 0; }
+    [[nodiscard]] constexpr bool empty() const noexcept { return size_ == 0; }
 
-    constexpr bool full() const noexcept { return size_ == N; }
+    [[nodiscard]] constexpr bool full() const noexcept { return size_ == N; }
 
     // Removes every element (does not release storage; there is none to free).
     constexpr void clear() noexcept { size_ = 0; }
@@ -72,31 +72,46 @@ class static_vector {
         return data_[i];
     }
 
-    constexpr T* data() noexcept { return data_.data(); }
+    [[nodiscard]] constexpr T* data() noexcept { return data_.data(); }
 
-    constexpr const T* data() const noexcept { return data_.data(); }
+    [[nodiscard]] constexpr const T* data() const noexcept
+    {
+        return data_.data();
+    }
 
-    constexpr iterator begin() noexcept { return data_.data(); }
+    [[nodiscard]] constexpr iterator begin() noexcept { return data_.data(); }
 
-    constexpr iterator end() noexcept { return data_.data() + size_; }
-
-    constexpr const_iterator begin() const noexcept { return data_.data(); }
-
-    constexpr const_iterator end() const noexcept
+    [[nodiscard]] constexpr iterator end() noexcept
     {
         return data_.data() + size_;
     }
 
-    constexpr const_iterator cbegin() const noexcept { return data_.data(); }
+    [[nodiscard]] constexpr const_iterator begin() const noexcept
+    {
+        return data_.data();
+    }
 
-    constexpr const_iterator cend() const noexcept
+    [[nodiscard]] constexpr const_iterator end() const noexcept
     {
         return data_.data() + size_;
     }
 
-    constexpr T& back() noexcept { return data_[size_ - 1]; }
+    [[nodiscard]] constexpr const_iterator cbegin() const noexcept
+    {
+        return data_.data();
+    }
 
-    constexpr const T& back() const noexcept { return data_[size_ - 1]; }
+    [[nodiscard]] constexpr const_iterator cend() const noexcept
+    {
+        return data_.data() + size_;
+    }
+
+    [[nodiscard]] constexpr T& back() noexcept { return data_[size_ - 1]; }
+
+    [[nodiscard]] constexpr const T& back() const noexcept
+    {
+        return data_[size_ - 1];
+    }
 
     // Appends a copy of `value`. Aborts when the vector is full.
     constexpr void push_back(const T& value)
@@ -136,7 +151,7 @@ class static_vector {
     }
 
     // Non-aborting append: returns false (and stores nothing) when full.
-    constexpr bool try_push_back(const T& value) noexcept
+    [[nodiscard]] constexpr bool try_push_back(const T& value) noexcept
     {
         if (full()) {
             return false;
@@ -145,7 +160,7 @@ class static_vector {
         return true;
     }
 
-    constexpr bool try_push_back(T&& value) noexcept
+    [[nodiscard]] constexpr bool try_push_back(T&& value) noexcept
     {
         if (full()) {
             return false;

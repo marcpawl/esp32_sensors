@@ -37,7 +37,9 @@ void add_error(ConfigurationErrors& errors, ConfigurationField field,
             return;
         }
     }
-    errors.try_push_back(ConfigurationError{field, message});
+    // One error per field and the field count matches the capacity, so
+    // `try_push_back` cannot fail; its result is deliberately ignored.
+    (void)errors.try_push_back(ConfigurationError{field, message});
 }
 
 template<std::size_t N>

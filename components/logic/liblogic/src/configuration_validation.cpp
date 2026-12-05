@@ -21,7 +21,8 @@ void add_error(ConfigurationErrors& errors, ConfigurationField field,
 {
     // One error per field and no more entries than fields, so this cannot
     // overflow; `try_push_back` keeps that explicit rather than asserting.
-    errors.try_push_back(ConfigurationError{field, message});
+    // The result is deliberately ignored for the same reason.
+    (void)errors.try_push_back(ConfigurationError{field, message});
 }
 
 [[nodiscard]] bool visible(espidfcpp::SsidVisibility value) noexcept

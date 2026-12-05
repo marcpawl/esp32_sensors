@@ -63,7 +63,10 @@ class StaticSlot {
     [[nodiscard]] bool try_acquire(Lease& lease) noexcept;
 
     // True while a lease holds the value.
-    [[nodiscard]] bool in_use() const noexcept { return value_ != nullptr; }
+    [[nodiscard]] constexpr bool in_use() const noexcept
+    {
+        return value_ != nullptr;
+    }
 
   private:
     friend class Lease;
@@ -120,18 +123,24 @@ class StaticSlot<T>::Lease {
         }
     }
 
-    [[nodiscard]] T* get() const noexcept { return value_; }
+    [[nodiscard]] constexpr T* get() const noexcept { return value_; }
 
-    T* operator->() const noexcept { return value_; }
+    constexpr T* operator->() const noexcept { return value_; }
 
-    T& operator*() const noexcept { return *value_; }
+    constexpr T& operator*() const noexcept { return *value_; }
 
-    explicit operator bool() const noexcept { return value_ != nullptr; }
+    [[nodiscard]] constexpr explicit operator bool() const noexcept
+    {
+        return value_ != nullptr;
+    }
 
   private:
     friend class StaticSlot;
 
-    Lease(StaticSlot* slot, T* value) noexcept : slot_(slot), value_(value) {}
+    constexpr Lease(StaticSlot* slot, T* value) noexcept
+        : slot_(slot), value_(value)
+    {
+    }
 
     StaticSlot* slot_ = nullptr;
     T* value_ = nullptr;

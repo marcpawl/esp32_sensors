@@ -77,7 +77,7 @@ TEST_CASE("rtc: state reset clears everything a cold boot must not keep",
     st.wifi.valid = 1;
     st.wifi.channel = 6;
     rtc_buffer_push(st, make_record(1, 3000, 1));
-    st.rom_ids.try_push_back(thermo::hal::RomId{});
+    TEST_ASSERT_TRUE(st.rom_ids.try_push_back(thermo::hal::RomId{}));
 
     rtc_state_reset(st);
 
