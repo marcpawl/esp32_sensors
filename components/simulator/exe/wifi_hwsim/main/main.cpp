@@ -12,11 +12,13 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <chrono>
 #include <cstdarg>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 
+#include "espidfcpp/task.hpp"
 #include "espidfcpp/wifi.hpp"
 #include "espidfcpp/wifi_types.hpp"
 #include "hal_hwsim/esp_wifi_hwsim.hpp"
@@ -76,6 +78,15 @@ extern "C" void app_main(void)
     ESP_LOGI(kTag, "waiting for the SoftAP to become ready");
     radio.wait_until_ap_ready();
     ESP_LOGI(kTag, "SoftAP ready");
+
+    char const* const death = std::getenv("THERMO_HWSIM_AP_DEATH");
+    if (death != nullptr && death[0] != '\0' && death[0] != '0') {
+        ESP_LOGI(kTag, "simulating an unexpected SoftAP stop");
+        thermo::hwsim::simulate_access_point_death();
+        for (;;) {
+            thermo::espidfcpp::vTaskDelay(std::chrono::seconds{1});
+        }
+    }
 
     auto const& state = thermo::hwsim::state();
     ESP_LOGI(

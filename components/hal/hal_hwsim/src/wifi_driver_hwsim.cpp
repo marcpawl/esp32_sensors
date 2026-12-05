@@ -303,6 +303,19 @@ State const& state() noexcept
     return detail::g_state;
 }
 
+void simulate_access_point_death() noexcept
+{
+    std::string const command = std::string{"hostapd_cli -p "} +
+                                detail::kHostapdControl + " -i " +
+                                detail::kAccessPointInterface + " terminate";
+    if (detail::quiet_run(command) != detail::Result::success) {
+        ESP_LOGW(detail::kTag, "hostapd did not stop for the death test");
+    }
+    // Deliberately leave `access_point_running` active: only the event is
+    // simulated, exactly as an external hostapd death would appear.
+    detail::post_wifi_event(WIFI_EVENT_AP_STOP);
+}
+
 }  // namespace thermo::hwsim
 
 extern "C" esp_err_t esp_wifi_init(const wifi_init_config_t* config)

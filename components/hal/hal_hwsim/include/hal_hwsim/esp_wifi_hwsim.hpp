@@ -33,4 +33,9 @@ struct State {
 
 [[nodiscard]] State const& state() noexcept;
 
+// Test-only: terminate hostapd without marking the AP stopped, then post
+// `WIFI_EVENT_AP_STOP`. The wrapper's liveness monitor must abort. Never call
+// this from production paths.
+void simulate_access_point_death() noexcept;
+
 }  // namespace thermo::hwsim
