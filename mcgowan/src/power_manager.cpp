@@ -27,7 +27,7 @@ constexpr std::uint32_t kBatteryPresentMv = 3000;
 
 }  // namespace
 
-PowerManager::PowerManager(Config const& config)
+PowerManager::PowerManager(Config const& config) noexcept
     : config_(config), source_(detect())
 {
     // Only the solar-battery path needs the (and can own) the ADC-backed

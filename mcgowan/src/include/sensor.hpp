@@ -33,28 +33,30 @@ using thermo::hal::RomIdList;
 // v6.1 ships no DS18B20 driver.
 class OneWireBus {
   public:
-    explicit OneWireBus(int gpio);
-    ~OneWireBus();
+    explicit OneWireBus(int gpio) noexcept;
+    ~OneWireBus() noexcept;
 
     OneWireBus(const OneWireBus&) = delete;
     OneWireBus& operator=(const OneWireBus&) = delete;
 
     // Initializes the GPIO and verifies at least one device responds.
-    esp_err_t init();
+    [[nodiscard]] esp_err_t init() noexcept;
 
     // Emits a reset pulse; returns true if a presence pulse was detected.
-    bool reset();
+    [[nodiscard]] bool reset() noexcept;
 
-    void write_byte(std::uint8_t value);
-    std::uint8_t read_byte();
-    void write_bit(bool bit);
-    bool read_bit();
+    void write_byte(std::uint8_t value) noexcept;
+    [[nodiscard]] std::uint8_t read_byte() noexcept;
+    void write_bit(bool bit) noexcept;
+    [[nodiscard]] bool read_bit() noexcept;
 
     // Dallas/Maxim CRC8 over `len` bytes.
-    static std::uint8_t crc8(const std::uint8_t* data, std::size_t len);
+    [[nodiscard]] static std::uint8_t crc8(const std::uint8_t* data,
+                                           std::size_t len) noexcept;
 
     // True when `data[len]` is the correct CRC8 of the first `len` bytes.
-    static bool crc8_ok(const std::uint8_t* data, std::size_t len);
+    [[nodiscard]] static bool crc8_ok(const std::uint8_t* data,
+                                      std::size_t len) noexcept;
 
   private:
     int gpio_;
@@ -64,18 +66,19 @@ class OneWireBus {
 // DS18B20 device operations on a shared bus.
 class Ds18b20 {
   public:
-    explicit Ds18b20(OneWireBus& bus) : bus_(bus) {}
+    explicit Ds18b20(OneWireBus& bus) noexcept : bus_(bus) {}
 
     // Scans the bus for DS18B20 devices (family code 0x28). Used at first boot
     // and in Configure mode; Run mode uses cached ROM IDs instead (§3.4).
-    RomIdList scan();
+    [[nodiscard]] RomIdList scan() noexcept;
 
     // Starts a temperature conversion on all devices (SKIP ROM + CONVERT T).
-    esp_err_t start_conversion();
+    [[nodiscard]] esp_err_t start_conversion() noexcept;
 
     // Reads scratchpad temperature for a specific ROM ID. Returns nullopt if
     // the device does not respond or its CRC fails.
-    std::optional<std::int16_t> read_temperature(const RomId& rom);
+    [[nodiscard]] std::optional<std::int16_t> read_temperature(
+        const RomId& rom) noexcept;
 
   private:
     OneWireBus& bus_;
@@ -84,13 +87,14 @@ class Ds18b20 {
 // High-level sensor manager binding the bus, cached ROM IDs, and name mapping.
 class SensorManager {
   public:
-    explicit SensorManager(int gpio);
+    explicit SensorManager(int gpio) noexcept;
 
-    esp_err_t init();
+    [[nodiscard]] esp_err_t init() noexcept;
 
     // Reads all known sensors. When `roms` is empty, a bus scan is performed
     // and the discovered ROM IDs are returned via `out_roms`.
-    ReadingList read_all(const RomIdList& roms, RomIdList* out_roms);
+    [[nodiscard]] ReadingList read_all(const RomIdList& roms,
+                                       RomIdList* out_roms) noexcept;
 
   private:
     OneWireBus bus_;

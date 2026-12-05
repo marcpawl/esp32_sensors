@@ -19,14 +19,15 @@ constexpr int kConversionWaitMs = 800;
 
 }  // namespace
 
-SensorManager::SensorManager(int gpio) : bus_(gpio), device_(bus_) {}
+SensorManager::SensorManager(int gpio) noexcept : bus_(gpio), device_(bus_) {}
 
-esp_err_t SensorManager::init()
+esp_err_t SensorManager::init() noexcept
 {
     return bus_.init();
 }
 
-ReadingList SensorManager::read_all(const RomIdList& roms, RomIdList* out_roms)
+ReadingList SensorManager::read_all(const RomIdList& roms,
+                                    RomIdList* out_roms) noexcept
 {
     RomIdList active = roms;
 

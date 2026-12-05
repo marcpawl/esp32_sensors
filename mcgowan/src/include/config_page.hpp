@@ -19,20 +19,23 @@ namespace thermo::config_page {
 
 // Renders the configuration form (GET /). `errors` is populated after a failed
 // POST /save so the user sees per-field messages inline.
-std::string render_form(const Config& cfg, const ScanSnapshot& scan,
-                        const std::vector<ValidationError>& errors);
+[[nodiscard]] std::string render_form(
+    const Config& cfg, const ScanSnapshot& scan,
+    const std::vector<ValidationError>& errors) noexcept;
 
 // Renders the JSON body for GET /scan (§6.1).
-std::string render_scan_json(const Config& cfg, const ScanSnapshot& scan);
+[[nodiscard]] std::string render_scan_json(const Config& cfg,
+                                           const ScanSnapshot& scan) noexcept;
 
 // Renders the confirmation page (GET /saved).
 // `warning` is non-empty when NTP sync failed (§5.3).
-std::string render_saved(const Config& cfg, const std::string& warning);
+[[nodiscard]] std::string render_saved(const Config& cfg,
+                                       const std::string& warning) noexcept;
 
 // §6.2: formats saved_time as "YYYY-MM-DD HH:MM:SS UTC", or "never" for 0.
-std::string format_saved_time(std::uint32_t epoch_utc);
+[[nodiscard]] std::string format_saved_time(std::uint32_t epoch_utc) noexcept;
 
 // Minimal HTML escaping for values interpolated into the page.
-std::string html_escape(const std::string& in);
+[[nodiscard]] std::string html_escape(const std::string& in) noexcept;
 
 }  // namespace thermo::config_page

@@ -23,6 +23,6 @@ enum class PowerSource : std::uint8_t {
 
 // Human-readable name for a power source, e.g. for logging or the /scan JSON.
 // The returned pointer is to a string literal with static storage duration.
-const char* to_string(PowerSource source) noexcept;
+[[nodiscard]] const char* to_string(PowerSource source) noexcept;
 
 }  // namespace thermo

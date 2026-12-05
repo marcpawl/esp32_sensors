@@ -36,10 +36,10 @@ using SaveHandler = std::function<std::optional<std::string>(const Config&)>;
 class ConfigHttpsServer {
   public:
     ConfigHttpsServer(Config& cfg, ScanProvider scan_provider,
-                      SaveHandler save_handler);
+                      SaveHandler save_handler) noexcept;
 
-    esp_err_t start();
-    esp_err_t stop();
+    [[nodiscard]] esp_err_t start() noexcept;
+    [[nodiscard]] esp_err_t stop() noexcept;
 
   private:
     Config& cfg_;

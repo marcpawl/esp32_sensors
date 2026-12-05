@@ -26,10 +26,10 @@ using IpAddressText = utility::static_string<kIpAddressTextCapacity>;
 class WifiAp {
   public:
     // Brings up SoftAP using the configured AP SSID/password.
-    esp_err_t start(const Config& cfg);
+    [[nodiscard]] esp_err_t start(const Config& cfg) noexcept;
 
     // Returns the AP's IP address (172.168.99.1) once started.
-    [[nodiscard]] IpAddressText ip_address() const;
+    [[nodiscard]] IpAddressText ip_address() const noexcept;
 
   private:
     bool started_ = false;

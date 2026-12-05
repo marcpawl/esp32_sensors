@@ -22,6 +22,6 @@ namespace thermo {
 //
 // The ESP32 will reboot when the switch is changed, otherwise we
 // stay in Configure mode. Defined in configure_mode.cpp.
-[[noreturn]] void run_configure_mode(logic::LedTask& led_task);
+[[noreturn]] void run_configure_mode(logic::LedTask& led_task) noexcept;
 
 }  // namespace thermo

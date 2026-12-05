@@ -29,8 +29,8 @@ namespace {
 constexpr const char* kTag = "configure";
 
 // Builds a scan snapshot from live hardware for the /scan and / form routes.
-ScanSnapshot make_snapshot(Config& cfg, SensorManager& sensors,
-                           PowerManager& power_manager)
+[[nodiscard]] ScanSnapshot make_snapshot(Config& cfg, SensorManager& sensors,
+                                         PowerManager& power_manager) noexcept
 {
     ScanSnapshot snap;
     snap.power_source = power_manager.source();
@@ -66,7 +66,7 @@ ScanSnapshot make_snapshot(Config& cfg, SensorManager& sensors,
 }
 
 // Handles POST /save: NTP sync for saved_time (§5.3 step 4-6).
-std::optional<std::string> on_save(Config& cfg)
+[[nodiscard]] std::optional<std::string> on_save(Config& cfg) noexcept
 {
     // Only the NTP sync happens here; validation and persistence are done by
     // the HTTPS server before this callback runs.
@@ -78,19 +78,22 @@ std::optional<std::string> on_save(Config& cfg)
     }
     cfg.saved_time = *epoch;
     // Persist the updated saved_time alongside the rest of the configuration.
-    config_save(cfg);
+    if (config_save(cfg) != ESP_OK) {
+        return std::string(
+            "Settings were saved, but the NTP time could not be stored.");
+    }
     ESP_LOGI(kTag, "saved_time updated to %u", static_cast<unsigned>(*epoch));
     return std::nullopt;
 }
 
 }  // namespace
 
-[[noreturn]] void run_configure_mode(logic::LedTask& led_task)
+[[noreturn]] void run_configure_mode(logic::LedTask& led_task) noexcept
 {
     ESP_LOGI(kTag, "entering Configure mode");
 
     Config cfg;
-    config_load(cfg);
+    ESP_ERROR_CHECK(config_load(cfg));
 
     // Bring up the SoftAP (§3.2) and the sensors used by the config page.
     WifiAp ap;
@@ -101,7 +104,9 @@ std::optional<std::string> on_save(Config& cfg)
     }
 
     SensorManager sensors(pins::kWireBus.as_int());
-    sensors.init();
+    if (sensors.init() != ESP_OK) {
+        ESP_LOGW(kTag, "sensor bus init failed; readings may be unavailable");
+    }
 
     PowerManager power_manager(cfg);
 

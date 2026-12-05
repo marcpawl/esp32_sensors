@@ -45,7 +45,8 @@ constexpr const char* kDevName = "dev_name";
 constexpr const char* kNtpServer = "ntp_server";
 constexpr const char* kSavedTime = "saved_time";
 
-std::string read_str(nvs_handle_t h, const char* key, const std::string& def)
+[[nodiscard]] std::string read_str(nvs_handle_t h, const char* key,
+                                   const std::string& def) noexcept
 {
     std::size_t len = 0;
     if (nvs_get_str(h, key, nullptr, &len) != ESP_OK || len == 0) {
@@ -62,21 +63,24 @@ std::string read_str(nvs_handle_t h, const char* key, const std::string& def)
     return out;
 }
 
-std::uint32_t read_u32(nvs_handle_t h, const char* key, std::uint32_t def)
+[[nodiscard]] std::uint32_t read_u32(nvs_handle_t h, const char* key,
+                                     std::uint32_t def) noexcept
 {
     std::uint32_t v = def;
     nvs_get_u32(h, key, &v);
     return v;
 }
 
-std::int32_t read_i32(nvs_handle_t h, const char* key, std::int32_t def)
+[[nodiscard]] std::int32_t read_i32(nvs_handle_t h, const char* key,
+                                    std::int32_t def) noexcept
 {
     std::int32_t v = def;
     nvs_get_i32(h, key, &v);
     return v;
 }
 
-float read_f32(nvs_handle_t h, const char* key, float def)
+[[nodiscard]] float read_f32(nvs_handle_t h, const char* key,
+                             float def) noexcept
 {
     // NVS has no float type; store as the raw bit pattern via a blob.
     float v = def;
@@ -85,7 +89,8 @@ float read_f32(nvs_handle_t h, const char* key, float def)
     return v;
 }
 
-std::uint8_t read_u8(nvs_handle_t h, const char* key, std::uint8_t def)
+[[nodiscard]] std::uint8_t read_u8(nvs_handle_t h, const char* key,
+                                   std::uint8_t def) noexcept
 {
     std::uint8_t v = def;
     nvs_get_u8(h, key, &v);
@@ -93,7 +98,7 @@ std::uint8_t read_u8(nvs_handle_t h, const char* key, std::uint8_t def)
 }
 
 // Enumerates `map_<ROMID>` keys and loads them into cfg.mappings.
-void load_mappings(nvs_handle_t h, Config& cfg)
+void load_mappings(nvs_handle_t h, Config& cfg) noexcept
 {
     nvs_iterator_t it = nullptr;
     esp_err_t err =
@@ -119,7 +124,7 @@ void load_mappings(nvs_handle_t h, Config& cfg)
 
 }  // namespace
 
-std::string default_ap_ssid()
+std::string default_ap_ssid() noexcept
 {
     std::uint8_t mac[6] = {};
     esp_read_mac(mac, ESP_MAC_WIFI_SOFTAP);
@@ -128,7 +133,7 @@ std::string default_ap_ssid()
     return buf;
 }
 
-esp_err_t config_load(Config& out)
+esp_err_t config_load(Config& out) noexcept
 {
     nvs_handle_t h = 0;
     esp_err_t err = nvs_open(config::kNamespace, NVS_READONLY, &h);
@@ -166,7 +171,7 @@ esp_err_t config_load(Config& out)
     return ESP_OK;
 }
 
-esp_err_t config_save(const Config& cfg)
+esp_err_t config_save(const Config& cfg) noexcept
 {
     nvs_handle_t h = 0;
     esp_err_t err = nvs_open(config::kNamespace, NVS_READWRITE, &h);
@@ -206,7 +211,7 @@ esp_err_t config_save(const Config& cfg)
     return err;
 }
 
-esp_err_t config_reset()
+esp_err_t config_reset() noexcept
 {
     nvs_handle_t h = 0;
     esp_err_t err = nvs_open(config::kNamespace, NVS_READWRITE, &h);
