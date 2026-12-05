@@ -117,12 +117,15 @@ constexpr void append_text(Page& out, std::string_view text) noexcept
 
 // Emits one labelled input row and its inline error. `attributes` is inserted
 // verbatim before `value`, so the caller controls required/minlength/maxlength.
+// A `reveal` row also gets a Show/Hide button; the script toggles the input
+// between password and text without touching its value.
 constexpr void append_input_field(Page& out, ConfigurationErrors const& errors,
                                   ConfigurationField field,
                                   std::string_view name, std::string_view label,
                                   std::string_view type,
                                   std::string_view attributes,
-                                  std::string_view value) noexcept
+                                  std::string_view value,
+                                  bool reveal = false) noexcept
 {
     out += R"html(<label for=")html";
     append_text(out, name);
@@ -145,6 +148,14 @@ constexpr void append_input_field(Page& out, ConfigurationErrors const& errors,
     out += R"html(">
 )html";
     append_field_error(out, errors, field);
+    if (reveal) {
+        out += R"html(<button type="button" class="reveal" data-target=")html";
+        append_text(out, name);
+        out += R"html(" aria-pressed="false" aria-controls=")html";
+        append_text(out, name);
+        out += R"html(">Show</button>
+)html";
+    }
 }
 
 constexpr void append_channel_field(Page& out,
@@ -179,6 +190,7 @@ input,select{width:100%;padding:.4rem;box-sizing:border-box}
 .fixed{margin:.5rem 0 0;color:#555}
 fieldset{margin-top:1rem}
 button{margin-top:1.5rem;padding:.5rem 1.5rem}
+.reveal{width:auto;margin-top:.25rem;padding:.2rem .75rem}
 </style>
 </head>
 <body>
@@ -203,7 +215,7 @@ constexpr void append_access_point_section(
     append_input_field(out, errors, ConfigurationField::kAccessPointPassword,
                        "ap_password", "Password", "password",
                        R"(minlength="8" maxlength="63" required)",
-                       view(access_point.password));
+                       view(access_point.password), /*reveal=*/true);
     append_channel_field(out, errors, access_point.channel);
     out += R"html(<p class="fixed">Clients: one at a time</p>
 )html";
@@ -227,7 +239,7 @@ constexpr void append_station_section(
     append_input_field(out, errors, ConfigurationField::kStationPassword,
                        "sta_password", "Password", "password",
                        R"(minlength="8" maxlength="63")",
-                       view(station.password));
+                       view(station.password), /*reveal=*/true);
     out += "</fieldset>\n";
 }
 
@@ -238,6 +250,22 @@ constexpr std::string_view kScript = R"js((function () {
   'use strict';
   var form = document.getElementById('config');
   if (!form) { return; }
+
+  function bindReveal(button) {
+    var input = document.getElementById(button.getAttribute('data-target'));
+    if (!input) { return; }
+    button.addEventListener('click', function () {
+      var shown = input.type === 'text';
+      input.type = shown ? 'password' : 'text';
+      button.textContent = shown ? 'Show' : 'Hide';
+      button.setAttribute('aria-pressed', shown ? 'false' : 'true');
+    });
+  }
+  var revealButtons = document.querySelectorAll('button.reveal');
+  for (var r = 0; r < revealButtons.length; ++r) {
+    bindReveal(revealButtons[r]);
+  }
+
   form.addEventListener('submit', function (event) {
     var stationSsid = form.elements.namedItem('sta_ssid');
     var stationPassword = form.elements.namedItem('sta_password');
