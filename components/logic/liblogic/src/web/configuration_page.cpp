@@ -109,14 +109,62 @@ constexpr void append_visibility(Page& out, ConfigurationData const& data,
     append_field_error(out, errors, ConfigurationField::kAccessPointVisibility);
 }
 
-}  // namespace
-
-void render_form(ConfigurationData const& data,
-                 ConfigurationErrors const& errors, Page& out) noexcept
+// Appends a string view without requiring a temporary C string.
+constexpr void append_text(Page& out, std::string_view text) noexcept
 {
-    const auto& access_point = data.wifi_.access_point_;
-    const auto& station = data.wifi_.station_;
+    out.append(text.data(), text.size());
+}
 
+// Emits one labelled input row and its inline error. `attributes` is inserted
+// verbatim before `value`, so the caller controls required/minlength/maxlength.
+constexpr void append_input_field(Page& out, ConfigurationErrors const& errors,
+                                  ConfigurationField field,
+                                  std::string_view name, std::string_view label,
+                                  std::string_view type,
+                                  std::string_view attributes,
+                                  std::string_view value) noexcept
+{
+    out += R"html(<label for=")html";
+    append_text(out, name);
+    out += R"html(">)html";
+    append_text(out, label);
+    out += R"html(</label>
+<input id=")html";
+    append_text(out, name);
+    out += R"html(" name=")html";
+    append_text(out, name);
+    out += R"html(" type=")html";
+    append_text(out, type);
+    out += '"';
+    if (!attributes.empty()) {
+        out += ' ';
+        append_text(out, attributes);
+    }
+    out += R"html( value=")html";
+    append_escaped(out, value);
+    out += R"html(">
+)html";
+    append_field_error(out, errors, field);
+}
+
+constexpr void append_channel_field(Page& out,
+                                    ConfigurationErrors const& errors,
+                                    std::uint8_t channel) noexcept
+{
+    out += R"html(<label for="ap_channel">Channel</label>
+<input id="ap_channel" name="ap_channel" type="number" min=")html";
+    append_uint(out, kMinWifiChannel);
+    out += R"html(" max=")html";
+    append_uint(out, kMaxWifiChannel);
+    out += R"html(" required value=")html";
+    append_uint(out, channel);
+    out += R"html(">
+)html";
+    append_field_error(out, errors, ConfigurationField::kAccessPointChannel);
+}
+
+constexpr void append_document_start(Page& out) noexcept
+{
     out += R"html(<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -138,59 +186,54 @@ button{margin-top:1.5rem;padding:.5rem 1.5rem}
 <h1>Thermo configuration</h1>
 <form id="config" method="post" action="/config">
 )html";
+}
+
+constexpr void append_access_point_section(
+    Page& out, ConfigurationData const& data,
+    ConfigurationErrors const& errors) noexcept
+{
+    const auto& access_point = data.wifi_.access_point_;
 
     out += R"html(<fieldset>
 <legend>Access point</legend>
-<label for="ap_ssid">SSID</label>
-<input id="ap_ssid" name="ap_ssid" type="text" maxlength="32" required value=")html";
-    append_escaped(out, view(access_point.ssid));
-    out += R"html(">
 )html";
-    append_field_error(out, errors, ConfigurationField::kAccessPointSsid);
-
-    out += R"html(<label for="ap_password">Password</label>
-<input id="ap_password" name="ap_password" type="password" minlength="8" maxlength="63" required value=")html";
-    append_escaped(out, view(access_point.password));
-    out += R"html(">
-)html";
-    append_field_error(out, errors, ConfigurationField::kAccessPointPassword);
-
-    out += R"html(<label for="ap_channel">Channel</label>
-<input id="ap_channel" name="ap_channel" type="number" min=")html";
-    append_uint(out, kMinWifiChannel);
-    out += R"html(" max=")html";
-    append_uint(out, kMaxWifiChannel);
-    out += R"html(" required value=")html";
-    append_uint(out, access_point.channel);
-    out += R"html(">
-)html";
-    append_field_error(out, errors, ConfigurationField::kAccessPointChannel);
-
+    append_input_field(out, errors, ConfigurationField::kAccessPointSsid,
+                       "ap_ssid", "SSID", "text", R"(maxlength="32" required)",
+                       view(access_point.ssid));
+    append_input_field(out, errors, ConfigurationField::kAccessPointPassword,
+                       "ap_password", "Password", "password",
+                       R"(minlength="8" maxlength="63" required)",
+                       view(access_point.password));
+    append_channel_field(out, errors, access_point.channel);
     out += R"html(<p class="fixed">Clients: one at a time</p>
 )html";
-
     append_visibility(out, data, errors);
+    out += "</fieldset>\n";
+}
 
-    out += R"html(</fieldset>
-<fieldset>
+constexpr void append_station_section(
+    Page& out, ConfigurationData const& data,
+    ConfigurationErrors const& errors) noexcept
+{
+    const auto& station = data.wifi_.station_;
+
+    out += R"html(<fieldset>
 <legend>Station</legend>
 <p>Leave the station SSID empty to run without a Wi-Fi station.</p>
-<label for="sta_ssid">SSID</label>
-<input id="sta_ssid" name="sta_ssid" type="text" maxlength="32" value=")html";
-    append_escaped(out, view(station.ssid));
-    out += R"html(">
 )html";
-    append_field_error(out, errors, ConfigurationField::kStationSsid);
+    append_input_field(out, errors, ConfigurationField::kStationSsid,
+                       "sta_ssid", "SSID", "text", R"(maxlength="32")",
+                       view(station.ssid));
+    append_input_field(out, errors, ConfigurationField::kStationPassword,
+                       "sta_password", "Password", "password",
+                       R"(minlength="8" maxlength="63")",
+                       view(station.password));
+    out += "</fieldset>\n";
+}
 
-    out += R"html(<label for="sta_password">Password</label>
-<input id="sta_password" name="sta_password" type="password" minlength="8" maxlength="63" value=")html";
-    append_escaped(out, view(station.password));
-    out += R"html(">
-)html";
-    append_field_error(out, errors, ConfigurationField::kStationPassword);
-
-    out += R"html(</fieldset>
-<button type="submit">Save</button>
+constexpr void append_document_end(Page& out) noexcept
+{
+    out += R"html(<button type="submit">Save</button>
 </form>
 <script>
 (function () {
@@ -244,6 +287,17 @@ button{margin-top:1.5rem;padding:.5rem 1.5rem}
 </body>
 </html>
 )html";
+}
+
+}  // namespace
+
+void render_form(ConfigurationData const& data,
+                 ConfigurationErrors const& errors, Page& out) noexcept
+{
+    append_document_start(out);
+    append_access_point_section(out, data, errors);
+    append_station_section(out, data, errors);
+    append_document_end(out);
 }
 
 void render_saved(Page& out) noexcept
