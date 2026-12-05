@@ -77,13 +77,14 @@ enum class StationStatus : std::uint8_t {
     connected,
 };
 
-// One consistent view of the station link. `ip` and `rssi` are meaningful only
-// while `status` is `connected`; `disconnect_reason` is meaningful only after
-// a disconnect (`status == down`), and is the ESP-IDF `WIFI_REASON_*` code.
+// One consistent view of the station link. `ip` and
+// `received_signal_strength_indicator` are meaningful only while `status` is
+// `connected`; `disconnect_reason` is meaningful only after a disconnect
+// (`status == down`), and is the ESP-IDF `WIFI_REASON_*` code.
 struct StationSnapshot {
     StationStatus status = StationStatus::down;
     Ipv4AddressText ip;
-    std::int8_t rssi = 0;
+    std::int8_t received_signal_strength_indicator = 0;
     std::uint8_t disconnect_reason = 0;
 };
 

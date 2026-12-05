@@ -342,7 +342,7 @@ StationSnapshot WifiRadio::station_snapshot() const noexcept
             static_cast<std::uint8_t>(packed_ip & 0xFFU));
         wifi_ap_record_t record{};
         if (esp_wifi_sta_get_ap_info(&record) == ESP_OK) {
-            snapshot.rssi = record.rssi;
+            snapshot.received_signal_strength_indicator = record.rssi;
         }
     } else if (status == StationStatus::down) {
         snapshot.status = StationStatus::down;

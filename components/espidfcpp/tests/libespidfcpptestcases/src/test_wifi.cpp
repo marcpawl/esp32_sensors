@@ -546,7 +546,7 @@ TEST_CASE("espidfcpp WifiRadio: station snapshot follows the link",
     snapshot = radio.station_snapshot();
     TEST_ASSERT_TRUE(snapshot.status == StationStatus::connected);
     TEST_ASSERT_EQUAL_STRING("192.168.1.20", snapshot.ip.c_str());
-    TEST_ASSERT_EQUAL_INT8(-42, snapshot.rssi);
+    TEST_ASSERT_EQUAL_INT8(-42, snapshot.received_signal_strength_indicator);
 
     thermo::wifi_stub::deliver_station_disconnected(15);
     radio.handle_wifi_event_for_test(WIFI_EVENT_STA_DISCONNECTED, 15);
