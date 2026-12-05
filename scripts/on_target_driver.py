@@ -89,13 +89,19 @@ def run_capture(
     pass_sentinel: str,
     fail_sentinel: str,
     timeout_seconds: float,
+    expect_fatal: str | None = None,
 ) -> int:
     """Reset the board, then read until a sentinel, a panic, or the deadline.
 
-    Returns 0 for the pass sentinel and 1 for the fail sentinel, a fatal
-    firmware error, an unopenable port, or the deadline. A fatal line wins
-    over a sentinel on the same line, so a restarted suite cannot turn a
-    crash into a pass.
+    In normal mode, returns 0 for the pass sentinel and 1 for the fail
+    sentinel, a fatal firmware error, an unopenable port, or the deadline. A
+    fatal line wins over a sentinel on the same line, so a restarted suite
+    cannot turn a crash into a pass.
+
+    With `expect_fatal`, the run succeeds only when a fatal line contains that
+    text. Any other fatal line, a pass sentinel (meaning the expected abort
+    never fired), the fail sentinel, or the deadline fails. This is the death
+    tests' mode.
     """
     if serial is None:
         print(
@@ -124,6 +130,27 @@ def run_capture(
                 continue
             text = line.decode(errors="replace").rstrip("\r\n")
             print(text, flush=True)
+            if expect_fatal is not None:
+                if is_fatal(text):
+                    if expect_fatal in text:
+                        return 0
+                    print(
+                        "test.py: unexpected fatal firmware error: "
+                        f"{text}",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    return 1
+                if pass_sentinel in text:
+                    print(
+                        "test.py: the expected fatal error did not appear",
+                        file=sys.stderr,
+                        flush=True,
+                    )
+                    return 1
+                if fail_sentinel in text:
+                    return 1
+                continue
             if is_fatal(text):
                 print(
                     f"test.py: fatal firmware error: {text}",

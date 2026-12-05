@@ -109,14 +109,18 @@ class _FakeSerialModule:
 class CaptureTests(unittest.TestCase):
     """`run_capture` — the exit status the drivers return."""
 
-    def run_capture(self, lines, timeout=5.0):
+    def run_capture(self, lines, timeout=5.0, expect_fatal=None):
         fake = _FakeSerialModule(lines)
         with mock.patch.object(on_target_driver, "serial", fake):
             with redirect_stdout(io.StringIO()), redirect_stderr(
                 io.StringIO()
             ):
                 return on_target_driver.run_capture(
-                    "fake", "SUITE: PASS", "SUITE: FAIL", timeout
+                    "fake",
+                    "SUITE: PASS",
+                    "SUITE: FAIL",
+                    timeout,
+                    expect_fatal=expect_fatal,
                 )
 
     def test_a_pass_sentinel_succeeds(self):
@@ -147,6 +151,44 @@ class CaptureTests(unittest.TestCase):
 
     def test_no_output_times_out(self):
         self.assertEqual(self.run_capture([], timeout=0.0), 1)
+
+    def test_the_expected_fatal_line_succeeds(self):
+        line = (
+            b"assert failed: wifi.cpp:42 "
+            b"(the SoftAP stopped unexpectedly)\n"
+        )
+        self.assertEqual(
+            self.run_capture(
+                [line], expect_fatal="SoftAP stopped unexpectedly"
+            ),
+            0,
+        )
+
+    def test_an_unexpected_fatal_line_fails(self):
+        line = b"assert failed: other.cpp:7 (something else)\n"
+        self.assertEqual(
+            self.run_capture(
+                [line], expect_fatal="SoftAP stopped unexpectedly"
+            ),
+            1,
+        )
+
+    def test_a_pass_sentinel_without_a_fatal_line_fails(self):
+        self.assertEqual(
+            self.run_capture(
+                [b"SUITE: PASS\n"],
+                expect_fatal="SoftAP stopped unexpectedly",
+            ),
+            1,
+        )
+
+    def test_the_expected_fatal_times_out_without_a_line(self):
+        self.assertEqual(
+            self.run_capture(
+                [], timeout=0.0, expect_fatal="SoftAP stopped unexpectedly"
+            ),
+            1,
+        )
 
 
 if __name__ == "__main__":
