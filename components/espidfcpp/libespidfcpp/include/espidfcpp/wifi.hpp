@@ -103,7 +103,17 @@ class WifiRadio {
     // Test-only: replay one WiFi event synchronously. The standalone death
     // tests do not run the FreeRTOS scheduler, so a posted event never reaches
     // the handler; this method shares the handler's logic without the queue.
-    void handle_wifi_event_for_test(std::int32_t event_id) noexcept;
+    // `reason` is used by `WIFI_EVENT_STA_DISCONNECTED` and ignored otherwise.
+    void handle_wifi_event_for_test(std::int32_t event_id,
+                                    std::uint8_t reason = 0) noexcept;
+
+    // Test-only: replay a got-IP event with the given dotted quad.
+    void handle_ip_event_for_test(std::uint8_t a, std::uint8_t b,
+                                  std::uint8_t c, std::uint8_t d) noexcept;
+
+    // The station's current link state, IPv4 address, RSSI, and last
+    // disconnect reason. Safe to call from any task.
+    [[nodiscard]] StationSnapshot station_snapshot() const noexcept;
 
     // Are we currently connected and acting as a station?
     [[nodiscard]] constexpr bool is_station_active_() const noexcept
@@ -124,7 +134,10 @@ class WifiRadio {
         bool access_point_was_running) noexcept;
 
     // The esp_event callback and the test-only replay path both land here.
-    void handle_wifi_event(std::int32_t event_id) noexcept;
+    void handle_wifi_event(char const* base, std::int32_t event_id,
+                           void* data) noexcept;
+    // Records a successful DHCP result for the current driver epoch.
+    void station_got_ip(std::uint32_t packed_ip) noexcept;
     // `base` is `esp_event_base_t` (a `const char*`); spelling it directly
     // avoids making every consumer of this public header include esp_event.h.
     static void wifi_event_handler(void* arg, const char* base,
@@ -141,6 +154,15 @@ class WifiRadio {
     std::atomic<bool> ap_ready_{false};
     std::atomic<bool> ap_transition_{false};
     std::atomic<bool> ap_monitor_armed_{false};
+    // Station link state. `station_epoch_` advances every time the driver is
+    // restarted, so a `connected` result from an earlier session is never
+    // reported as current. `station_ip_` packs the four octets and is zero
+    // until DHCP completes.
+    std::atomic<StationStatus> station_status_{StationStatus::down};
+    std::atomic<std::uint32_t> station_epoch_{0};
+    std::atomic<std::uint32_t> station_connected_epoch_{0};
+    std::atomic<std::uint32_t> station_ip_{0};
+    std::atomic<std::uint8_t> station_disconnect_reason_{0};
     bool event_handler_registered_{false};
 };
 

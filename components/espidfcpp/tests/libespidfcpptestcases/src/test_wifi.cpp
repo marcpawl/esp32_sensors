@@ -31,6 +31,7 @@ using thermo::espidfcpp::AccessPointConfig;
 using thermo::espidfcpp::SsidPresence;
 using thermo::espidfcpp::SsidVisibility;
 using thermo::espidfcpp::StationConfig;
+using thermo::espidfcpp::StationStatus;
 using thermo::espidfcpp::WifiRadio;
 
 AccessPointConfig make_ap_config()
@@ -518,4 +519,92 @@ TEST_CASE("espidfcpp WifiRadio: a failed connect is not enabled",
     thermo::wifi_stub::clear_failures();
     TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
     TEST_ASSERT_EQUAL_INT(WIFI_MODE_AP, thermo::wifi_stub::state().mode);
+}
+
+TEST_CASE("espidfcpp WifiRadio: station snapshot follows the link",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_TRUE(radio.station_snapshot().status == StationStatus::down);
+
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    TEST_ASSERT_TRUE(radio.station_snapshot().status ==
+                     StationStatus::connecting);
+
+    // Association alone is not a usable link.
+    thermo::wifi_stub::deliver_station_connected();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_STA_CONNECTED);
+    auto snapshot = radio.station_snapshot();
+    TEST_ASSERT_TRUE(snapshot.status == StationStatus::connecting);
+    TEST_ASSERT_TRUE(snapshot.ip.empty());
+
+    thermo::wifi_stub::set_station_rssi(-42);
+    thermo::wifi_stub::deliver_station_got_ip(192, 168, 1, 20);
+    radio.handle_ip_event_for_test(192, 168, 1, 20);
+    snapshot = radio.station_snapshot();
+    TEST_ASSERT_TRUE(snapshot.status == StationStatus::connected);
+    TEST_ASSERT_EQUAL_STRING("192.168.1.20", snapshot.ip.c_str());
+    TEST_ASSERT_EQUAL_INT8(-42, snapshot.rssi);
+
+    thermo::wifi_stub::deliver_station_disconnected(15);
+    radio.handle_wifi_event_for_test(WIFI_EVENT_STA_DISCONNECTED, 15);
+    snapshot = radio.station_snapshot();
+    TEST_ASSERT_TRUE(snapshot.status == StationStatus::down);
+    TEST_ASSERT_TRUE(snapshot.ip.empty());
+    TEST_ASSERT_EQUAL_UINT8(15, snapshot.disconnect_reason);
+}
+
+TEST_CASE("espidfcpp WifiRadio: a station restart clears the old link",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    thermo::wifi_stub::deliver_station_got_ip(10, 0, 0, 7);
+    radio.handle_ip_event_for_test(10, 0, 0, 7);
+    TEST_ASSERT_TRUE(radio.station_snapshot().status ==
+                     StationStatus::connected);
+
+    // Restarting the station stops and restarts the driver, so the address
+    // from the previous session must not be reported.
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    auto const snapshot = radio.station_snapshot();
+    TEST_ASSERT_TRUE(snapshot.status == StationStatus::connecting);
+    TEST_ASSERT_TRUE(snapshot.ip.empty());
+}
+
+TEST_CASE("espidfcpp WifiRadio: an all-zero got-IP is not connected",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    radio.handle_wifi_event_for_test(WIFI_EVENT_STA_CONNECTED);
+    radio.handle_ip_event_for_test(0, 0, 0, 0);
+
+    auto const snapshot = radio.station_snapshot();
+    TEST_ASSERT_TRUE(snapshot.status == StationStatus::connecting);
+    TEST_ASSERT_TRUE(snapshot.ip.empty());
+}
+
+TEST_CASE("espidfcpp WifiRadio: an AP restart clears station readiness",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    thermo::wifi_stub::deliver_station_got_ip(192, 168, 1, 21);
+    radio.handle_ip_event_for_test(192, 168, 1, 21);
+    TEST_ASSERT_TRUE(radio.station_snapshot().status ==
+                     StationStatus::connected);
+
+    // Starting the AP again restarts the driver, which drops the station.
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
+    TEST_ASSERT_TRUE(radio.station_snapshot().status == StationStatus::down);
 }

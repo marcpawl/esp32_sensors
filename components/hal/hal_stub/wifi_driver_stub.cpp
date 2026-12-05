@@ -85,6 +85,35 @@ void deliver_ap_stop() noexcept
     apply_ap_stop();
 }
 
+void deliver_station_connected() noexcept
+{
+    ++mutable_state().sta_connected_events;
+}
+
+void deliver_station_disconnected(std::uint8_t reason) noexcept
+{
+    State& state = mutable_state();
+    ++state.sta_disconnected_events;
+    state.station_netif_up = false;
+    state.station_ip_info = {};
+    state.station_disconnect_reason = reason;
+}
+
+void deliver_station_got_ip(std::uint8_t a, std::uint8_t b, std::uint8_t c,
+                            std::uint8_t d) noexcept
+{
+    State& state = mutable_state();
+    ++state.sta_got_ip_events;
+    state.station_netif_up = true;
+    state.station_ip_info = {};
+    state.station_ip_info.ip.addr = ESP_IP4TOADDR(a, b, c, d);
+}
+
+void set_station_rssi(std::int8_t rssi) noexcept
+{
+    mutable_state().station_rssi = rssi;
+}
+
 void reset() noexcept
 {
     mutable_state() = State{};
@@ -284,6 +313,20 @@ extern "C" esp_err_t esp_wifi_connect(void)
     return state.connect_fails ? ESP_FAIL : ESP_OK;
 }
 
+extern "C" esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t* ap_info)
+{
+    if (ap_info == nullptr) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.get_sta_ap_info_calls;
+    if (!state.station_netif_up) {
+        return ESP_ERR_WIFI_NOT_CONNECT;
+    }
+    ap_info->rssi = state.station_rssi;
+    return ESP_OK;
+}
+
 extern "C" esp_netif_t* esp_netif_create_default_wifi_ap(void)
 {
     auto& state = thermo::wifi_stub::mutable_state();
@@ -378,7 +421,7 @@ extern "C" bool esp_netif_is_netif_up(esp_netif_t* esp_netif)
     }
     if (esp_netif ==
         reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::station_netif)) {
-        return false;
+        return state.station_netif_up;
     }
     return false;
 }
@@ -418,6 +461,7 @@ extern "C" esp_err_t esp_netif_get_ip_info(esp_netif_t* esp_netif,
     }
     if (esp_netif ==
         reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::station_netif)) {
+        *ip_info = thermo::wifi_stub::mutable_state().station_ip_info;
         return ESP_OK;
     }
     return ESP_ERR_INVALID_ARG;

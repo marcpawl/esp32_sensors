@@ -44,14 +44,20 @@ using Ipv4AddressText = utility::static_string<kMaxIpv4TextLength>;
         if (i != 0) {
             out.push_back('.');
         }
-        // An octet is at most 255, so three digit slots suffice.
+        std::uint8_t value = octets[i];
+        if (value == 0) {
+            out.push_back('0');
+            continue;
+        }
+        // An octet is at most 255, so three digit slots suffice. The count
+        // bound is explicit so the analyzer can see the write is in range.
         char digits[3]{};
         std::size_t count = 0;
-        std::uint8_t value = octets[i];
-        do {
-            digits[count++] = static_cast<char>('0' + value % 10);
+        while (value != 0 && count < 3) {
+            digits[count] = static_cast<char>('0' + value % 10);
+            ++count;
             value = static_cast<std::uint8_t>(value / 10);
-        } while (value != 0);
+        }
         while (count > 0) {
             out.push_back(digits[--count]);
         }
@@ -62,6 +68,24 @@ using Ipv4AddressText = utility::static_string<kMaxIpv4TextLength>;
 enum class SsidVisibility : std::uint8_t { hidden = 0, visible };
 
 enum class SsidPresence : std::uint8_t { absent = 0, present };
+
+// The station's link state. `connecting` covers association, the WPA
+// handshake, and DHCP; `connected` means an IPv4 address was acquired.
+enum class StationStatus : std::uint8_t {
+    down = 0,
+    connecting,
+    connected,
+};
+
+// One consistent view of the station link. `ip` and `rssi` are meaningful only
+// while `status` is `connected`; `disconnect_reason` is meaningful only after
+// a disconnect (`status == down`), and is the ESP-IDF `WIFI_REASON_*` code.
+struct StationSnapshot {
+    StationStatus status = StationStatus::down;
+    Ipv4AddressText ip;
+    std::int8_t rssi = 0;
+    std::uint8_t disconnect_reason = 0;
+};
 
 // The persisted and driver-facing SoftAP configuration. `max_connections` is
 // the number of clients the AP may serve at once.

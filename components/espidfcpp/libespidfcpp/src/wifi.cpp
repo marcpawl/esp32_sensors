@@ -100,6 +100,16 @@ void make_station_config(StationConfig const& config,
                  config.password.data(), sizeof(out.sta.password) - 1);
 }
 
+// Packs the four address octets into one value, so the snapshot can publish
+// the address with a single atomic store.
+[[nodiscard]] std::uint32_t pack_ipv4(esp_ip4_addr_t address) noexcept
+{
+    return (static_cast<std::uint32_t>(esp_ip4_addr1(&address)) << 24U) |
+           (static_cast<std::uint32_t>(esp_ip4_addr2(&address)) << 16U) |
+           (static_cast<std::uint32_t>(esp_ip4_addr3(&address)) << 8U) |
+           static_cast<std::uint32_t>(esp_ip4_addr4(&address));
+}
+
 // Stops the driver if it is running. A driver that was never started (or is
 // already stopping) is not an error.
 [[nodiscard]] esp_err_t stop_driver() noexcept
@@ -129,12 +139,20 @@ WifiRadio::~WifiRadio() noexcept
     // An intentional teardown must never look like a dead AP.
     disarm_ap_monitor();
     if (event_handler_registered_) {
-        esp_err_t const err = esp_event_handler_unregister(
+        esp_err_t err = esp_event_handler_unregister(
             WIFI_EVENT, ESP_EVENT_ANY_ID, &WifiRadio::wifi_event_handler);
         if (err != ESP_OK) {
             ESP_LOGE(kTag, "WiFi event handler unregister failed: %s",
                      esp_err_to_name(err));
             assert(false && "the WiFi event handler could not be removed");
+            std::abort();
+        }
+        err = esp_event_handler_unregister(IP_EVENT, ESP_EVENT_ANY_ID,
+                                           &WifiRadio::wifi_event_handler);
+        if (err != ESP_OK) {
+            ESP_LOGE(kTag, "IP event handler unregister failed: %s",
+                     esp_err_to_name(err));
+            assert(false && "the IP event handler could not be removed");
             std::abort();
         }
         event_handler_registered_ = false;
@@ -212,6 +230,14 @@ void WifiRadio::init() noexcept
                          esp_err_to_name(err));
                 abort();
             }
+            err = esp_event_handler_register(IP_EVENT, ESP_EVENT_ANY_ID,
+                                             &WifiRadio::wifi_event_handler,
+                                             this);
+            if (err != ESP_OK) {
+                ESP_LOGE(kTag, "IP event handler register failed: %s",
+                         esp_err_to_name(err));
+                abort();
+            }
             event_handler_registered_ = true;
         }
         initialized_ = InterfaceState::active;
@@ -221,13 +247,24 @@ void WifiRadio::init() noexcept
 void WifiRadio::wifi_event_handler(void* arg, const char* base,
                                    std::int32_t event_id, void* data) noexcept
 {
-    (void)base;
-    (void)data;
-    static_cast<WifiRadio*>(arg)->handle_wifi_event(event_id);
+    static_cast<WifiRadio*>(arg)->handle_wifi_event(base, event_id, data);
 }
 
-void WifiRadio::handle_wifi_event(std::int32_t event_id) noexcept
+void WifiRadio::handle_wifi_event(char const* base, std::int32_t event_id,
+                                  void* data) noexcept
 {
+    if (base == IP_EVENT) {
+        if (event_id == IP_EVENT_STA_GOT_IP && data != nullptr) {
+            auto const* const got_ip =
+                static_cast<ip_event_got_ip_t const*>(data);
+            station_got_ip(pack_ipv4(got_ip->ip_info.ip));
+        }
+        return;
+    }
+    if (base != WIFI_EVENT) {
+        return;
+    }
+
     if (event_id == WIFI_EVENT_AP_START) {
         // A start that arrives after the AP was intentionally disabled is a
         // leftover from the driver stop; it must not re-arm the monitor.
@@ -245,12 +282,96 @@ void WifiRadio::handle_wifi_event(std::int32_t event_id) noexcept
             assert(false && "the SoftAP stopped unexpectedly");
             std::abort();
         }
+    } else if (event_id == WIFI_EVENT_STA_START) {
+        if (station_enabled_ == InterfaceState::active &&
+            station_status_.load(std::memory_order_acquire) !=
+                StationStatus::connected) {
+            station_status_.store(StationStatus::connecting,
+                                  std::memory_order_release);
+        }
+    } else if (event_id == WIFI_EVENT_STA_CONNECTED) {
+        // Association precedes DHCP, so any address from an earlier link is
+        // stale and the link is not usable until `GOT_IP` arrives.
+        station_ip_.store(0, std::memory_order_release);
+        station_status_.store(StationStatus::connecting,
+                              std::memory_order_release);
+    } else if (event_id == WIFI_EVENT_STA_DISCONNECTED) {
+        std::uint8_t reason = 0;
+        if (data != nullptr) {
+            reason =
+                static_cast<wifi_event_sta_disconnected_t const*>(data)->reason;
+        }
+        station_status_.store(StationStatus::down, std::memory_order_release);
+        station_connected_epoch_.store(0, std::memory_order_release);
+        station_ip_.store(0, std::memory_order_release);
+        station_disconnect_reason_.store(reason, std::memory_order_release);
     }
 }
 
-void WifiRadio::handle_wifi_event_for_test(std::int32_t event_id) noexcept
+void WifiRadio::station_got_ip(std::uint32_t packed_ip) noexcept
 {
-    handle_wifi_event(event_id);
+    if (packed_ip == 0) {
+        // An all-zero address is not a usable link; keep the station in the
+        // connecting state rather than reporting a bogus connection.
+        return;
+    }
+    std::uint32_t const epoch = station_epoch_.load(std::memory_order_acquire);
+    station_ip_.store(packed_ip, std::memory_order_release);
+    station_disconnect_reason_.store(0, std::memory_order_release);
+    station_connected_epoch_.store(epoch, std::memory_order_release);
+    station_status_.store(StationStatus::connected, std::memory_order_release);
+}
+
+StationSnapshot WifiRadio::station_snapshot() const noexcept
+{
+    StationSnapshot snapshot;
+    std::uint32_t const epoch = station_epoch_.load(std::memory_order_acquire);
+    StationStatus const status =
+        station_status_.load(std::memory_order_acquire);
+    std::uint32_t const packed_ip = station_ip_.load(std::memory_order_acquire);
+    std::uint32_t const connected_epoch =
+        station_connected_epoch_.load(std::memory_order_acquire);
+
+    if (status == StationStatus::connected && connected_epoch == epoch &&
+        packed_ip != 0) {
+        snapshot.status = StationStatus::connected;
+        snapshot.ip = format_ipv4_address(
+            static_cast<std::uint8_t>((packed_ip >> 24U) & 0xFFU),
+            static_cast<std::uint8_t>((packed_ip >> 16U) & 0xFFU),
+            static_cast<std::uint8_t>((packed_ip >> 8U) & 0xFFU),
+            static_cast<std::uint8_t>(packed_ip & 0xFFU));
+        wifi_ap_record_t record{};
+        if (esp_wifi_sta_get_ap_info(&record) == ESP_OK) {
+            snapshot.rssi = record.rssi;
+        }
+    } else if (status == StationStatus::down) {
+        snapshot.status = StationStatus::down;
+        snapshot.disconnect_reason =
+            station_disconnect_reason_.load(std::memory_order_acquire);
+    } else {
+        snapshot.status = StationStatus::connecting;
+    }
+    return snapshot;
+}
+
+void WifiRadio::handle_wifi_event_for_test(std::int32_t event_id,
+                                           std::uint8_t reason) noexcept
+{
+    wifi_event_sta_disconnected_t disconnected{};
+    disconnected.reason = reason;
+    void* const data = event_id == WIFI_EVENT_STA_DISCONNECTED
+                           ? static_cast<void*>(&disconnected)
+                           : nullptr;
+    handle_wifi_event(WIFI_EVENT, event_id, data);
+}
+
+void WifiRadio::handle_ip_event_for_test(std::uint8_t a, std::uint8_t b,
+                                         std::uint8_t c,
+                                         std::uint8_t d) noexcept
+{
+    ip_event_got_ip_t got_ip{};
+    got_ip.ip_info.ip.addr = ESP_IP4TOADDR(a, b, c, d);
+    handle_wifi_event(IP_EVENT, IP_EVENT_STA_GOT_IP, &got_ip);
 }
 
 void WifiRadio::disarm_ap_monitor() noexcept
@@ -392,6 +513,8 @@ esp_err_t WifiRadio::start_station(StationConfig const& config) noexcept
         ESP_LOGE(kTag, "station connect failed: %s", esp_err_to_name(err));
         return err;
     }
+    station_disconnect_reason_.store(0, std::memory_order_release);
+    station_status_.store(StationStatus::connecting, std::memory_order_release);
     ESP_LOGI(kTag, "station connecting to '%s'", config.ssid.data());
     return ESP_OK;
 }
@@ -433,6 +556,14 @@ esp_err_t WifiRadio::apply_interfaces(
     // from the final one when it arrives.
     ap_ready_.store(false, std::memory_order_release);
     ap_transition_.store(access_point_was_running, std::memory_order_release);
+    // The driver restart also tears down any station link. Advancing the epoch
+    // makes a `connected` result from the previous session stale, so it can
+    // never be reported as current.
+    station_epoch_.fetch_add(1, std::memory_order_acq_rel);
+    station_status_.store(StationStatus::down, std::memory_order_release);
+    station_connected_epoch_.store(0, std::memory_order_release);
+    station_ip_.store(0, std::memory_order_release);
+    station_disconnect_reason_.store(0, std::memory_order_release);
     // The driver only accepts a mode change while stopped.
     esp_err_t err = stop_driver();
     if (err != ESP_OK) {
