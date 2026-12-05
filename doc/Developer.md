@@ -330,18 +330,19 @@ base ESP-IDF image moves), publish a new image under a **new** date-stamped tag
 — never move an existing tag, since CI and every developer pin it:
 
 ```console
-# 1. Build locally from the committed Dockerfile.
+# 1. Build locally from the committed Dockerfile. The context is `docker/`,
+#    the same as compose's `build.context: .`; the repo root has no Dockerfile.
 $ docker build \
     --build-arg UID=1000 --build-arg GID=1000 --build-arg DIALOUT_GID=20 \
-    -t marcpawl/esp-idf:YYYYMMDD .
+    -t marcpawl/esp-idf:YYYYMMDD -f docker/Dockerfile docker
 
 # 2. Sanity-check it (build, tests, format and Python style in the container).
 $ docker run --rm -v "$PWD:/project" -w /project marcpawl/esp-idf:YYYYMMDD \
     bash -lc 'python3 -m pycodestyle --version && ./scripts/dev.py build'
 
 # 3. Publish, then bump the tag in exactly two places:
-#      docker-compose.yml  (image: ...)
-#      scripts/dev.py      (DEV_IMAGE)
+#      docker/docker-compose.yml  (image: ...)
+#      scripts/dev.py             (DEV_IMAGE)
 $ docker push marcpawl/esp-idf:YYYYMMDD
 ```
 
@@ -356,7 +357,7 @@ To try a Dockerfile change without touching the pinned image, build it under a
 throwaway tag and run it directly with the compose service's mounts:
 
 ```console
-$ ./scripts/dev.py image            # docker build -t esp32-sensors-dev:local .
+$ ./scripts/dev.py image            # docker build -f docker/Dockerfile -t esp32-sensors-dev:local docker
 $ docker run --rm -it --init -v "$PWD:/project" -v /dev:/dev \
     -u "$(id -u):$(id -g)" --group-add "$(getent group dialout | cut -d: -f3)" \
     esp32-sensors-dev:local bash -l

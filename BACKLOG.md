@@ -1,7 +1,5 @@
 # Agents do not execute this, until instructed by a HUMAN.
 
-Is .dockerignore still needed?
-
 SoftSwitch should be in its own library
 
 Add test for espidfcpp::Switch
