@@ -1,0 +1,6 @@
+# Wokwi configuration for the consolidated ESP32-S3 test suite.
+# Reference: https://docs.wokwi.com/vscode/project-config
+[wokwi]
+version = 1
+firmware = '../unit-tests/unit-tests-esp32/build_esp32s3/flasher_args.json'
+elf = '../unit-tests/unit-tests-esp32/build_esp32s3/unit-tests-esp32.elf'
