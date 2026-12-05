@@ -50,6 +50,17 @@ Behaviour the help text does not explain:
   is not included: `test-linux` only discovers suites under `tests/` and
   `unit-tests/`, while `wifi_hwsim` is an executable, so it would repeat the
   same suites.
+- `git ship [--dry-run]` runs on the host and re-executes in the container
+  with a token from `GH_TOKEN`, `GITHUB_TOKEN`, or `gh auth token`. It reads
+  `.git/commit_msg.txt`, `.git/pr_title.txt`, and `.git/pr_body.md`, and
+  refuses unless all three are valid. It fetches `origin/v0.1`, creates
+  `devpy/<subject-slug>` when the branch is protected, stages with
+  `git add -A`, commits with `-F`, and pushes with `-u`; a clean index
+  skips the commit but still pushes. It then checks and repairs the merge
+  settings, creates a draft or updates the open pull request, appends the
+  `pull_request:` trailer, marks the request ready, and deletes the files
+  only after success. `--dry-run` is read-only and prints the branch point,
+  commits, pull request state, and file states.
 - `git remove stale branches` runs on the host. It fetches and prunes
   `origin`, then refuses to continue unless local `v0.1` and `origin/v0.1`
   are identical, explaining whether local is ahead, behind, or diverged.
@@ -100,8 +111,8 @@ Behaviour the help text does not explain:
 ## Output
 
 `build`, `build --analyzer`, `clang-tidy`, `format`, `format-check`,
-`format-check-staged`, `pycodestyle`, `test-linux`, `test-esp32` and
-`self-check` follow one output contract:
+`format-check-staged`, `pycodestyle`, `test-linux`, `test-esp32`,
+`self-check`, and `git ship` follow one output contract:
 
 - **Success is one line**: `build: ok (6 projects, 1:13)`,
   `clang-tidy: ok (104 sources, 2:31)`, `self-check: ok (523 tests, 10s)`.
