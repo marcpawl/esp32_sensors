@@ -258,6 +258,19 @@ $ ./scripts/dev.py wifi \
     sleep 2 && iw dev wlan0 station dump && iw dev wlan1 link"
 ```
 
+To run the integration check, which also kills hostapd behind the wrapper's
+back to exercise the AP liveness monitor, use its driver:
+
+```console
+$ ./scripts/dev.py wifi \
+    "python3 components/simulator/exe/wifi_hwsim/test.py"
+```
+
+The test cleans hostapd, wpa_supplicant, and the scratch directory before
+each mode. Normal mode must exit 0 with `radio up`; death mode must abort
+with `SoftAP stopped unexpectedly`. The virtual radios may make the host
+network manager offer the test AP; that is expected and needs no connection.
+
 ### Debugging the firmware (JTAG)
 
 The board has two USB ports, and they do different jobs:

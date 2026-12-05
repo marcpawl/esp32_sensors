@@ -93,10 +93,11 @@ class WifiRadio {
     //
     // The monitor is event-driven: `AP_START` arms it, and `AP_STOP` while the
     // AP was ready and no intentional driver transition is in progress aborts.
-    // An intentional stop raises the transition flag; the next `AP_START`
-    // clears it, and a mode without an AP clears it immediately. A start that
-    // fails before `AP_START` leaves the AP down without an `AP_STOP`; the
-    // readiness wait is the backstop for that path, not the monitor.
+    // An intentional stop raises the transition flag; the readiness wait
+    // clears it after the settle window, and a mode without an AP clears it
+    // immediately. A start that fails before `AP_START` leaves the AP down
+    // without an `AP_STOP`; the readiness wait is the backstop for that path,
+    // not the monitor.
     void disarm_ap_monitor() noexcept;
 
     // Test-only: replay one WiFi event synchronously. The standalone death
