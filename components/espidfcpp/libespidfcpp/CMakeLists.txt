@@ -28,7 +28,21 @@
 # headers. Its software driver is the default; the opt-in `wifi_hwsim` project
 # selects `hal_hwsim` instead with `THERMO_WIFI_BACKEND=HWSIM`.
 
+set(ESPIDFCPP_SRCS
+    "src/http_server.cpp"
+    "src/interrupt_handle.cpp"
+    "src/led.cpp"
+    "src/mutex.cpp"
+    "src/nvs.cpp"
+    "src/switch.cpp"
+    "src/task.cpp"
+    "src/wifi.cpp"
+)
+
 if(IDF_TARGET STREQUAL "linux")
+    # esp_wifi is empty on linux, so the WIFI_EVENT base needs one definition
+    # that is not duplicated by a HAL backend.
+    list(APPEND ESPIDFCPP_SRCS "src/wifi_event_linux.cpp")
     set(GPIO_DEPENDENCY hal_stub)
     if(THERMO_WIFI_BACKEND STREQUAL "HWSIM")
         set(WIFI_DEPENDENCY hal_hwsim)
@@ -42,14 +56,7 @@ endif()
 
 idf_component_register(
     SRCS
-        "src/http_server.cpp"
-        "src/interrupt_handle.cpp"
-        "src/led.cpp"
-        "src/mutex.cpp"
-        "src/nvs.cpp"
-        "src/switch.cpp"
-        "src/task.cpp"
-        "src/wifi.cpp"
+        ${ESPIDFCPP_SRCS}
     INCLUDE_DIRS
         "include"
     REQUIRES

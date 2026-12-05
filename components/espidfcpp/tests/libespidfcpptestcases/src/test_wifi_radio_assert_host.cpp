@@ -66,3 +66,31 @@ TEST_CASE("espidfcpp WifiRadio: a disconnect while stopping aborts",
     TEST_ASSERT_TRUE(assert_test_support::assert_program_aborted(
         assert_program(), "stop_station_disconnect_failure"));
 }
+
+TEST_CASE("espidfcpp WifiRadio: waiting without an AP aborts",
+          "[espidfcpp_wifi][assert]")
+{
+    TEST_ASSERT_TRUE(assert_test_support::assert_program_aborted(
+        assert_program(), "wait_without_ap"));
+}
+
+TEST_CASE("espidfcpp WifiRadio: a suppressed AP start aborts the wait",
+          "[espidfcpp_wifi][assert]")
+{
+    TEST_ASSERT_TRUE(assert_test_support::assert_program_aborted(
+        assert_program(), "wait_suppressed_start"));
+}
+
+TEST_CASE("espidfcpp WifiRadio: DHCP not started aborts the wait",
+          "[espidfcpp_wifi][assert]")
+{
+    TEST_ASSERT_TRUE(assert_test_support::assert_program_aborted(
+        assert_program(), "wait_dhcp_not_started"));
+}
+
+TEST_CASE("espidfcpp WifiRadio: a zero-timeout wait aborts before settling",
+          "[espidfcpp_wifi][assert]")
+{
+    TEST_ASSERT_TRUE(assert_test_support::assert_program_aborted(
+        assert_program(), "wait_before_settle"));
+}

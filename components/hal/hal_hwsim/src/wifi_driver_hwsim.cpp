@@ -7,6 +7,7 @@
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #include "esp_err.h"
+#include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_wifi_default.h"
@@ -116,6 +117,15 @@ State& mutable_state() noexcept
     return result;
 }
 
+void post_wifi_event(std::int32_t event_id) noexcept
+{
+    esp_err_t const err = esp_event_post(WIFI_EVENT, event_id, nullptr, 0, 0);
+    if (err != ESP_OK) {
+        ESP_LOGW(kTag, "could not post WiFi event %d: %s",
+                 static_cast<int>(event_id), esp_err_to_name(err));
+    }
+}
+
 [[nodiscard]] Result stop_access_point() noexcept
 {
     State& state = mutable_state();
@@ -129,6 +139,7 @@ State& mutable_state() noexcept
         ESP_LOGW(kTag, "hostapd did not stop cleanly");
     }
     state.access_point_running = Active::inactive;
+    post_wifi_event(WIFI_EVENT_AP_STOP);
     return Result::success;
 }
 
@@ -193,6 +204,7 @@ State& mutable_state() noexcept
     vTaskDelay(pdMS_TO_TICKS(300));
     state.access_point_running = Active::active;
     ++state.access_point_starts;
+    post_wifi_event(WIFI_EVENT_AP_START);
     return Result::success;
 }
 
@@ -370,9 +382,15 @@ extern "C" esp_err_t esp_wifi_set_mode(wifi_mode_t mode)
 
 extern "C" esp_err_t esp_wifi_start(void)
 {
-    if (thermo::hwsim::detail::mutable_state().initialized ==
-        thermo::hwsim::Active::inactive) {
+    auto const& state = thermo::hwsim::detail::mutable_state();
+    if (state.initialized == thermo::hwsim::Active::inactive) {
         return ESP_ERR_WIFI_NOT_INIT;
+    }
+    // `esp_wifi_stop` leaves the daemons running (the wrapper's next
+    // `set_mode` decides what survives), so a still-running AP must report its
+    // start again after each driver start.
+    if (state.access_point_running == thermo::hwsim::Active::active) {
+        thermo::hwsim::detail::post_wifi_event(WIFI_EVENT_AP_START);
     }
     return ESP_OK;
 }
@@ -526,6 +544,33 @@ extern "C" esp_err_t esp_netif_get_ip_info(esp_netif_t* esp_netif,
 extern "C" esp_err_t esp_netif_dhcps_start(esp_netif_t* esp_netif)
 {
     (void)esp_netif;
+    return ESP_OK;
+}
+
+extern "C" bool esp_netif_is_netif_up(esp_netif_t* esp_netif)
+{
+    if (esp_netif ==
+        reinterpret_cast<esp_netif_t*>(&thermo::hwsim::detail::ap_netif)) {
+        return thermo::hwsim::state().access_point_running ==
+               thermo::hwsim::Active::active;
+    }
+    return false;
+}
+
+extern "C" esp_err_t esp_netif_dhcps_get_status(esp_netif_t* esp_netif,
+                                                esp_netif_dhcp_status_t* status)
+{
+    if (status == nullptr) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (esp_netif !=
+        reinterpret_cast<esp_netif_t*>(&thermo::hwsim::detail::ap_netif)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *status = thermo::hwsim::state().access_point_running ==
+                      thermo::hwsim::Active::active
+                  ? ESP_NETIF_DHCP_STARTED
+                  : ESP_NETIF_DHCP_STOPPED;
     return ESP_OK;
 }
 

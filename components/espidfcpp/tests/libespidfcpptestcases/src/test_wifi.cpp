@@ -17,6 +17,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <chrono>
 #include <concepts>
 #include <cstdint>
 #include <type_traits>
@@ -269,6 +270,51 @@ TEST_CASE("espidfcpp WifiRadio: AP and station can run together",
     TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
     TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
     TEST_ASSERT_EQUAL_INT(WIFI_MODE_APSTA, thermo::wifi_stub::state().mode);
+}
+
+TEST_CASE("espidfcpp WifiRadio: wait_until_ap_ready observes a settled AP",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    thermo::wifi_stub::deliver_ap_start();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
+
+    auto const started = std::chrono::steady_clock::now();
+    radio.wait_until_ap_ready(std::chrono::seconds{2});
+    auto const elapsed = std::chrono::steady_clock::now() - started;
+
+    // The predicate is already true, so only the 100 ms settle window delays
+    // the return.
+    TEST_ASSERT_GREATER_OR_EQUAL(
+        std::chrono::milliseconds{90}.count(),
+        std::chrono::duration_cast<std::chrono::milliseconds>(elapsed).count());
+    TEST_ASSERT_TRUE(thermo::wifi_stub::state().ap_netif_up);
+    TEST_ASSERT_EQUAL_INT(ESP_NETIF_DHCP_STARTED,
+                          thermo::wifi_stub::state().dhcps_status);
+}
+
+TEST_CASE("espidfcpp WifiRadio: an AP stop clears readiness",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    thermo::wifi_stub::deliver_ap_start();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
+
+    thermo::wifi_stub::deliver_ap_stop();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_STOP);
+    TEST_ASSERT_FALSE(thermo::wifi_stub::state().ap_netif_up);
+    TEST_ASSERT_EQUAL_INT(ESP_NETIF_DHCP_STOPPED,
+                          thermo::wifi_stub::state().dhcps_status);
+
+    // A later start is the only thing that can satisfy the wait again.
+    thermo::wifi_stub::deliver_ap_start();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
+    radio.wait_until_ap_ready(std::chrono::seconds{2});
+    TEST_ASSERT_TRUE(thermo::wifi_stub::state().ap_netif_up);
 }
 
 TEST_CASE("espidfcpp WifiRadio: stopping one interface keeps the other",

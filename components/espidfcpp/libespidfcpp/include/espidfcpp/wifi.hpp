@@ -10,6 +10,8 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <expected>
 
@@ -68,6 +70,24 @@ class WifiRadio {
     // running. The AP, if running, is unaffected.
     [[nodiscard]] esp_err_t stop_station() noexcept;
 
+    // Blocks until the SoftAP is genuinely ready: `WIFI_EVENT_AP_START` has
+    // been observed, `esp_netif_is_netif_up()` is true for the AP netif, and
+    // the DHCP server reports `ESP_NETIF_DHCP_STARTED`. The predicate must stay
+    // true for a 100 ms settle window, so a stale `AP_START` from a driver
+    // restart is not mistaken for the final start.
+    //
+    // Polls every 50 ms up to `timeout`, then logs and aborts. A zero timeout
+    // checks once without delaying. Call it after the last driver start and
+    // never from the WiFi event task: that task must run for the predicate to
+    // become true.
+    void wait_until_ap_ready(
+        std::chrono::milliseconds timeout = std::chrono::seconds{5}) noexcept;
+
+    // Test-only: replay one WiFi event synchronously. The standalone death
+    // tests do not run the FreeRTOS scheduler, so a posted event never reaches
+    // the handler; this method shares the handler's logic without the queue.
+    void handle_wifi_event_for_test(std::int32_t event_id) noexcept;
+
     // Are we currently connected and acting as a station?
     [[nodiscard]] constexpr bool is_station_active_() const noexcept
     {
@@ -81,11 +101,20 @@ class WifiRadio {
     // none are enabled.
     [[nodiscard]] esp_err_t apply_interfaces() noexcept;
 
+    // The esp_event callback and the test-only replay path both land here.
+    void handle_wifi_event(std::int32_t event_id) noexcept;
+    // `base` is `esp_event_base_t` (a `const char*`); spelling it directly
+    // avoids making every consumer of this public header include esp_event.h.
+    static void wifi_event_handler(void* arg, const char* base,
+                                   std::int32_t event_id, void* data) noexcept;
+
     InterfaceState initialized_{InterfaceState::inactive};
     InterfaceState ap_enabled_{InterfaceState::inactive};
     InterfaceState station_enabled_{InterfaceState::inactive};
     esp_netif_t* ap_netif_{nullptr};
     esp_netif_t* station_netif_{nullptr};
+    std::atomic<bool> ap_ready_{false};
+    bool event_handler_registered_{false};
 };
 
 }  // namespace thermo::espidfcpp

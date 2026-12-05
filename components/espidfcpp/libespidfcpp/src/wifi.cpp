@@ -16,8 +16,12 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <atomic>
 #include <cassert>
+#include <chrono>
 #include <cstring>
+
+#include "espidfcpp/task.hpp"
 
 namespace thermo::espidfcpp {
 namespace {
@@ -122,6 +126,17 @@ void destroy_default_netif(esp_netif_t*& netif) noexcept
 
 WifiRadio::~WifiRadio() noexcept
 {
+    if (event_handler_registered_) {
+        esp_err_t const err = esp_event_handler_unregister(
+            WIFI_EVENT, ESP_EVENT_ANY_ID, &WifiRadio::wifi_event_handler);
+        if (err != ESP_OK) {
+            ESP_LOGE(kTag, "WiFi event handler unregister failed: %s",
+                     esp_err_to_name(err));
+            assert(false && "the WiFi event handler could not be removed");
+            std::abort();
+        }
+        event_handler_registered_ = false;
+    }
     if (initialized_ == InterfaceState::active) {
         // One stop takes down both interfaces: the driver owns them, and the
         // per-interface stops would each restart it.
@@ -181,13 +196,94 @@ void WifiRadio::init() noexcept
             abort();
         }
         wifi_init_config_t const init_config = WIFI_INIT_CONFIG_DEFAULT();
-        esp_err_t const err = esp_wifi_init(&init_config);
+        esp_err_t err = esp_wifi_init(&init_config);
         if (err != ESP_OK) {
             ESP_LOGE(kTag, "esp_wifi_init failed: %s", esp_err_to_name(err));
             abort();
         }
+        if (!event_handler_registered_) {
+            err = esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
+                                             &WifiRadio::wifi_event_handler,
+                                             this);
+            if (err != ESP_OK) {
+                ESP_LOGE(kTag, "WiFi event handler register failed: %s",
+                         esp_err_to_name(err));
+                abort();
+            }
+            event_handler_registered_ = true;
+        }
         initialized_ = InterfaceState::active;
     }
+}
+
+void WifiRadio::wifi_event_handler(void* arg, const char* base,
+                                   std::int32_t event_id, void* data) noexcept
+{
+    (void)base;
+    (void)data;
+    static_cast<WifiRadio*>(arg)->handle_wifi_event(event_id);
+}
+
+void WifiRadio::handle_wifi_event(std::int32_t event_id) noexcept
+{
+    if (event_id == WIFI_EVENT_AP_START) {
+        ap_ready_.store(true, std::memory_order_release);
+    } else if (event_id == WIFI_EVENT_AP_STOP) {
+        ap_ready_.store(false, std::memory_order_release);
+    }
+}
+
+void WifiRadio::handle_wifi_event_for_test(std::int32_t event_id) noexcept
+{
+    handle_wifi_event(event_id);
+}
+
+void WifiRadio::wait_until_ap_ready(std::chrono::milliseconds timeout) noexcept
+{
+    using Clock = std::chrono::steady_clock;
+    constexpr auto kPollInterval = std::chrono::milliseconds{50};
+    constexpr auto kSettleWindow = std::chrono::milliseconds{100};
+
+    auto const ready = [this]() noexcept {
+        if (!ap_ready_.load(std::memory_order_acquire)) {
+            return false;
+        }
+        if (ap_netif_ == nullptr || !esp_netif_is_netif_up(ap_netif_)) {
+            return false;
+        }
+        esp_netif_dhcp_status_t status = ESP_NETIF_DHCP_STOPPED;
+        if (esp_netif_dhcps_get_status(ap_netif_, &status) != ESP_OK) {
+            return false;
+        }
+        return status == ESP_NETIF_DHCP_STARTED;
+    };
+
+    Clock::time_point const deadline = Clock::now() + timeout;
+    Clock::time_point ready_since{};
+    bool was_ready = false;
+    for (;;) {
+        Clock::time_point const now = Clock::now();
+        if (ready()) {
+            if (!was_ready) {
+                was_ready = true;
+                ready_since = now;
+            }
+            if (now - ready_since >= kSettleWindow) {
+                return;
+            }
+        } else {
+            was_ready = false;
+        }
+        if (now >= deadline) {
+            break;
+        }
+        vTaskDelay(kPollInterval);
+    }
+
+    ESP_LOGE(kTag, "SoftAP did not become ready within %d ms",
+             static_cast<int>(timeout.count()));
+    assert(false && "the SoftAP did not become ready");
+    std::abort();
 }
 
 esp_err_t WifiRadio::start_ap(AccessPointConfig const& config) noexcept
@@ -314,6 +410,9 @@ esp_err_t WifiRadio::stop_station() noexcept
 
 esp_err_t WifiRadio::apply_interfaces() noexcept
 {
+    // Every interface change stops the driver, so any earlier readiness is
+    // stale. Only a fresh `AP_START` may set this again.
+    ap_ready_.store(false, std::memory_order_release);
     // The driver only accepts a mode change while stopped.
     esp_err_t err = stop_driver();
     if (err != ESP_OK) {

@@ -9,6 +9,7 @@
 
 // NOLINTBEGIN
 #include "esp_err.h"
+#include "esp_event.h"
 // NOLINTEND
 
 #ifdef __cplusplus
@@ -44,6 +45,15 @@ typedef enum {
     WIFI_AUTH_WPA_WPA2_PSK,
     WIFI_AUTH_MAX,
 } wifi_auth_mode_t;
+
+// The subset of `wifi_event_t` the wrapper handles. The real enum has more
+// members; the stub keeps only the ones that drive readiness.
+typedef enum {
+    WIFI_EVENT_AP_START = 0,
+    WIFI_EVENT_AP_STOP,
+} wifi_event_t;
+
+ESP_EVENT_DECLARE_BASE(WIFI_EVENT);
 
 typedef struct {
     uint8_t ssid[32];
