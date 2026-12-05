@@ -31,10 +31,11 @@ class ConfigurationWeb {
     // Registers "/config" (POST) and "/" (GET) on `server`, which must be
     // stopped, and binds them to `data`. The root route is a catch-all prefix,
     // so it is registered last.
-    ConfigurationWeb(ConfigurationServer& server, ConfigurationData& data);
+    ConfigurationWeb(ConfigurationServer& server,
+                     ConfigurationData& data) noexcept;
     ConfigurationWeb(ConfigurationWeb const&) = delete;
     ConfigurationWeb(ConfigurationWeb&&) = delete;
-    ~ConfigurationWeb();
+    ~ConfigurationWeb() noexcept;
     ConfigurationWeb& operator=(ConfigurationWeb const&) = delete;
     ConfigurationWeb& operator=(ConfigurationWeb&&) = delete;
 
@@ -50,9 +51,11 @@ class ConfigurationWeb {
         espidfcpp::HttpHandlerContext<configuration_page::kPageCapacity>;
 
     // GET / — render the current configuration.
-    static espidfcpp::HttpResponse form_handler(Context& ctx);
+    [[nodiscard]] static espidfcpp::HttpResponse form_handler(
+        Context& ctx) noexcept;
     // POST /config — merge, validate, persist the posted fields.
-    static espidfcpp::HttpResponse submit_handler(Context& ctx);
+    [[nodiscard]] static espidfcpp::HttpResponse submit_handler(
+        Context& ctx) noexcept;
 
     static ConfigurationWeb* active_;
 

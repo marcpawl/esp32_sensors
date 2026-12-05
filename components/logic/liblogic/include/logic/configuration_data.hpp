@@ -50,14 +50,14 @@ using ConfigurationFields =
 // page reads and rewrites one configuration.
 inline constexpr std::uint8_t kAccessPointClientLimit = 1;
 
-ConfigurationData read_configuration_data();
+[[nodiscard]] ConfigurationData read_configuration_data() noexcept;
 
 // Writes every field.
-void write_configuration_data(const ConfigurationData& data);
+void write_configuration_data(const ConfigurationData& data) noexcept;
 
 // Writes only `fields`, leaving every other NVS key untouched. The config page
 // posts only changed fields, so its save path uses this overload.
 void write_configuration_fields(const ConfigurationData& data,
-                                const ConfigurationFields& fields);
+                                const ConfigurationFields& fields) noexcept;
 
 }  // namespace thermo::logic

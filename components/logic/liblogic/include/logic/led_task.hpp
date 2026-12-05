@@ -69,7 +69,8 @@ struct CycleSteps {
 
     template<typename... Args>
         requires(sizeof...(Args) == N)
-    constexpr explicit(N == 1) CycleSteps(LedState state, Args&&... args)
+    constexpr explicit(N == 1)
+        CycleSteps(LedState state, Args&&... args) noexcept
         : state_(state), steps_{std::forward<Args>(args)...}
     {
     }
@@ -169,7 +170,7 @@ class LedRunner {
 
     LedRunner(LedRunner const&) = delete;
 
-    LedRunner(LedRunner&&) = default;
+    LedRunner(LedRunner&&) noexcept = default;
 
     ~LedRunner() = default;
 
@@ -221,14 +222,15 @@ class LedRunner {
     // Receive, blocking up to `timeout` ticks. Returns the message when one was
     // dequeued, or `std::nullopt` on timeout.
     //
-    std::optional<LedState> receive(TickType_t timeout) noexcept
+    [[nodiscard]] std::optional<LedState> receive(TickType_t timeout) noexcept
     {
         return queue_.receive(timeout);
     }
 
     // Receive, blocking up to `timeout` milliseconds. Convenience overload for
     // callers that prefer a `std::chrono` duration over raw FreeRTOS ticks.
-    std::optional<LedState> receive(std::chrono::milliseconds timeout) noexcept
+    [[nodiscard]] std::optional<LedState> receive(
+        std::chrono::milliseconds timeout) noexcept
     {
         return queue_.receive(timeout);
     }
@@ -296,7 +298,7 @@ static_assert(has_cycle(LedState::kRun_upload_error));
  */
 class LedTask : protected espidfcpp::Task<ledtask::LedRunner> {
   public:
-    explicit LedTask(Board& board);
+    explicit LedTask(Board& board) noexcept;
 
     LedTask(LedTask const&) = delete;
 

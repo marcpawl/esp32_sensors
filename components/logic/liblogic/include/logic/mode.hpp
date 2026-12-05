@@ -27,7 +27,7 @@ enum class Mode : std::uint8_t {
     kInvalid = 3,    // Both sense poles on: switch bouncing or a wiring fault.
 };
 
-constexpr const char* to_string(Mode mode)
+[[nodiscard]] constexpr const char* to_string(Mode mode) noexcept
 {
     switch (mode) {
         case Mode::kOff:

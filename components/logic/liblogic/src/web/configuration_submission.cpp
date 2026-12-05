@@ -27,8 +27,8 @@ using espidfcpp::HttpRequest;
 
 constexpr char const* const kTag = "configuration_submission";
 
-void add_error(ConfigurationErrors& errors, ConfigurationField field,
-               std::string_view message) noexcept
+constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
+                         std::string_view message) noexcept
 {
     // One message per field: `validate_configuration()` may repeat a parse
     // error, and the page only needs the first.
@@ -43,9 +43,10 @@ void add_error(ConfigurationErrors& errors, ConfigurationField field,
 }
 
 template<std::size_t N>
-void assign_text(thermo::utility::static_string<N>& destination,
-                 std::string_view value, ConfigurationField field,
-                 std::string_view message, ConfigurationErrors& errors) noexcept
+constexpr void assign_text(thermo::utility::static_string<N>& destination,
+                           std::string_view value, ConfigurationField field,
+                           std::string_view message,
+                           ConfigurationErrors& errors) noexcept
 {
     // The form field is larger than some configuration fields, so a long value
     // must be reported rather than asserted on by `static_string`.
@@ -57,8 +58,9 @@ void assign_text(thermo::utility::static_string<N>& destination,
     destination.append(value.data(), value.size());
 }
 
-void apply_text(ConfigurationData& candidate, ConfigurationField field,
-                std::string_view value, ConfigurationErrors& errors) noexcept
+constexpr void apply_text(ConfigurationData& candidate,
+                          ConfigurationField field, std::string_view value,
+                          ConfigurationErrors& errors) noexcept
 {
     auto& access_point = candidate.wifi_.access_point_;
     auto& station = candidate.wifi_.station_;
@@ -85,8 +87,9 @@ void apply_text(ConfigurationData& candidate, ConfigurationField field,
     }
 }
 
-void apply_value(ConfigurationData& candidate, ConfigurationField field,
-                 std::string_view value, ConfigurationErrors& errors) noexcept
+constexpr void apply_value(ConfigurationData& candidate,
+                           ConfigurationField field, std::string_view value,
+                           ConfigurationErrors& errors) noexcept
 {
     auto& access_point = candidate.wifi_.access_point_;
     switch (field) {
@@ -119,8 +122,8 @@ void apply_value(ConfigurationData& candidate, ConfigurationField field,
 
 }  // namespace
 
-ConfigurationSubmission apply_submission(ConfigurationData const& current,
-                                         HttpRequest const& request) noexcept
+[[nodiscard]] ConfigurationSubmission apply_submission(
+    ConfigurationData const& current, HttpRequest const& request) noexcept
 {
     ConfigurationSubmission result;
     result.candidate = current;

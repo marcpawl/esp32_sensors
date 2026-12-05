@@ -34,7 +34,7 @@ class Application {
     constexpr static char const* const kTag = "Application";
 
   public:
-    explicit Application(Board& board);
+    explicit Application(Board& board) noexcept;
     Application(Application const&) = delete;
     Application(Application&&) = delete;
     ~Application() = default;
@@ -42,16 +42,16 @@ class Application {
     Application& operator=(Application&&) = delete;
 
     [[noreturn]]
-    void application_main(void);
+    void application_main(void) noexcept;
 
   private:
     // Update #mode_ based on the current switch states.
-    void update_mode();
+    void update_mode() noexcept;
 
-    void initialize_state(void);
-    [[noreturn]] void configure_state();
-    [[noreturn]] void run_state();
-    [[noreturn]] void off_state();
+    void initialize_state(void) noexcept;
+    [[noreturn]] void configure_state() noexcept;
+    [[noreturn]] void run_state() noexcept;
+    [[noreturn]] void off_state() noexcept;
 
     Board& board_;
     Mode mode_{Mode::kInvalid};

@@ -69,12 +69,12 @@ const char kServerKeyPem[] =
     "KrmpyX9+Q/kk7mhDJMPCRQ==\n"
     "-----END PRIVATE KEY-----\n";
 
-std::size_t server_cert_len()
+[[nodiscard]] std::size_t server_cert_len() noexcept
 {
     return std::strlen(kServerCertPem);
 }
 
-std::size_t server_key_len()
+[[nodiscard]] std::size_t server_key_len() noexcept
 {
     return std::strlen(kServerKeyPem);
 }

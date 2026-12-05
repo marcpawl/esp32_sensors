@@ -19,7 +19,7 @@ namespace thermo::logic::web {
 ConfigurationWeb* ConfigurationWeb::active_ = nullptr;
 
 ConfigurationWeb::ConfigurationWeb(ConfigurationServer& server,
-                                   ConfigurationData& data)
+                                   ConfigurationData& data) noexcept
     : data_(data)
 {
     active_ = this;
@@ -28,14 +28,15 @@ ConfigurationWeb::ConfigurationWeb(ConfigurationServer& server,
     (void)server.register_route("/", form_handler);
 }
 
-ConfigurationWeb::~ConfigurationWeb()
+ConfigurationWeb::~ConfigurationWeb() noexcept
 {
     if (active_ == this) {
         active_ = nullptr;
     }
 }
 
-espidfcpp::HttpResponse ConfigurationWeb::form_handler(Context& ctx)
+[[nodiscard]] espidfcpp::HttpResponse ConfigurationWeb::form_handler(
+    Context& ctx) noexcept
 {
     if (active_ == nullptr) {
         return {.status = espidfcpp::HttpStatus::kServiceUnavailable,
@@ -59,7 +60,8 @@ espidfcpp::HttpResponse ConfigurationWeb::form_handler(Context& ctx)
             .no_cache = true};
 }
 
-espidfcpp::HttpResponse ConfigurationWeb::submit_handler(Context& ctx)
+[[nodiscard]] espidfcpp::HttpResponse ConfigurationWeb::submit_handler(
+    Context& ctx) noexcept
 {
     if (active_ == nullptr) {
         return {.status = espidfcpp::HttpStatus::kServiceUnavailable,
