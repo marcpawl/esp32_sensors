@@ -6,10 +6,11 @@
 // bookkeeping operation at run time (no httpd_config_t rebuild, no
 // httpd_unregister_uri_handler, no handle juggling).
 //
-// Server start/stop is the only place that allocates (ESP-IDF's own state plus
-// the request context). Request handling uses the pre-allocated request
+// The server never allocates the request context: start() claims it from a
+// static one-slot pool and stop() releases it. Request handling uses that
 // context, so a malformed or oversized request costs no allocation and never
-// aborts — it turns into an HTTP error response.
+// aborts — it turns into an HTTP error response. (ESP-IDF still allocates its
+// own server state in httpd_start().)
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #include "esp_log.h"
@@ -17,8 +18,6 @@
 // NOLINTEND
 
 #include <array>
-#include <memory>
-#include <new>
 #include <optional>
 #include <string_view>
 
@@ -261,18 +260,16 @@ bool HttpServer<BodyCapacity>::matches(std::string_view prefix,
 // --- Construction / destruction ----------------------------------------------
 
 template<std::size_t BodyCapacity>
-HttpServer<BodyCapacity>::~HttpServer()
+HttpServer<BodyCapacity>::HttpServer() noexcept
 {
-    stop();
+    httpd_config_t const defaults = HTTPD_DEFAULT_CONFIG();
+    stack_size_ = defaults.stack_size;
 }
 
 template<std::size_t BodyCapacity>
-void HttpServer<BodyCapacity>::destroy_context() noexcept
+HttpServer<BodyCapacity>::~HttpServer()
 {
-    if (context_) {
-        context_->fields().~HttpFields();
-        context_.reset();
-    }
+    stop();
 }
 
 // --- Registration
@@ -362,14 +359,6 @@ esp_err_t HttpServer<BodyCapacity>::unregister_route(
 // --- Server lifecycle --------------------------------------------------------
 
 template<std::size_t BodyCapacity>
-HttpServer<BodyCapacity>::RequestContext::RequestContext()
-{
-    // The field vector lives in raw storage; construct it once, in place. It
-    // is destroyed by destroy_context().
-    new (&fields_storage) HttpFields();
-}
-
-template<std::size_t BodyCapacity>
 esp_err_t HttpServer<BodyCapacity>::start() noexcept
 {
     if (handle_ != nullptr) {
@@ -380,17 +369,18 @@ esp_err_t HttpServer<BodyCapacity>::start() noexcept
         return ESP_ERR_INVALID_STATE;
     }
 
-    // The request context (and the field vector constructed inside it).
-    // start() is noexcept, so a failed allocation must become an error code
-    // rather than terminate().
-    context_.reset(new (std::nothrow) RequestContext());
+    // Claim the one request context for this BodyCapacity. If another server
+    // with the same capacity is running, it owns the context and this start
+    // cannot proceed.
+    context_ = slot_.try_acquire();
     if (!context_) {
-        ESP_LOGE(kTag, "start: out of memory for the request context");
-        return ESP_ERR_NO_MEM;
+        ESP_LOGE(kTag, "start: request context is already in use");
+        return ESP_ERR_INVALID_STATE;
     }
 
     httpd_config_t config = HTTPD_DEFAULT_CONFIG();
     config.server_port = port_;
+    config.stack_size = stack_size_;
     // The ESP-IDF default control-socket port (32768) is a single static value
     // shared by every server, so a second HttpServer (or a restart before the
     // previous instance has torn down) would fail httpd_start() with
@@ -404,7 +394,7 @@ esp_err_t HttpServer<BodyCapacity>::start() noexcept
     esp_err_t err = httpd_start(&handle, &config);
     if (err != ESP_OK) {
         ESP_LOGE(kTag, "httpd_start failed: %s", esp_err_to_name(err));
-        destroy_context();
+        context_.reset();
         return err;
     }
     handle_ = handle;
@@ -441,12 +431,13 @@ template<std::size_t BodyCapacity>
 esp_err_t HttpServer<BodyCapacity>::stop() noexcept
 {
     if (handle_ == nullptr) {
+        context_.reset();
         return ESP_OK;
     }
     httpd_handle_t handle = handle_;
     handle_ = nullptr;
     const esp_err_t err = httpd_stop(handle);
-    destroy_context();
+    context_.reset();
     return err;
 }
 
@@ -468,7 +459,7 @@ template<std::size_t BodyCapacity>
 esp_err_t HttpServer<BodyCapacity>::handle_request(httpd_req_t* req) noexcept
 {
     auto* self = static_cast<HttpServer*>(req->user_ctx);
-    if (self == nullptr || self->context_ == nullptr) {
+    if (self == nullptr || !self->context_) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
                                    "server not ready");
     }
@@ -478,7 +469,7 @@ esp_err_t HttpServer<BodyCapacity>::handle_request(httpd_req_t* req) noexcept
 template<std::size_t BodyCapacity>
 esp_err_t HttpServer<BodyCapacity>::serve(httpd_req_t* req) noexcept
 {
-    RequestContext& ctx = *context_;
+    RequestContext& ctx = *context_->get();
     ctx.req = req;
 
     // --- Method -------------------------------------------------------------
@@ -539,7 +530,7 @@ esp_err_t HttpServer<BodyCapacity>::serve(httpd_req_t* req) noexcept
     const std::span<const std::byte> body(ctx.body.data(), received);
 
     // --- Fields -------------------------------------------------------------
-    HttpFields& fields = ctx.fields();
+    HttpFields& fields = ctx.request.fields;
     fields.clear();
     bool truncated = false;
     if (method == HttpMethod::kGet) {
@@ -583,15 +574,12 @@ esp_err_t HttpServer<BodyCapacity>::serve(httpd_req_t* req) noexcept
     }
 
     // --- Dispatch -----------------------------------------------------------
-    const HttpRequest request{
-        .method = method,
-        .uri = path,
-        .body = body,
-        .fields = fields,
-        .fields_truncated = truncated,
-    };
+    ctx.request.method = method;
+    ctx.request.uri = path;
+    ctx.request.body = body;
+    ctx.request.fields_truncated = truncated;
     ctx.response.clear();
-    HttpHandlerContext<BodyCapacity> handler_ctx{request, ctx.response};
+    HttpHandlerContext<BodyCapacity> handler_ctx{ctx.request, ctx.response};
     const HttpResponse response = handler(handler_ctx);
 
     // --- Send ---------------------------------------------------------------

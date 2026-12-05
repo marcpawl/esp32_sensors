@@ -397,6 +397,37 @@ TEST_CASE("http_server: start without routes fails", "[http_server]")
     TEST_ASSERT_FALSE(srv.running());
 }
 
+TEST_CASE("http_server: the HTTP task stack size is configurable",
+          "[http_server]")
+{
+    Server srv;
+    httpd_config_t const defaults = HTTPD_DEFAULT_CONFIG();
+    TEST_ASSERT_EQUAL_UINT(defaults.stack_size, srv.stack_size());
+
+    srv.set_stack_size(defaults.stack_size + 1024);
+    TEST_ASSERT_EQUAL_UINT(defaults.stack_size + 1024, srv.stack_size());
+}
+
+TEST_CASE("http_server: a second server cannot claim the request context",
+          "[http_server]")
+{
+    const std::uint16_t port = prepare([](Server& srv) {
+        TEST_ASSERT_EQUAL(ESP_OK, srv.register_route("/a", echo));
+    });
+
+    Server second;
+    TEST_ASSERT_EQUAL(ESP_OK, second.register_route("/b", echo));
+    second.set_port(static_cast<std::uint16_t>(port + 2));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, second.start());
+    TEST_ASSERT_FALSE(second.running());
+
+    // Releasing the shared server's lease lets the second server claim it.
+    TEST_ASSERT_EQUAL(ESP_OK, server().stop());
+    TEST_ASSERT_EQUAL(ESP_OK, second.start());
+    TEST_ASSERT_TRUE(second.running());
+    TEST_ASSERT_EQUAL(ESP_OK, second.stop());
+}
+
 // --- Routing ----------------------------------------------------------------
 
 TEST_CASE("http_server: a prefix route serves its paths", "[http_server]")

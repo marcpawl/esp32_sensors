@@ -19,9 +19,9 @@
 //     asserts or aborts.
 //
 //   * **No dynamic memory in the request path.** The request body, the decoded
-//     fields, and the response body all live in one request context that is
-//     allocated once, when the server starts; handling a request performs no
-//     allocation.
+//     fields, and the response body all live in one request context held in a
+//     static one-slot pool that the server claims when it starts; handling a
+//     request performs no allocation.
 //
 // Handler contract
 // ----------------
@@ -44,6 +44,10 @@
 // is stopped; `start()` installs all registered routes and serves until
 // `stop()`. The registered routes survive a stop.
 //
+// The request context lives in a static one-slot pool keyed by `BodyCapacity`,
+// so only one server per capacity can run at a time: a second `start()` with
+// the same capacity returns `ESP_ERR_INVALID_STATE` until the first stops.
+//
 // `BodyCapacity` must be one of the instantiations compiled into
 // `http_server.cpp` (`kHttpSmallBody`, `kHttpBodyBytes`): the implementation
 // lives there, not in this header, so the ESP-IDF server code is compiled once.
@@ -59,18 +63,20 @@
 // NOLINTEND
 
 #include <array>
-#include <memory>
+#include <optional>
 #include <string_view>
 
 #include <cstddef>
 #include <cstdint>
 
 #include "espidfcpp/http_server_types.hpp"
+#include "utility/static_slot.hpp"
 #include "utility/static_string.hpp"
 
 namespace thermo::espidfcpp {
 
 using thermo::utility::static_string;
+using thermo::utility::StaticSlot;
 
 // The HTTP server.
 //
@@ -78,13 +84,14 @@ using thermo::utility::static_string;
 // (so the largest response body they can build). Request bodies are capped
 // separately at `kMaxHttpBodyBytes`.
 //
-// ESP-IDF runs one HTTP task per server and handles requests one at a time, so
-// one request context per server is shared. The server object is neither
-// copyable nor movable.
+// ESP-IDF runs one HTTP task per server and handles requests one at a time.
+// The request context is shared through a static one-slot pool per
+// `BodyCapacity`, so only one server with that capacity can run at a time. The
+// server object is neither copyable nor movable.
 template<std::size_t BodyCapacity>
 class HttpServer {
   public:
-    HttpServer() noexcept = default;
+    HttpServer() noexcept;
     ~HttpServer();
 
     HttpServer(HttpServer const&) = delete;
@@ -133,9 +140,22 @@ class HttpServer {
         content_type_ = content_type;
     }
 
-    // Starts listening; requires at least one route. The request context is
-    // allocated here, once. Idempotent: starting a running server returns
-    // ESP_OK.
+    // Stack size, in bytes, for the ESP-IDF HTTP task. Defaults to the value
+    // in `HTTPD_DEFAULT_CONFIG()`; set it before `start()`.
+    void set_stack_size(std::uint32_t stack_size) noexcept
+    {
+        stack_size_ = stack_size;
+    }
+
+    [[nodiscard]] std::uint32_t stack_size() const noexcept
+    {
+        return stack_size_;
+    }
+
+    // Starts listening; requires at least one route. Claims the one request
+    // context for this `BodyCapacity`. Idempotent: starting a running server
+    // returns ESP_OK. Returns ESP_ERR_INVALID_STATE when another server for
+    // the same `BodyCapacity` already owns the context.
     esp_err_t start() noexcept;
 
     // Stops serving. Registered routes are kept, so the server can be started
@@ -151,38 +171,25 @@ class HttpServer {
     // response is written, which happens after this member is set).
     using ContentType = static_string<64>;
 
-    // The decoded fields of one request (the vector plus its inline
-    // name/value storage), constructed in place in suitably aligned raw
-    // storage so RequestContext does not construct it twice.
-    static constexpr std::size_t kFieldsBytes =
-        (sizeof(HttpFields) + alignof(HttpField) - 1) / alignof(HttpField) *
-        alignof(HttpField);
-
-    struct FieldsStorage {
-        alignas(HttpField) char bytes[kFieldsBytes];
-    };
-
-    // Everything one request needs: the normalized path, the decoded fields,
-    // the raw body buffer, and the response buffer. Constructed once by
-    // start() and reused for every request (the server handles one request at
-    // a time), so request handling never allocates.
-    struct alignas(HttpField) RequestContext {
-        // Constructs the field vector in `fields_storage`; destroy_context()
-        // destroys it.
-        RequestContext();
-
+    // Everything one request needs: the normalized path, the decoded request
+    // (including its field vector), the raw body buffer, and the response
+    // buffer. The slot claims it once in start() and reuses it for every
+    // request (the server handles one request at a time), so request handling
+    // never allocates.
+    struct RequestContext {
         std::array<char, kMaxHttpUrl> path{};
-        FieldsStorage fields_storage{};
         std::array<std::byte, kMaxHttpBodyBytes> body{};
+        HttpRequest request{};
         static_string<BodyCapacity> response{};
         httpd_req_t* req = nullptr;
-
-        [[nodiscard]] HttpFields& fields() noexcept
-        {
-            return *std::launder(
-                reinterpret_cast<HttpFields*>(&fields_storage));
-        }
     };
+
+    using RequestContextSlot = StaticSlot<RequestContext>;
+
+    // One server per `BodyCapacity` can run at a time: every instantiation
+    // with that capacity shares this slot, which owns the request context
+    // without allocating.
+    inline static RequestContextSlot slot_{};
 
     struct Route {
         static_string<kMaxHttpUrl> prefix;
@@ -203,19 +210,17 @@ class HttpServer {
     // Sends a generated error response.
     esp_err_t send_error(httpd_req_t* req, HttpStatus status) noexcept;
 
-    // Frees the request context (must be called with the ESP-IDF server
-    // stopped, so nothing is using it).
-    void destroy_context() noexcept;
-
     std::array<Route, kMaxHttpRoutes> routes_{};
     std::size_t count_ = 0;
 
     httpd_handle_t handle_ = nullptr;
     std::uint16_t port_ = 80;
+    std::uint32_t stack_size_ = 0;
     std::string_view content_type_ = "text/plain";
 
-    // Allocated by start(); freed by stop(). Only referenced while running.
-    std::unique_ptr<RequestContext> context_{};
+    // Claimed from `slot_` by start() and released by stop(). Only referenced
+    // while running.
+    std::optional<typename RequestContextSlot::Lease> context_{};
 };
 
 }  // namespace thermo::espidfcpp
