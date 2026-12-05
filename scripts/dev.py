@@ -84,6 +84,20 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 VERSION_BRANCH = "v0.1"
 VERSION_REMOTE = "origin"
 
+# `git ship` keeps the agent-written text in repository-local files: the
+# container cannot see a host file under /tmp, and a fixed path means the
+# caller never has to quote a multi-line message.
+SHIP_COMMIT_FILE = Path(".git/commit_msg.txt")
+SHIP_PR_TITLE_FILE = Path(".git/pr_title.txt")
+SHIP_PR_BODY_FILE = Path(".git/pr_body.md")
+SHIP_FILES = (
+    ("commit message", SHIP_COMMIT_FILE),
+    ("PR title", SHIP_PR_TITLE_FILE),
+    ("PR body", SHIP_PR_BODY_FILE),
+)
+SHIP_TITLE_COLUMNS = 72
+PROTECTED_BRANCH_RE = re.compile(r"^v[0-9]+\.[0-9]+(?:\.[0-9]+)?$")
+
 # A change confined to these paths cannot affect the build, the tests, or the
 # static checks, because CI never reads editors or documentation. `ci-skip`
 # reports that so every CI caller shares one definition; keep both tuples next
@@ -2122,6 +2136,300 @@ def cmd_git_remove_stale_branches() -> int:
         f"{remote_removed} remote branch(es)."
     )
     return 0
+
+
+class ShipCommit(NamedTuple):
+    """One commit on the branch being shipped, from its branch point."""
+
+    sha: str
+    subject: str
+    body: str
+
+
+def _is_protected_branch(name: str) -> bool:
+    """True when `name` matches the protected version-branch pattern. Pure."""
+    return PROTECTED_BRANCH_RE.match(name) is not None
+
+
+def _ship_branch_slug(subject: str) -> str:
+    """A readable branch slug derived from the commit subject. Pure."""
+    slug = re.sub(r"[^a-z0-9]+", "-", subject.lower()).strip("-")
+    return slug[:48].rstrip("-") or "change"
+
+
+def _ship_branch_name(subject: str) -> str:
+    """The feature branch a protected-branch ship creates. Pure."""
+    return f"devpy/{_ship_branch_slug(subject)}"
+
+
+def _ship_title_error(text: str, label: str = "PR title") -> str | None:
+    """Why `text` is not a valid subject or PR title, or None. Pure.
+
+    GitHub appends ` (#N)` to the PR title in the merge subject, so the
+    72-column limit includes those five characters in practice; the limit
+    here matches the commit subject's.
+    """
+    if not text.strip():
+        return f"{label} is empty"
+    if "\n" in text.strip():
+        return f"{label} must be one line"
+    if len(text) > SHIP_TITLE_COLUMNS:
+        return (
+            f"{label} is {len(text)} columns (max {SHIP_TITLE_COLUMNS})"
+        )
+    if text.endswith("."):
+        return f"{label} ends with a period"
+    return None
+
+
+def _ship_commit_subject(message: str) -> str:
+    """The first line of a commit message, used as its subject. Pure."""
+    lines = message.strip().splitlines()
+    return lines[0].strip() if lines else ""
+
+
+def _ship_file_states(
+    root: Path = REPO_ROOT,
+) -> list[tuple[str, bool]]:
+    """The handover files and whether each exists. Pure."""
+    return [
+        (path.as_posix(), (root / path).is_file())
+        for _label, path in SHIP_FILES
+    ]
+
+
+def _parse_commit_records(text: str) -> list[ShipCommit]:
+    """Parse `git log` records separated by unit and record markers. Pure.
+
+    `%x1f` separates the fields and `%x1e` the commits, so a body may span
+    lines or contain the subject's punctuation without confusing the parser.
+    """
+    commits: list[ShipCommit] = []
+    for raw in text.split("\x1e"):
+        raw = raw.strip("\n")
+        if not raw:
+            continue
+        fields = raw.split("\x1f", 2)
+        if len(fields) != 3:
+            raise ValueError(f"malformed commit record: {raw!r}")
+        sha, subject, body = fields
+        commits.append(ShipCommit(sha, subject, body.strip("\n")))
+    return commits
+
+
+def _ship_briefing_lines(
+    branch: str,
+    base: str,
+    commits: Iterable[ShipCommit],
+    pr: Mapping[str, object] | None,
+    files: Iterable[tuple[str, bool]],
+) -> list[str]:
+    """The compact read-only briefing `git ship --dry-run` prints. Pure."""
+    source = (
+        "a new devpy/<subject-slug> branch"
+        if _is_protected_branch(branch)
+        else branch
+    )
+    lines = [
+        f"git ship: {source} -> {VERSION_BRANCH} "
+        f"(branch point {base[:12]})"
+    ]
+    if pr is None:
+        lines.append("git ship: no open pull request")
+    else:
+        state = "draft" if pr.get("isDraft") else "ready"
+        lines.append(
+            f"git ship: PR #{pr.get('number')} ({state}) {pr.get('url', '')}"
+        )
+    commit_list = list(commits)
+    lines.append(
+        f"git ship: {len(commit_list)} commit(s) from the branch point:"
+    )
+    for commit in commit_list:
+        lines.append(f"=== {commit.sha[:12]} {commit.subject}")
+        body = commit.body.strip()
+        if body:
+            lines.extend(body.splitlines())
+    states = ", ".join(
+        f"{path} ({'found' if exists else 'missing'})"
+        for path, exists in files
+    )
+    lines.append(f"git ship: files: {states}")
+    return lines
+
+
+def _ship_merge_base() -> str | None:
+    """The branch point shared with `origin/v0.1`, or None."""
+    result = _git_result(
+        "merge-base", f"{VERSION_REMOTE}/{VERSION_BRANCH}", "HEAD"
+    )
+    if result.returncode != 0:
+        print(
+            "git ship: cannot find the branch point with "
+            f"{VERSION_REMOTE}/{VERSION_BRANCH}.",
+            file=sys.stderr,
+        )
+        if result.stderr.strip():
+            print(result.stderr.rstrip(), file=sys.stderr)
+        return None
+    return result.stdout.strip()
+
+
+def _ship_commits(base: str) -> list[ShipCommit] | None:
+    """Every commit from `base` to HEAD, oldest first, or None."""
+    result = _git_result(
+        "log", "--reverse", "--format=%H%x1f%s%x1f%b%x1e",
+        f"{base}..HEAD",
+    )
+    if result.returncode != 0:
+        print("git ship: `git log` failed.", file=sys.stderr)
+        if result.stderr.strip():
+            print(result.stderr.rstrip(), file=sys.stderr)
+        return None
+    try:
+        return _parse_commit_records(result.stdout)
+    except ValueError as error:
+        print(f"git ship: {error}", file=sys.stderr)
+        return None
+
+
+def _ship_open_pr(branch: str) -> tuple[bool, dict | None]:
+    """The open PR for `branch` against the version branch, if any.
+
+    Returns `(ok, pr)`: `ok` is False on any gh failure so the caller can
+    fail closed, while `pr` is None when there is simply no PR.
+    """
+    command = [
+        "gh", "pr", "list",
+        "--head", branch,
+        "--base", VERSION_BRANCH,
+        "--state", "open",
+        "--limit", "10",
+        "--json", "number,title,isDraft,url",
+    ]
+    try:
+        result = subprocess.run(
+            command,
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        print("git ship: `gh` is not installed.", file=sys.stderr)
+        return False, None
+    if result.returncode != 0:
+        print("git ship: `gh pr list` failed.", file=sys.stderr)
+        if result.stderr.strip():
+            print(result.stderr.rstrip(), file=sys.stderr)
+        return False, None
+    try:
+        data = json.loads(result.stdout or "[]")
+    except json.JSONDecodeError as error:
+        print(
+            f"git ship: invalid JSON from gh: {error}", file=sys.stderr
+        )
+        return False, None
+    if not isinstance(data, list):
+        print("git ship: expected a JSON array from gh.", file=sys.stderr)
+        return False, None
+    if len(data) > 1:
+        print(
+            "git ship: more than one open pull request targets "
+            f"{VERSION_BRANCH} for {branch}.",
+            file=sys.stderr,
+        )
+        return False, None
+    for item in data:
+        if not isinstance(item, dict) or "number" not in item:
+            print(
+                f"git ship: unexpected pull request from gh: {item!r}",
+                file=sys.stderr,
+            )
+            return False, None
+    return True, data[0] if data else None
+
+
+def _host_github_token() -> str | None:
+    """The host's GitHub token, from the environment or `gh auth token`."""
+    for name in ("GH_TOKEN", "GITHUB_TOKEN"):
+        value = os.environ.get(name)
+        if value and value.strip():
+            return value.strip()
+    try:
+        result = subprocess.run(
+            ("gh", "auth", "token"),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        print(
+            "git ship: `gh` is not installed on the host, and neither "
+            "GH_TOKEN nor GITHUB_TOKEN is set.",
+            file=sys.stderr,
+        )
+        return None
+    if result.returncode != 0 or not result.stdout.strip():
+        print(
+            "git ship: could not read the GitHub token from `gh auth "
+            "token`; authenticate gh on the host or set GH_TOKEN.",
+            file=sys.stderr,
+        )
+        if result.stderr.strip():
+            print(result.stderr.rstrip(), file=sys.stderr)
+        return None
+    return result.stdout.strip()
+
+
+def _ship(dry_run: bool) -> int:
+    """Run the in-container half of `git ship`."""
+    if not dry_run:
+        print(
+            "git ship: the commit/push/pull-request path is not implemented "
+            "yet; use --dry-run.",
+            file=sys.stderr,
+        )
+        return 1
+    branch = _current_branch()
+    if branch is None:
+        print(
+            "git ship: HEAD is detached; checkout a branch.",
+            file=sys.stderr,
+        )
+        return 1
+    base = _ship_merge_base()
+    if base is None:
+        return 1
+    commits = _ship_commits(base)
+    if commits is None:
+        return 1
+    ok, pr = _ship_open_pr(branch)
+    if not ok:
+        return 1
+    print("\n".join(_ship_briefing_lines(
+        branch, base, commits, pr, _ship_file_states()
+    )))
+    return 0
+
+
+def cmd_git_ship(dry_run: bool = False) -> int:
+    """Commit, push, and leave a pull request ready for review.
+
+    Reads the text from .git/commit_msg.txt, .git/pr_title.txt, and
+    .git/pr_body.md. With --dry-run it only reports the branch point,
+    existing pull request, commits, and which handover files exist.
+    """
+    if not is_in_container():
+        token = _host_github_token()
+        if token is None:
+            return 1
+        os.environ["GH_TOKEN"] = token
+        trailing = ["git", "ship"]
+        if dry_run:
+            trailing.append("--dry-run")
+        change_to_container(trailing)
+    return _ship(dry_run)
 
 
 def ci_irrelevant_only(
@@ -5781,7 +6089,7 @@ def cmd_clion_build() -> int:
 # words, so `dev.py complete git remove ""` offers `stale`. Words not listed
 # here have no deeper completion.
 NESTED_COMPLETIONS: dict[tuple[str, ...], tuple[str, ...]] = {
-    ("git",): ("remove",),
+    ("git",): ("remove", "ship"),
     ("git", "remove"): ("stale",),
     ("git", "remove", "stale"): ("branches",),
 }
@@ -6106,6 +6414,19 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     branches_parser.set_defaults(handler=cmd_git_remove_stale_branches)
 
+    ship_parser = git_commands.add_parser(
+        "ship",
+        help="commit, push, and leave a pull request ready for review",
+        description=cmd_git_ship.__doc__,
+    )
+    ship_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="report the branch point, existing pull request, commits, and "
+             "handover files without changing anything",
+    )
+    ship_parser.set_defaults(handler=cmd_git_ship)
+
     # `shell` accepts arbitrary trailing arguments to run in the container
     # shell. REMAINDER captures them verbatim (including flags and shell
     # metacharacters) so `shell ls -1d /` and `shell "echo hi | wc -l"` work.
@@ -6361,6 +6682,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         return cmd_clean(args.directories)
     if args.command == "ci-skip":
         return cmd_ci_skip(args.base, args.head)
+    if args.command == "git" and args.git_command == "ship":
+        return cmd_git_ship(args.dry_run)
     return args.handler()
 
 

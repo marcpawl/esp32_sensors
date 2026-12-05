@@ -888,6 +888,196 @@ class StaleBranchCommandTests(unittest.TestCase):
         self.assertIn("deletion(s) failed", err.getvalue())
 
 
+class ShipHelperTests(unittest.TestCase):
+    """Pure helpers behind `git ship`."""
+
+    def test_protected_branches_follow_the_version_pattern(self):
+        for name in ("v0.1", "v1.2", "v10.20.30"):
+            with self.subTest(name=name):
+                self.assertTrue(dev._is_protected_branch(name))
+        for name in ("devpy/v0.1", "v0", "v0.1.2.3", "main"):
+            with self.subTest(name=name):
+                self.assertFalse(dev._is_protected_branch(name))
+
+    def test_branch_names_slug_the_subject(self):
+        self.assertEqual(
+            dev._ship_branch_name("Add Git Ship Command!"),
+            "devpy/add-git-ship-command",
+        )
+        self.assertEqual(dev._ship_branch_name("!!!"), "devpy/change")
+        self.assertEqual(
+            dev._ship_branch_name("a" * 80),
+            "devpy/" + "a" * 48,
+        )
+
+    def test_title_validation_accepts_seventy_two_columns(self):
+        self.assertIsNone(dev._ship_title_error("a" * 72))
+        self.assertIn("73", dev._ship_title_error("a" * 73))
+
+    def test_title_validation_rejects_empty_multiline_and_periods(self):
+        self.assertIn("empty", dev._ship_title_error("  "))
+        self.assertIn("one line", dev._ship_title_error("one\ntwo"))
+        self.assertIn("period", dev._ship_title_error("A title."))
+
+    def test_commit_subject_is_the_first_non_blank_line(self):
+        self.assertEqual(
+            dev._ship_commit_subject("\nSubject line\n\nBody\n"),
+            "Subject line",
+        )
+        self.assertEqual(dev._ship_commit_subject("\n\n"), "")
+
+    def test_commit_records_keep_multiline_bodies(self):
+        text = (
+            "a" * 40 + "\x1fFirst\x1fbody one\nbody two\x1e"
+            + "b" * 40 + "\x1fSecond\x1f\x1e"
+        )
+        self.assertEqual(
+            dev._parse_commit_records(text),
+            [
+                dev.ShipCommit("a" * 40, "First", "body one\nbody two"),
+                dev.ShipCommit("b" * 40, "Second", ""),
+            ],
+        )
+
+    def test_malformed_commit_records_raise(self):
+        with self.assertRaises(ValueError):
+            dev._parse_commit_records("no separators\x1e")
+
+    def test_briefing_names_the_commit_range_and_files(self):
+        lines = dev._ship_briefing_lines(
+            "devpy/topic",
+            "c" * 40,
+            [dev.ShipCommit("d" * 40, "Subject", "Body line")],
+            {"number": 7, "isDraft": True, "url": "https://example/7"},
+            [(".git/commit_msg.txt", True), (".git/pr_title.txt", False)],
+        )
+        text = "\n".join(lines)
+        self.assertIn("devpy/topic -> v0.1", text)
+        self.assertIn("branch point cccccccccccc", text)
+        self.assertIn("PR #7 (draft)", text)
+        self.assertIn("=== dddddddddddd Subject", text)
+        self.assertIn("Body line", text)
+        self.assertIn(".git/commit_msg.txt (found)", text)
+        self.assertIn(".git/pr_title.txt (missing)", text)
+
+    def test_briefing_explains_a_protected_branch(self):
+        lines = dev._ship_briefing_lines(
+            "v0.1", "c" * 40, [], None, []
+        )
+        self.assertIn("a new devpy/<subject-slug> branch", lines[0])
+        self.assertIn("no open pull request", "\n".join(lines))
+
+    def test_file_states_check_the_repository_root(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".git").mkdir()
+            (root / ".git" / "commit_msg.txt").write_text("Subject\n")
+            states = dict(dev._ship_file_states(root))
+        self.assertTrue(states[".git/commit_msg.txt"])
+        self.assertFalse(states[".git/pr_title.txt"])
+
+    def test_host_token_prefers_the_environment(self):
+        with (
+            mock.patch.dict(
+                os.environ, {"GH_TOKEN": " env-token "}, clear=False
+            ),
+            mock.patch.object(dev.subprocess, "run") as run,
+        ):
+            self.assertEqual(dev._host_github_token(), "env-token")
+        run.assert_not_called()
+
+    def test_host_token_falls_back_to_gh_auth_token(self):
+        completed = subprocess.CompletedProcess(
+            [], 0, stdout="gh-token\n", stderr=""
+        )
+        with (
+            mock.patch.dict(os.environ, {}, clear=True),
+            mock.patch.object(
+                dev.subprocess, "run", return_value=completed
+            ) as run,
+        ):
+            self.assertEqual(dev._host_github_token(), "gh-token")
+        self.assertEqual(run.call_args.args[0], ("gh", "auth", "token"))
+
+    def test_host_token_failure_is_reported(self):
+        completed = subprocess.CompletedProcess(
+            [], 1, stdout="", stderr="not logged in\n"
+        )
+        with (
+            mock.patch.dict(os.environ, {}, clear=True),
+            mock.patch.object(dev.subprocess, "run", return_value=completed),
+            redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertIsNone(dev._host_github_token())
+        self.assertIn("GH_TOKEN", err.getvalue())
+
+
+class ShipCommandTests(unittest.TestCase):
+    """`git ship` wiring and the read-only path."""
+
+    def test_parser_accepts_dry_run(self):
+        args = dev._build_parser().parse_args(["git", "ship", "--dry-run"])
+        self.assertIs(args.handler, dev.cmd_git_ship)
+        self.assertTrue(args.dry_run)
+        args = dev._build_parser().parse_args(["git", "ship"])
+        self.assertFalse(args.dry_run)
+
+    def test_completion_offers_ship(self):
+        old = sys.argv
+        try:
+            sys.argv = ["dev.py", "complete", "git", "sh"]
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                dev.cmd_complete()
+        finally:
+            sys.argv = old
+        self.assertEqual(buf.getvalue().split(), ["ship"])
+
+    def test_host_half_sets_the_token_and_reexecutes(self):
+        with (
+            mock.patch.object(dev, "is_in_container", return_value=False),
+            mock.patch.object(
+                dev, "_host_github_token", return_value="token"
+            ),
+            mock.patch.object(
+                dev, "change_to_container", side_effect=SystemExit(0)
+            ) as hop,
+            mock.patch.dict(os.environ, {"GH_TOKEN": ""}, clear=False),
+        ):
+            with self.assertRaises(SystemExit):
+                dev.cmd_git_ship(dry_run=True)
+            self.assertEqual(os.environ["GH_TOKEN"], "token")
+        hop.assert_called_once_with(["git", "ship", "--dry-run"])
+
+    def test_container_half_prints_the_briefing(self):
+        with (
+            mock.patch.object(dev, "is_in_container", return_value=True),
+            mock.patch.object(dev, "_current_branch", return_value="topic"),
+            mock.patch.object(dev, "_ship_merge_base", return_value="c" * 40),
+            mock.patch.object(dev, "_ship_commits", return_value=[]),
+            mock.patch.object(dev, "_ship_open_pr", return_value=(True, None)),
+            mock.patch.object(dev, "_ship_file_states", return_value=[]),
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            rc = dev.cmd_git_ship(dry_run=True)
+        self.assertEqual(rc, 0)
+        self.assertIn("topic -> v0.1", out.getvalue())
+
+    def test_container_half_fails_closed_on_gh_errors(self):
+        with (
+            mock.patch.object(dev, "is_in_container", return_value=True),
+            mock.patch.object(dev, "_current_branch", return_value="topic"),
+            mock.patch.object(dev, "_ship_merge_base", return_value="c" * 40),
+            mock.patch.object(dev, "_ship_commits", return_value=[]),
+            mock.patch.object(
+                dev, "_ship_open_pr", return_value=(False, None)
+            ),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(dev.cmd_git_ship(dry_run=True), 1)
+
+
 class BuildShellCommandTests(unittest.TestCase):
     """`_build_shell_command` — the argv `cmd_shell` hands to `run()`."""
 
@@ -5311,6 +5501,10 @@ class CommandRegistryTests(unittest.TestCase):
         )
         self.assertIs(args.handler, dev.cmd_git_remove_stale_branches)
 
+    def test_git_ship_is_wired(self):
+        args = dev._build_parser().parse_args(["git", "ship"])
+        self.assertIs(args.handler, dev.cmd_git_ship)
+
     def test_discovery_finds_every_host_suite_in_layer_order(self):
         # Discovery, not a table, decides which suites exist; the esp_timer
         # host suite used to be built but never run by `test`.
@@ -5363,7 +5557,7 @@ class CommandRegistryTests(unittest.TestCase):
         return buf.getvalue().split()
 
     def test_complete_walks_the_git_phrase(self):
-        self.assertEqual(self._complete("git", ""), ["remove"])
+        self.assertEqual(self._complete("git", ""), ["remove", "ship"])
         self.assertEqual(self._complete("git", "re"), ["remove"])
         self.assertEqual(
             self._complete("git", "remove", ""), ["stale"]
