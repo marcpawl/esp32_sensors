@@ -14,6 +14,7 @@
 #include <cstring>
 
 #include "constants.hpp"
+#include "espidfcpp/wifi_types.hpp"
 
 namespace thermo {
 namespace {
@@ -92,16 +93,15 @@ esp_err_t WifiAp::start(const Config& cfg) noexcept
 
 IpAddressText WifiAp::ip_address() const noexcept
 {
-    const char* address = "172.168.99.1";
-    char buf[16]{};
     if (g_ap_netif != nullptr) {
         esp_netif_ip_info_t ip{};
         if (esp_netif_get_ip_info(g_ap_netif, &ip) == ESP_OK) {
-            std::snprintf(buf, sizeof(buf), IPSTR, IP2STR(&ip.ip));
-            address = buf;
+            return espidfcpp::format_ipv4_address(
+                esp_ip4_addr1(&ip.ip), esp_ip4_addr2(&ip.ip),
+                esp_ip4_addr3(&ip.ip), esp_ip4_addr4(&ip.ip));
         }
     }
-    return IpAddressText(address);
+    return IpAddressText("172.168.99.1");
 }
 
 }  // namespace thermo
