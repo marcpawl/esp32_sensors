@@ -12,7 +12,7 @@
 #   scripts/dev.py [pull|image|up|down|submodules|clean|build|\
 #                   flash|monitor|menuconfig|debug|test-linux|test-esp32|\
 #                   self-check|ci-skip|format|format-check|format-check-staged|\
-#                   pycodestyle|clang-tidy|install-hooks|shell|ssh|\
+#                   pycodestyle|clang-tidy|qc|install-hooks|shell|ssh|\
 #                   clion-archive|vscode-archive|clion-compdb|\
 #                   clion-manual-test|clion-run-configs]
 #   scripts/dev.py --help        # full help, including per-command details
@@ -3896,6 +3896,46 @@ def cmd_clang_tidy(scopes: list[Path], fix: bool = False) -> int:
     return 0
 
 
+def _run_steps(
+    command: str, steps: list[tuple[str, Callable[[], int]]]
+) -> int:
+    """Run aggregate steps in order, stopping at the first failure.
+
+    The step's own command prints its summary or failure material; this adds
+    only which aggregate step failed, so an interrupted run is unambiguous.
+    Returns the failing step's status, or 0 when every step passed.
+    """
+    for label, action in steps:
+        rc = action()
+        if rc != 0:
+            print(f"{command}: failed at {label}", file=sys.stderr)
+            return rc
+    return 0
+
+
+def cmd_qc() -> int:
+    """Run the local quality gate over the whole repository.
+
+    Runs, in order, `format`, `build`, `test-linux`, and `clang-tidy`, each
+    over the repository root, and stops at the first failure. It always uses
+    the whole tree, so it behaves the same from any subdirectory. Run it from
+    the host; the first step hops into the dev container once and the rest run
+    there.
+
+    The privileged `wifi test-linux` run is deliberately not included:
+    `test-linux` discovers only projects under `tests/` and `unit-tests/`,
+    while `wifi_hwsim` is an executable, so the privileged run would repeat
+    the same suites without adding coverage.
+    """
+    change_to_container(["qc"])
+    return _run_steps("qc", [
+        ("format", lambda: cmd_format([str(REPO_ROOT)])),
+        ("build", lambda: cmd_build([str(REPO_ROOT)])),
+        ("test-linux", lambda: cmd_test_linux([str(REPO_ROOT)])),
+        ("clang-tidy", lambda: cmd_clang_tidy([REPO_ROOT])),
+    ])
+
+
 def _tidy_header_filter() -> str:
     """Only report diagnostics in *our* headers, not ESP-IDF's or libstdc++'s.
 
@@ -5616,6 +5656,7 @@ COMMANDS = {
     "format-check-staged": cmd_format_check_staged,
     "pycodestyle": cmd_pycodestyle,
     "clang-tidy": cmd_clang_tidy,
+    "qc": cmd_qc,
     "install-hooks": cmd_install_hooks,
     "shell": cmd_shell,
     "ssh": cmd_ssh,

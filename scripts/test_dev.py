@@ -530,6 +530,84 @@ class QuietSummaryTests(unittest.TestCase):
         self.assertNotIn("-v", capture.call_args.args[0])
 
 
+class QcCommandTests(unittest.TestCase):
+    """`qc` runs the local quality gate over the whole tree, in order."""
+
+    def test_qc_hops_once_then_runs_every_step_in_order(self):
+        calls = []
+
+        def recorder(name, result=0):
+            def step(*_):
+                calls.append(name)
+                return result
+            return step
+
+        with (
+            mock.patch.object(dev, "change_to_container") as hop,
+            mock.patch.object(
+                dev, "cmd_format", side_effect=recorder("format")
+            ),
+            mock.patch.object(
+                dev, "cmd_build", side_effect=recorder("build")
+            ),
+            mock.patch.object(
+                dev, "cmd_test_linux", side_effect=recorder("test-linux")
+            ),
+            mock.patch.object(
+                dev, "cmd_clang_tidy", side_effect=recorder("clang-tidy")
+            ),
+        ):
+            self.assertEqual(dev.cmd_qc(), 0)
+        self.assertEqual(
+            calls, ["format", "build", "test-linux", "clang-tidy"]
+        )
+        hop.assert_called_once_with(["qc"])
+
+    def test_qc_passes_the_repository_root_to_every_step(self):
+        with (
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(dev, "cmd_format", return_value=0) as fmt,
+            mock.patch.object(dev, "cmd_build", return_value=0) as build,
+            mock.patch.object(
+                dev, "cmd_test_linux", return_value=0
+            ) as test,
+            mock.patch.object(dev, "cmd_clang_tidy", return_value=0) as tidy,
+        ):
+            self.assertEqual(dev.cmd_qc(), 0)
+        fmt.assert_called_once_with([str(dev.REPO_ROOT)])
+        build.assert_called_once_with([str(dev.REPO_ROOT)])
+        test.assert_called_once_with([str(dev.REPO_ROOT)])
+        tidy.assert_called_once_with([dev.REPO_ROOT])
+
+    def test_qc_stops_at_the_first_failure(self):
+        calls = []
+
+        def recorder(name, result=0):
+            def step(*_):
+                calls.append(name)
+                return result
+            return step
+
+        err = io.StringIO()
+        with (
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(
+                dev, "cmd_format", side_effect=recorder("format")
+            ),
+            mock.patch.object(
+                dev, "cmd_build", side_effect=recorder("build", 3)
+            ),
+            mock.patch.object(dev, "cmd_test_linux") as test,
+            mock.patch.object(dev, "cmd_clang_tidy") as tidy,
+            redirect_stderr(err),
+        ):
+            self.assertEqual(dev.cmd_qc(), 3)
+        self.assertEqual(calls, ["format", "build"])
+        test.assert_not_called()
+        tidy.assert_not_called()
+        self.assertIn("qc: failed at build", err.getvalue())
+
+
 class BuildShellCommandTests(unittest.TestCase):
     """`_build_shell_command` — the argv `cmd_shell` hands to `run()`."""
 
@@ -4932,6 +5010,10 @@ class CommandRegistryTests(unittest.TestCase):
     def test_self_check_is_registered(self):
         self.assertIn("self-check", dev.COMMANDS)
         self.assertIs(dev.COMMANDS["self-check"], dev.cmd_self_check)
+
+    def test_qc_is_registered(self):
+        self.assertIn("qc", dev.COMMANDS)
+        self.assertIs(dev.COMMANDS["qc"], dev.cmd_qc)
 
     def test_discovery_finds_every_host_suite_in_layer_order(self):
         # Discovery, not a table, decides which suites exist; the esp_timer

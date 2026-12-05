@@ -44,6 +44,12 @@ Behaviour the help text does not explain:
   capabilities, then drops to the work tree's owner, so commands run as
   that user and leave no root-owned files. The service is opt-in and
   privileged, so it is never used by builds, tests, CI, or CLion helpers.
+- `qc` is the local quality gate: from any directory it runs `format`,
+  `build`, `test-linux`, and `clang-tidy` over the whole repository, in that
+  order, stopping at the first failure. The privileged `wifi test-linux` run
+  is not included: `test-linux` only discovers suites under `tests/` and
+  `unit-tests/`, while `wifi_hwsim` is an executable, so it would repeat the
+  same suites.
 - `debug` resolves the board's USB-Serial/JTAG device from
   `ESP32_DEBUG_PORT` (tty path, `/dev/serial/by-id` name, or USB serial)
   and prints the value it uses. A single plugged-in device is detected
