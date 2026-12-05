@@ -1,0 +1,131 @@
+name: Wokwi nightly
+
+# The Wokwi simulation is a daily check, not a per-commit check: it costs
+# simulation minutes, so it runs at most once a night. The gate below skips
+# the expensive steps when nothing relevant has changed since the last
+# completed run of this workflow on the default branch. A failed run is not
+# retried until new code lands; use workflow_dispatch to force a retry.
+on:
+  schedule:
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: Run even if nothing changed since the last run
+        type: boolean
+        default: false
+
+permissions:
+  actions: read
+  contents: read
+
+# A manual dispatch must not cancel a scheduled run, and two scheduled runs
+# cannot overlap if GitHub delays one.
+concurrency:
+  group: wokwi-nightly
+  cancel-in-progress: false
+
+jobs:
+  wokwi:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Decide whether to run
+        id: gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          CURRENT_SHA: ${{ github.sha }}
+          FORCE: ${{ inputs.force }}
+        # The previous run's head SHA is the baseline. `ci-skip` owns the
+        # "can CI skip this change?" rule, so Markdown and IDE configuration
+        # are handled in one place. If the baseline cannot be read, run the
+        # checks rather than skipping them.
+        run: |
+          set -euo pipefail
+          if [ "$FORCE" = "true" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Forced run." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          base=$(gh api \
+            "repos/${GITHUB_REPOSITORY}/actions/workflows/wokwi.yml/runs?branch=${DEFAULT_BRANCH}&status=completed&per_page=1" \
+            --jq '.workflow_runs[0].head_sha // ""' 2>/dev/null || true)
+          if [ -z "$base" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "No completed Wokwi run to compare with; running." \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          if [ "$base" = "$CURRENT_SHA" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No changes since the last Wokwi run at $base." \
+              >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+
+          skip=$(python3 ./scripts/dev.py ci-skip \
+            --base "$base" --head "$CURRENT_SHA" \
+            | sed -n 's/^skip_heavy=//p')
+          if [ "$skip" = "true" ]; then
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "Only CI-irrelevant files changed since $base." \
+              >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            echo "Changes since $base need a Wokwi run." \
+              >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Pull dev image
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          python3 ./scripts/dev.py pull
+
+      - name: Fetch git submodules
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          python3 ./scripts/dev.py submodules
+
+      # Build only the chip-safe consolidated suite. The Wokwi simulation is
+      # the test; the host suites and quality gates stay in ci.yml.
+      - name: Build unit-tests-esp32
+        if: steps.gate.outputs.run == 'true'
+        run: |
+          python3 ./scripts/dev.py build unit-tests/unit-tests-esp32
+
+      # The baseline run sampled 11 points and reached a lowest free heap
+      # of 305524 bytes. Keep about 15 KiB of headroom so normal sample
+      # noise does not fail the job, while a real leak still does.
+      - name: Run Wokwi simulation
+        if: steps.gate.outputs.run == 'true'
+        uses: wokwi/wokwi-ci-action@v1
+        with:
+          token: ${{ secrets.WOKWI_CLI_TOKEN }}
+          path: wokwi
+          timeout: 180000
+          expect_text: 'UNIT_TESTS_ESP32: PASS'
+          fail_text: 'UNIT_TESTS_ESP32: FAIL'
+          serial_log_file: wokwi-serial.log
+          heap_interval: 1000
+          heap_min_free: 290000
+          heap_csv: wokwi-heap.csv
+
+      - name: Upload Wokwi diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: wokwi-diagnostics
+          path: |
+            wokwi-serial.log
+            wokwi-heap.csv
+          if-no-files-found: ignore

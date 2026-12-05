@@ -1,0 +1,150 @@
+# Wokwi project for the consolidated ESP32-S3 tests
+
+`wokwi/` owns the Wokwi project for
+`unit-tests/unit-tests-esp32`:
+
+- `wokwi.toml` points Wokwi at the build's `flasher_args.json`, so the
+  simulated flash has the same bootloader, partition table, and
+  application as the board;
+- `diagram.json` models the reference board;
+- `Wokwi.md` is this guide.
+
+The nightly GitHub workflow runs the same project headless. The manual
+upload flow below is still useful when checking a change interactively.
+
+## Board model
+
+| Part | Pin | Function |
+| --- | --- | --- |
+| MODE switch | GPIO 1 / GPIO 2 | Common to 3V3; left = CONFIG, right = RUN |
+| RESTORE button | GPIO 15 | Active-low input; internal pull-up |
+| Red LED | GPIO 16 | 220 Ohm series resistor to GND |
+| Green LED | GPIO 17 | 220 Ohm series resistor to GND |
+
+The mode switch has two positions:
+
+| Position | GPIO 1 | GPIO 2 | Mode |
+| --- | --- | --- | --- |
+| Left | HIGH | LOW | Configure |
+| Right | LOW | HIGH | Run |
+
+The reference hardware uses one DPDT ON-OFF-ON switch. Wokwi's
+`wokwi-slide-switch` is SPDT, so the diagram uses one switch to route
+3V3 to either mode pin. The firmware enables internal pull-downs, so
+the inactive pin reads LOW. The physical center position cuts power;
+the simulated switch has no Off position.
+
+The LED and RESTORE grounds share a vertical bus on the left, joined
+with `wokwi-junction` parts and returned once to `GND.1`. `wokwi-cli
+lint` currently reports `wokwi-junction` as an unknown part type; the
+simulator and the CI action accept it.
+
+RESTORE is not a hardware reset. It is an active-low GPIO input with the
+internal pull-up enabled, so the firmware can time how long it is held.
+The planned behaviour (`BACKLOG.md`) is:
+
+> In Configure mode, a restart with RESTORE held for 10 seconds clears
+> NVS to its defaults and reboots the board.
+
+That lets a user recover a board whose access point can no longer be
+reached. It is not implemented yet; the diagram only provides the
+wiring.
+
+## Build the project
+
+From the repository root:
+
+```bash
+./scripts/dev.py build unit-tests/unit-tests-esp32
+```
+
+The images are written to
+`unit-tests/unit-tests-esp32/build_esp32s3/`. `wokwi.toml` reads
+`flasher_args.json` from that directory, so Wokwi loads the same images
+as `idf.py flash`.
+
+## Run with the Wokwi CLI
+
+The Wokwi CLI uses `wokwi.toml` directly:
+
+```bash
+wokwi-cli wokwi --timeout 180000 \
+    --expect-text "UNIT_TESTS_ESP32: PASS" \
+    --fail-text "UNIT_TESTS_ESP32: FAIL" \
+    --heap-interval 1000 --heap-min-free 290000 \
+    --heap-csv heap.csv
+```
+
+The CI workflow installs the CLI and calls the same project through
+`wokwi/wokwi-ci-action`.
+
+## Nightly CI
+
+`.github/workflows/wokwi.yml` runs this project once a night at 04:00
+UTC. It builds only `unit-tests/unit-tests-esp32`, then runs the Wokwi
+simulation headless.
+
+The gate compares `HEAD` with the most recent completed run of the
+workflow on the default branch. `scripts/dev.py ci-skip` decides whether
+the changed files can affect the run, so Markdown and IDE-only changes
+do not spend simulation minutes. If the workflow has never run, or the
+baseline cannot be read, the job runs.
+
+Use a manual dispatch when you need a run before the next night:
+
+```bash
+gh workflow run wokwi.yml --ref v0.1 -f force=true
+```
+
+The Wokwi step expects `UNIT_TESTS_ESP32: PASS` and fails on
+`UNIT_TESTS_ESP32: FAIL`. The serial log and heap CSV are uploaded as
+`wokwi-diagnostics` only when a step fails.
+
+Heap monitoring uses a floor of 290000 bytes. The baseline run sampled
+11 points and reached a lowest free heap of 305524 bytes; the floor
+leaves about 15 KiB of headroom for normal sample noise while still
+catching a leak.
+
+## Upload manually to Wokwi.com
+
+`esptool` is the current command name; `esptool.py` is the old spelling.
+The subcommand is `merge-bin`, not `merge_bin`.
+
+The build directory contains `flash_args`. Merge from inside that
+directory:
+
+```bash
+./scripts/dev.py shell -C unit-tests/unit-tests-esp32/build_esp32s3 \
+    esptool --chip esp32s3 merge-bin -o wokwi-merged.bin @flash_args
+```
+
+That creates
+`unit-tests/unit-tests-esp32/build_esp32s3/wokwi-merged.bin`.
+
+To upload:
+
+1. Open the custom-firmware template:
+   https://wokwi.com/projects/305457271083631168
+2. Replace `diagram.json` with `wokwi/diagram.json`.
+3. Click in the code editor and press F1.
+4. Choose **Upload Firmware and Start Simulation...**.
+5. Select `wokwi-merged.bin`.
+
+On Windows the file picker cannot browse WSL directly. Either paste the
+WSL path into the address bar, or copy the file first:
+
+```bash
+cp unit-tests/unit-tests-esp32/build_esp32s3/wokwi-merged.bin \
+    /mnt/c/Users/Owner/Downloads/
+```
+
+## Read the result
+
+The runner prints one of these sentinels:
+
+- `UNIT_TESTS_ESP32: PASS`
+- `UNIT_TESTS_ESP32: FAIL`
+
+Open the Serial Monitor. The passing sentinel is the only success
+condition; a timeout, a reset before the suite finishes, or the failing
+sentinel fails the run.
