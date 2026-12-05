@@ -36,6 +36,7 @@ if(IDF_TARGET STREQUAL "linux")
     set(GPIO_DEPENDENCY hal_stub)
 else()
     set(GPIO_DEPENDENCY esp_driver_gpio)
+    list(APPEND test_srcs "src/test_wifi_live.cpp")
 endif()
 
 idf_component_register(

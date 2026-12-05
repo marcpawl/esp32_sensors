@@ -10,8 +10,11 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <atomic>
+#include <chrono>
 #include <cstdint>
 #include <expected>
+#include <optional>
 
 #include "espidfcpp/wifi_types.hpp"
 
@@ -68,6 +71,40 @@ class WifiRadio {
     // running. The AP, if running, is unaffected.
     [[nodiscard]] esp_err_t stop_station() noexcept;
 
+    // Blocks until the SoftAP is genuinely ready: `WIFI_EVENT_AP_START` has
+    // been observed, `esp_netif_is_netif_up()` is true for the AP netif, and
+    // the DHCP server reports `ESP_NETIF_DHCP_STARTED`. The predicate must stay
+    // true for a 100 ms settle window, so a stale `AP_START` from a driver
+    // restart is not mistaken for the final start.
+    //
+    // Polls every 50 ms up to `timeout`, then logs and aborts. A zero timeout
+    // checks once without delaying. Call it after the last driver start and
+    // never from the WiFi event task: that task must run for the predicate to
+    // become true. Once the settle window confirms the final start, the
+    // liveness monitor's transition guard is cleared; until then an `AP_STOP`
+    // is treated as part of the intentional restart.
+    void wait_until_ap_ready(
+        std::chrono::milliseconds timeout = std::chrono::seconds{5}) noexcept;
+
+    // Stops monitoring the SoftAP without touching the driver. `stop_ap()`,
+    // the destructor, and every Configure-mode reboot path call this so an
+    // intentional `AP_STOP` is not mistaken for a failure. Readiness is
+    // cleared too, so a caller cannot return from the wait on a disarmed AP.
+    //
+    // The monitor is event-driven: `AP_START` arms it, and `AP_STOP` while the
+    // AP was ready and no intentional driver transition is in progress aborts.
+    // An intentional stop raises the transition flag; the readiness wait
+    // clears it after the settle window, and a mode without an AP clears it
+    // immediately. A start that fails before `AP_START` leaves the AP down
+    // without an `AP_STOP`; the readiness wait is the backstop for that path,
+    // not the monitor.
+    void disarm_ap_monitor() noexcept;
+
+    // Test-only: replay one WiFi event synchronously. The standalone death
+    // tests do not run the FreeRTOS scheduler, so a posted event never reaches
+    // the handler; this method shares the handler's logic without the queue.
+    void handle_wifi_event_for_test(std::int32_t event_id) noexcept;
+
     // Are we currently connected and acting as a station?
     [[nodiscard]] constexpr bool is_station_active_() const noexcept
     {
@@ -78,14 +115,33 @@ class WifiRadio {
     enum class InterfaceState : std::uint8_t { inactive = 0, active };
 
     // Starts/updates the driver for the enabled interfaces, or stops it when
-    // none are enabled.
-    [[nodiscard]] esp_err_t apply_interfaces() noexcept;
+    // none are enabled. The optional configurations are applied before the
+    // driver starts, so the first start already uses the requested SSID and
+    // credentials.
+    [[nodiscard]] esp_err_t apply_interfaces(
+        std::optional<AccessPointConfig> const& access_point,
+        std::optional<StationConfig> const& station,
+        bool access_point_was_running) noexcept;
+
+    // The esp_event callback and the test-only replay path both land here.
+    void handle_wifi_event(std::int32_t event_id) noexcept;
+    // `base` is `esp_event_base_t` (a `const char*`); spelling it directly
+    // avoids making every consumer of this public header include esp_event.h.
+    static void wifi_event_handler(void* arg, const char* base,
+                                   std::int32_t event_id, void* data) noexcept;
 
     InterfaceState initialized_{InterfaceState::inactive};
     InterfaceState ap_enabled_{InterfaceState::inactive};
     InterfaceState station_enabled_{InterfaceState::inactive};
     esp_netif_t* ap_netif_{nullptr};
     esp_netif_t* station_netif_{nullptr};
+    // `ap_ready_`: `AP_START` observed. `ap_transition_`: an intentional
+    // driver stop is in progress, so a following `AP_STOP` is expected.
+    // `ap_monitor_armed_`: an `AP_STOP` while ready is a failure.
+    std::atomic<bool> ap_ready_{false};
+    std::atomic<bool> ap_transition_{false};
+    std::atomic<bool> ap_monitor_armed_{false};
+    bool event_handler_registered_{false};
 };
 
 }  // namespace thermo::espidfcpp

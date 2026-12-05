@@ -68,11 +68,9 @@ void Application::initialize_state() noexcept
         wifi_radio_.start_ap(configuration_data_.wifi_.access_point_);
     if (error != ESP_OK) {
         ESP_LOGE(kTag, "Failed to start AP");
+        wifi_radio_.disarm_ap_monitor();
         logic::reboot();
     }
-    ESP_LOGI(kTag, "AP started %s",
-             configuration_data_.wifi_.access_point_.ssid.c_str());
-
     // Try to have the station connect, failure is acceptable since the remote
     // device might not be available.
     error = wifi_radio_.start_station(configuration_data_.wifi_.station_);
@@ -83,6 +81,12 @@ void Application::initialize_state() noexcept
         ESP_LOGW(kTag, "Failed to start station");
     }
 
+    // The final AP start comes from the station's APSTA mode change, so wait
+    // for that start and its DHCP server before advertising the page.
+    wifi_radio_.wait_until_ap_ready();
+    ESP_LOGI(kTag, "SoftAP ready %s",
+             configuration_data_.wifi_.access_point_.ssid.c_str());
+
     // Registers `/config` and `/`; the object must outlive the server.
     web::ConfigurationWeb configuration_web(http_server_, configuration_data_);
 
@@ -90,6 +94,7 @@ void Application::initialize_state() noexcept
     const esp_err_t server_error = http_server_.start();
     if (server_error != ESP_OK) {
         ESP_LOGE(kTag, "Failed to start HTTP server");
+        wifi_radio_.disarm_ap_monitor();
         logic::reboot();
     }
 
@@ -106,6 +111,7 @@ void Application::initialize_state() noexcept
         if (configuration_web.reboot_requested()) {
             // reboot() waits before restarting, so the response is delivered.
             ESP_LOGI(kTag, "Configuration saved; rebooting");
+            wifi_radio_.disarm_ap_monitor();
             logic::reboot();
         }
 
@@ -114,6 +120,7 @@ void Application::initialize_state() noexcept
         update_mode();
         if (mode_ != Mode::kConfigure) {
             ESP_LOGI(kTag, "Mode changed; rebooting");
+            wifi_radio_.disarm_ap_monitor();
             logic::reboot();
         }
 

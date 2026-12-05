@@ -16,6 +16,7 @@
 // NOLINTEND
 
 #include <array>
+#include <chrono>
 #include <span>
 
 #include "assert_test_support.hpp"
@@ -99,7 +100,76 @@ inline void stop_station_disconnect_failure()
     (void)radio.stop_station();
 }
 
-inline constexpr std::array<Case, 7> kCases = {{
+inline thermo::espidfcpp::AccessPointConfig ap_config()
+{
+    thermo::espidfcpp::AccessPointConfig config;
+    config.ssid = "ESP32-Thermo-TEST";
+    config.password = "configme123";
+    return config;
+}
+
+// No AP was ever started: the predicate is false, so the wait aborts.
+inline void wait_without_ap()
+{
+    thermo::wifi_stub::reset();
+    thermo::espidfcpp::WifiRadio radio;
+    radio.init();
+    radio.wait_until_ap_ready(std::chrono::milliseconds{0});
+}
+
+// The driver suppressed AP_START, so readiness never arrives.
+inline void wait_suppressed_start()
+{
+    thermo::wifi_stub::reset();
+    thermo::espidfcpp::WifiRadio radio;
+    radio.init();
+    thermo::wifi_stub::suppress_ap_start_event();
+    (void)radio.start_ap(ap_config());
+    radio.wait_until_ap_ready(std::chrono::milliseconds{0});
+}
+
+// The event arrived but DHCP stayed in INIT, so the predicate is incomplete.
+inline void wait_dhcp_not_started()
+{
+    thermo::wifi_stub::reset();
+    thermo::espidfcpp::WifiRadio radio;
+    radio.init();
+    thermo::wifi_stub::suppress_wifi_events();
+    (void)radio.start_ap(ap_config());
+    thermo::wifi_stub::leave_dhcp_not_started();
+    thermo::wifi_stub::deliver_ap_start();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
+    radio.wait_until_ap_ready(std::chrono::milliseconds{0});
+}
+
+// The predicate is true, but a zero timeout cannot satisfy the settle window.
+inline void wait_before_settle()
+{
+    thermo::wifi_stub::reset();
+    thermo::espidfcpp::WifiRadio radio;
+    radio.init();
+    thermo::wifi_stub::suppress_wifi_events();
+    (void)radio.start_ap(ap_config());
+    thermo::wifi_stub::deliver_ap_start();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
+    radio.wait_until_ap_ready(std::chrono::milliseconds{0});
+}
+
+// A ready AP stops without an intentional transition: the monitor aborts.
+inline void unexpected_ap_stop()
+{
+    thermo::wifi_stub::reset();
+    thermo::espidfcpp::WifiRadio radio;
+    radio.init();
+    thermo::wifi_stub::suppress_wifi_events();
+    (void)radio.start_ap(ap_config());
+    thermo::wifi_stub::deliver_ap_start();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
+    thermo::wifi_stub::deliver_ap_stop();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_STOP);
+}
+
+inline constexpr std::array<Case, 12> kCases = {{
     {"init_failure", &init_failure},
     {"ap_netif_creation_failure", &ap_netif_creation_failure},
     {"station_netif_creation_failure", &station_netif_creation_failure},
@@ -107,6 +177,11 @@ inline constexpr std::array<Case, 7> kCases = {{
     {"deinit_failure", &deinit_failure},
     {"start_station_disconnect_failure", &start_station_disconnect_failure},
     {"stop_station_disconnect_failure", &stop_station_disconnect_failure},
+    {"wait_without_ap", &wait_without_ap},
+    {"wait_suppressed_start", &wait_suppressed_start},
+    {"wait_dhcp_not_started", &wait_dhcp_not_started},
+    {"wait_before_settle", &wait_before_settle},
+    {"unexpected_ap_stop", &unexpected_ap_stop},
 }};
 
 // Read-only view over the case table.

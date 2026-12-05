@@ -4,6 +4,7 @@
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
 #include "esp_wifi_default.h"
@@ -25,7 +26,64 @@ State& mutable_state() noexcept
 char ap_netif{};
 char station_netif{};
 
+// The default netif handler ESP-IDF installs when the AP interface is
+// created: it brings the netif up and starts DHCP on AP_START, and reverses
+// both on AP_STOP.
+void apply_ap_start() noexcept
+{
+    State& state = mutable_state();
+    state.ap_netif_up = true;
+    state.dhcps_status = state.leave_dhcp_not_started ? ESP_NETIF_DHCP_INIT
+                                                      : ESP_NETIF_DHCP_STARTED;
+    ++state.ap_start_events;
+}
+
+void apply_ap_stop() noexcept
+{
+    State& state = mutable_state();
+    state.ap_netif_up = false;
+    state.dhcps_status = ESP_NETIF_DHCP_STOPPED;
+    ++state.ap_stop_events;
+}
+
+void stub_wifi_event_handler(void* arg, esp_event_base_t base,
+                             std::int32_t event_id, void* data) noexcept
+{
+    (void)arg;
+    (void)base;
+    (void)data;
+    if (event_id == WIFI_EVENT_AP_START) {
+        apply_ap_start();
+    } else if (event_id == WIFI_EVENT_AP_STOP) {
+        apply_ap_stop();
+    }
+}
+
+void post_wifi_event(std::int32_t event_id) noexcept
+{
+    State const& state = mutable_state();
+    if (state.suppress_wifi_events ||
+        (state.suppress_ap_start_event && event_id == WIFI_EVENT_AP_START)) {
+        return;
+    }
+    esp_err_t const err = esp_event_post(WIFI_EVENT, event_id, nullptr, 0, 0);
+    if (err != ESP_OK) {
+        ESP_LOGW(kTag, "could not post WiFi event %d: %s",
+                 static_cast<int>(event_id), esp_err_to_name(err));
+    }
+}
+
 }  // namespace
+
+void deliver_ap_start() noexcept
+{
+    apply_ap_start();
+}
+
+void deliver_ap_stop() noexcept
+{
+    apply_ap_stop();
+}
 
 void reset() noexcept
 {
@@ -82,6 +140,21 @@ void fail_get_ap_ip_info() noexcept
     mutable_state().get_ap_ip_info_fails = true;
 }
 
+void suppress_ap_start_event() noexcept
+{
+    mutable_state().suppress_ap_start_event = true;
+}
+
+void suppress_wifi_events() noexcept
+{
+    mutable_state().suppress_wifi_events = true;
+}
+
+void leave_dhcp_not_started() noexcept
+{
+    mutable_state().leave_dhcp_not_started = true;
+}
+
 void clear_failures() noexcept
 {
     State& state = mutable_state();
@@ -94,6 +167,9 @@ void clear_failures() noexcept
     state.create_ap_netif_fails = false;
     state.create_station_netif_fails = false;
     state.get_ap_ip_info_fails = false;
+    state.suppress_ap_start_event = false;
+    state.suppress_wifi_events = false;
+    state.leave_dhcp_not_started = false;
 }
 
 }  // namespace thermo::wifi_stub
@@ -137,7 +213,13 @@ extern "C" esp_err_t esp_wifi_stop(void)
     if (state.driver_state == thermo::wifi_stub::DriverState::stopped) {
         return ESP_ERR_WIFI_NOT_STARTED;
     }
+    state.stop_order = ++state.order;
+    bool const ap_was_running =
+        state.mode == WIFI_MODE_AP || state.mode == WIFI_MODE_APSTA;
     state.driver_state = thermo::wifi_stub::DriverState::stopped;
+    if (ap_was_running) {
+        thermo::wifi_stub::post_wifi_event(WIFI_EVENT_AP_STOP);
+    }
     return ESP_OK;
 }
 
@@ -145,6 +227,7 @@ extern "C" esp_err_t esp_wifi_set_mode(wifi_mode_t mode)
 {
     auto& state = thermo::wifi_stub::mutable_state();
     ++state.set_mode_calls;
+    state.set_mode_order = ++state.order;
     state.mode = mode;
     return ESP_OK;
 }
@@ -153,7 +236,13 @@ extern "C" esp_err_t esp_wifi_start(void)
 {
     auto& state = thermo::wifi_stub::mutable_state();
     ++state.start_calls;
+    state.start_order = ++state.order;
     state.driver_state = thermo::wifi_stub::DriverState::started;
+    bool const ap_runs =
+        state.mode == WIFI_MODE_AP || state.mode == WIFI_MODE_APSTA;
+    if (ap_runs && !state.suppress_ap_start_event) {
+        thermo::wifi_stub::post_wifi_event(WIFI_EVENT_AP_START);
+    }
     return ESP_OK;
 }
 
@@ -163,12 +252,14 @@ extern "C" esp_err_t esp_wifi_set_config(wifi_interface_t interface,
     auto& state = thermo::wifi_stub::mutable_state();
     if (interface == WIFI_IF_AP) {
         ++state.set_ap_config_calls;
+        state.set_ap_config_order = ++state.order;
         if (state.set_config_fails) {
             return ESP_FAIL;
         }
         state.ap_config = conf->ap;
     } else if (interface == WIFI_IF_STA) {
         ++state.set_station_config_calls;
+        state.set_station_config_order = ++state.order;
         if (state.set_config_fails) {
             return ESP_FAIL;
         }
@@ -200,6 +291,22 @@ extern "C" esp_netif_t* esp_netif_create_default_wifi_ap(void)
     if (state.create_ap_netif_fails) {
         return nullptr;
     }
+    // The real default AP netif installs this handler once. The stub keeps it
+    // for the process lifetime; reset() clears the state it reads, not the
+    // handler.
+    static bool handler_registered = false;
+    if (!handler_registered) {
+        esp_err_t const err = esp_event_handler_register(
+            WIFI_EVENT, ESP_EVENT_ANY_ID,
+            &thermo::wifi_stub::stub_wifi_event_handler, nullptr);
+        if (err != ESP_OK) {
+            ESP_LOGW(thermo::wifi_stub::kTag,
+                     "could not register the AP event handler: %s",
+                     esp_err_to_name(err));
+        } else {
+            handler_registered = true;
+        }
+    }
     return reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::ap_netif);
 }
 
@@ -228,7 +335,9 @@ extern "C" esp_err_t esp_netif_dhcps_stop(esp_netif_t* esp_netif)
         reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::ap_netif)) {
         return ESP_ERR_INVALID_ARG;
     }
-    ++thermo::wifi_stub::mutable_state().dhcps_stop_calls;
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.dhcps_stop_calls;
+    state.dhcps_status = ESP_NETIF_DHCP_STOPPED;
     return ESP_OK;
 }
 
@@ -251,7 +360,40 @@ extern "C" esp_err_t esp_netif_dhcps_start(esp_netif_t* esp_netif)
         reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::ap_netif)) {
         return ESP_ERR_INVALID_ARG;
     }
-    ++thermo::wifi_stub::mutable_state().dhcps_start_calls;
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.dhcps_start_calls;
+    // ESP-IDF accepts the call on a down netif but leaves the server in INIT;
+    // the AP_START handler is what actually starts it.
+    state.dhcps_status =
+        state.ap_netif_up ? ESP_NETIF_DHCP_STARTED : ESP_NETIF_DHCP_INIT;
+    return ESP_OK;
+}
+
+extern "C" bool esp_netif_is_netif_up(esp_netif_t* esp_netif)
+{
+    auto const& state = thermo::wifi_stub::mutable_state();
+    if (esp_netif ==
+        reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::ap_netif)) {
+        return state.ap_netif_up;
+    }
+    if (esp_netif ==
+        reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::station_netif)) {
+        return false;
+    }
+    return false;
+}
+
+extern "C" esp_err_t esp_netif_dhcps_get_status(esp_netif_t* esp_netif,
+                                                esp_netif_dhcp_status_t* status)
+{
+    if (status == nullptr) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (esp_netif !=
+        reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::ap_netif)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *status = thermo::wifi_stub::mutable_state().dhcps_status;
     return ESP_OK;
 }
 

@@ -36,13 +36,25 @@ struct State {
     std::uint32_t set_ap_ip_info_calls{};
     std::uint32_t dhcps_start_calls{};
     std::uint32_t get_ap_ip_info_calls{};
+    std::uint32_t ap_start_events{};
+    std::uint32_t ap_stop_events{};
+    // Monotonic call order, so tests can assert that configuration precedes
+    // the driver start.
+    std::uint32_t order{};
+    std::uint32_t stop_order{};
+    std::uint32_t set_mode_order{};
+    std::uint32_t start_order{};
+    std::uint32_t set_ap_config_order{};
+    std::uint32_t set_station_config_order{};
 
     wifi_mode_t mode = WIFI_MODE_NULL;
     wifi_ap_config_t ap_config{};
     wifi_sta_config_t station_config{};
     esp_netif_ip_info_t ap_ip_info{};
     DriverState driver_state = DriverState::stopped;
+    esp_netif_dhcp_status_t dhcps_status = ESP_NETIF_DHCP_STOPPED;
     bool initialized = false;
+    bool ap_netif_up = false;
     // Failure injection for the abort cases: each makes the matching call fail
     // without changing the stub's bookkeeping.
     bool init_fails = false;
@@ -54,6 +66,11 @@ struct State {
     bool create_ap_netif_fails = false;
     bool create_station_netif_fails = false;
     bool get_ap_ip_info_fails = false;
+    // Readiness failure injection: suppress the `AP_START` post, or deliver it
+    // while leaving the DHCP server in `ESP_NETIF_DHCP_INIT`.
+    bool suppress_ap_start_event = false;
+    bool suppress_wifi_events = false;
+    bool leave_dhcp_not_started = false;
 };
 
 void reset() noexcept;
@@ -71,6 +88,17 @@ void fail_create_ap_netif() noexcept;
 void fail_create_station_netif() noexcept;
 // Make reading the AP's address fail.
 void fail_get_ap_ip_info() noexcept;
+// Do not post `WIFI_EVENT_AP_START` from `esp_wifi_start()`.
+void suppress_ap_start_event() noexcept;
+// Do not post any WiFi event; tests replay them through the wrapper hook.
+void suppress_wifi_events() noexcept;
+// Deliver `AP_START` but leave the DHCP server in `ESP_NETIF_DHCP_INIT`.
+void leave_dhcp_not_started() noexcept;
+
+// Run the default AP event handling synchronously, as the event task would.
+// Test-only: the standalone death harness does not run the scheduler.
+void deliver_ap_start() noexcept;
+void deliver_ap_stop() noexcept;
 
 // Clears the injected failures while keeping the observed call counters.
 void clear_failures() noexcept;

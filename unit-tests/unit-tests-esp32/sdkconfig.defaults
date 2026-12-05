@@ -21,3 +21,8 @@ CONFIG_ESP_IPC_TASK_STACK_SIZE=4096
 # ESP-IDF's debug default is -Og. The consolidated driver and its cases build at
 # -O0 so source-level stepping is predictable.
 CONFIG_COMPILER_OPTIMIZATION_NONE=y
+
+# The on-target live WiFi case links the real driver, which pushes the -O0 image
+# past the 1 MB default single-app partition. The large layout gives the factory
+# app 1.5 MB.
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y

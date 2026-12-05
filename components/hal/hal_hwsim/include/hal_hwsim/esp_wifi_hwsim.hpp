@@ -17,6 +17,9 @@ enum class Active : std::uint8_t { inactive = 0, active };
 
 struct State {
     Active initialized{Active::inactive};
+    // `esp_wifi_start()`/`esp_wifi_stop()`. Configuration received while the
+    // driver is stopped is stored but must not launch hostapd yet.
+    Active driver_started{Active::inactive};
     wifi_mode_t mode{WIFI_MODE_NULL};
     Active access_point_configured{Active::inactive};
     Active station_configured{Active::inactive};
@@ -29,5 +32,10 @@ struct State {
 };
 
 [[nodiscard]] State const& state() noexcept;
+
+// Test-only: terminate hostapd without marking the AP stopped, then post
+// `WIFI_EVENT_AP_STOP`. The wrapper's liveness monitor must abort. Never call
+// this from production paths.
+void simulate_access_point_death() noexcept;
 
 }  // namespace thermo::hwsim
