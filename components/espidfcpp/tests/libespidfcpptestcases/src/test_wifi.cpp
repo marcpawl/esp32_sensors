@@ -299,6 +299,8 @@ TEST_CASE("espidfcpp WifiRadio: wait_until_ap_ready observes a settled AP",
     thermo::wifi_stub::reset();
     WifiRadio radio;
     radio.init();
+    thermo::wifi_stub::suppress_wifi_events();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
     thermo::wifi_stub::deliver_ap_start();
     radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
 
@@ -322,9 +324,14 @@ TEST_CASE("espidfcpp WifiRadio: an AP stop clears readiness",
     thermo::wifi_stub::reset();
     WifiRadio radio;
     radio.init();
+    thermo::wifi_stub::suppress_wifi_events();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
     thermo::wifi_stub::deliver_ap_start();
     radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
 
+    // The station restart is an intentional transition: its AP_STOP must be
+    // ignored by the monitor but still clear readiness.
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
     thermo::wifi_stub::deliver_ap_stop();
     radio.handle_wifi_event_for_test(WIFI_EVENT_AP_STOP);
     TEST_ASSERT_FALSE(thermo::wifi_stub::state().ap_netif_up);
@@ -336,6 +343,63 @@ TEST_CASE("espidfcpp WifiRadio: an AP stop clears readiness",
     radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
     radio.wait_until_ap_ready(std::chrono::seconds{2});
     TEST_ASSERT_TRUE(thermo::wifi_stub::state().ap_netif_up);
+}
+
+TEST_CASE("espidfcpp WifiRadio: an AP stop before ready is ignored",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_STOP);
+    TEST_PASS();
+}
+
+TEST_CASE("espidfcpp WifiRadio: the intentional AP lifecycle does not abort",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    thermo::wifi_stub::suppress_wifi_events();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
+    thermo::wifi_stub::deliver_ap_start();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    thermo::wifi_stub::deliver_ap_stop();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_STOP);
+    thermo::wifi_stub::deliver_ap_start();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.stop_station());
+    thermo::wifi_stub::deliver_ap_stop();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_STOP);
+    thermo::wifi_stub::deliver_ap_start();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.stop_ap());
+    // The tail of the intentional stop may still arrive after stop_ap().
+    thermo::wifi_stub::deliver_ap_stop();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_STOP);
+    TEST_PASS();
+}
+
+TEST_CASE("espidfcpp WifiRadio: a disarmed monitor ignores an AP stop",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    thermo::wifi_stub::suppress_wifi_events();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
+    thermo::wifi_stub::deliver_ap_start();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
+
+    radio.disarm_ap_monitor();
+    thermo::wifi_stub::deliver_ap_stop();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_STOP);
+    TEST_PASS();
 }
 
 TEST_CASE("espidfcpp WifiRadio: stopping one interface keeps the other",

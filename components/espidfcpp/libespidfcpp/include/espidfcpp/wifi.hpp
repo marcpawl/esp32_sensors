@@ -80,9 +80,24 @@ class WifiRadio {
     // Polls every 50 ms up to `timeout`, then logs and aborts. A zero timeout
     // checks once without delaying. Call it after the last driver start and
     // never from the WiFi event task: that task must run for the predicate to
-    // become true.
+    // become true. Once the settle window confirms the final start, the
+    // liveness monitor's transition guard is cleared; until then an `AP_STOP`
+    // is treated as part of the intentional restart.
     void wait_until_ap_ready(
         std::chrono::milliseconds timeout = std::chrono::seconds{5}) noexcept;
+
+    // Stops monitoring the SoftAP without touching the driver. `stop_ap()`,
+    // the destructor, and every Configure-mode reboot path call this so an
+    // intentional `AP_STOP` is not mistaken for a failure. Readiness is
+    // cleared too, so a caller cannot return from the wait on a disarmed AP.
+    //
+    // The monitor is event-driven: `AP_START` arms it, and `AP_STOP` while the
+    // AP was ready and no intentional driver transition is in progress aborts.
+    // An intentional stop raises the transition flag; the next `AP_START`
+    // clears it, and a mode without an AP clears it immediately. A start that
+    // fails before `AP_START` leaves the AP down without an `AP_STOP`; the
+    // readiness wait is the backstop for that path, not the monitor.
+    void disarm_ap_monitor() noexcept;
 
     // Test-only: replay one WiFi event synchronously. The standalone death
     // tests do not run the FreeRTOS scheduler, so a posted event never reaches
@@ -104,7 +119,8 @@ class WifiRadio {
     // credentials.
     [[nodiscard]] esp_err_t apply_interfaces(
         std::optional<AccessPointConfig> const& access_point,
-        std::optional<StationConfig> const& station) noexcept;
+        std::optional<StationConfig> const& station,
+        bool access_point_was_running) noexcept;
 
     // The esp_event callback and the test-only replay path both land here.
     void handle_wifi_event(std::int32_t event_id) noexcept;
@@ -118,7 +134,12 @@ class WifiRadio {
     InterfaceState station_enabled_{InterfaceState::inactive};
     esp_netif_t* ap_netif_{nullptr};
     esp_netif_t* station_netif_{nullptr};
+    // `ap_ready_`: `AP_START` observed. `ap_transition_`: an intentional
+    // driver stop is in progress, so a following `AP_STOP` is expected.
+    // `ap_monitor_armed_`: an `AP_STOP` while ready is a failure.
     std::atomic<bool> ap_ready_{false};
+    std::atomic<bool> ap_transition_{false};
+    std::atomic<bool> ap_monitor_armed_{false};
     bool event_handler_registered_{false};
 };
 

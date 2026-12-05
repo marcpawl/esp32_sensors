@@ -68,6 +68,7 @@ void Application::initialize_state() noexcept
         wifi_radio_.start_ap(configuration_data_.wifi_.access_point_);
     if (error != ESP_OK) {
         ESP_LOGE(kTag, "Failed to start AP");
+        wifi_radio_.disarm_ap_monitor();
         logic::reboot();
     }
     // Try to have the station connect, failure is acceptable since the remote
@@ -93,6 +94,7 @@ void Application::initialize_state() noexcept
     const esp_err_t server_error = http_server_.start();
     if (server_error != ESP_OK) {
         ESP_LOGE(kTag, "Failed to start HTTP server");
+        wifi_radio_.disarm_ap_monitor();
         logic::reboot();
     }
 
@@ -109,6 +111,7 @@ void Application::initialize_state() noexcept
         if (configuration_web.reboot_requested()) {
             // reboot() waits before restarting, so the response is delivered.
             ESP_LOGI(kTag, "Configuration saved; rebooting");
+            wifi_radio_.disarm_ap_monitor();
             logic::reboot();
         }
 
@@ -117,6 +120,7 @@ void Application::initialize_state() noexcept
         update_mode();
         if (mode_ != Mode::kConfigure) {
             ESP_LOGI(kTag, "Mode changed; rebooting");
+            wifi_radio_.disarm_ap_monitor();
             logic::reboot();
         }
 

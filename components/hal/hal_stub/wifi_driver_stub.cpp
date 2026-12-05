@@ -61,6 +61,11 @@ void stub_wifi_event_handler(void* arg, esp_event_base_t base,
 
 void post_wifi_event(std::int32_t event_id) noexcept
 {
+    State const& state = mutable_state();
+    if (state.suppress_wifi_events ||
+        (state.suppress_ap_start_event && event_id == WIFI_EVENT_AP_START)) {
+        return;
+    }
     esp_err_t const err = esp_event_post(WIFI_EVENT, event_id, nullptr, 0, 0);
     if (err != ESP_OK) {
         ESP_LOGW(kTag, "could not post WiFi event %d: %s",
@@ -140,6 +145,11 @@ void suppress_ap_start_event() noexcept
     mutable_state().suppress_ap_start_event = true;
 }
 
+void suppress_wifi_events() noexcept
+{
+    mutable_state().suppress_wifi_events = true;
+}
+
 void leave_dhcp_not_started() noexcept
 {
     mutable_state().leave_dhcp_not_started = true;
@@ -158,6 +168,7 @@ void clear_failures() noexcept
     state.create_station_netif_fails = false;
     state.get_ap_ip_info_fails = false;
     state.suppress_ap_start_event = false;
+    state.suppress_wifi_events = false;
     state.leave_dhcp_not_started = false;
 }
 

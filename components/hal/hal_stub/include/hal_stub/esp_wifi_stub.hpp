@@ -69,6 +69,7 @@ struct State {
     // Readiness failure injection: suppress the `AP_START` post, or deliver it
     // while leaving the DHCP server in `ESP_NETIF_DHCP_INIT`.
     bool suppress_ap_start_event = false;
+    bool suppress_wifi_events = false;
     bool leave_dhcp_not_started = false;
 };
 
@@ -89,6 +90,8 @@ void fail_create_station_netif() noexcept;
 void fail_get_ap_ip_info() noexcept;
 // Do not post `WIFI_EVENT_AP_START` from `esp_wifi_start()`.
 void suppress_ap_start_event() noexcept;
+// Do not post any WiFi event; tests replay them through the wrapper hook.
+void suppress_wifi_events() noexcept;
 // Deliver `AP_START` but leave the DHCP server in `ESP_NETIF_DHCP_INIT`.
 void leave_dhcp_not_started() noexcept;
 

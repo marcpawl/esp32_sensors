@@ -126,6 +126,8 @@ void destroy_default_netif(esp_netif_t*& netif) noexcept
 
 WifiRadio::~WifiRadio() noexcept
 {
+    // An intentional teardown must never look like a dead AP.
+    disarm_ap_monitor();
     if (event_handler_registered_) {
         esp_err_t const err = esp_event_handler_unregister(
             WIFI_EVENT, ESP_EVENT_ANY_ID, &WifiRadio::wifi_event_handler);
@@ -227,15 +229,34 @@ void WifiRadio::wifi_event_handler(void* arg, const char* base,
 void WifiRadio::handle_wifi_event(std::int32_t event_id) noexcept
 {
     if (event_id == WIFI_EVENT_AP_START) {
+        // A start that arrives after the AP was intentionally disabled is a
+        // leftover from the driver stop; it must not re-arm the monitor.
+        if (ap_enabled_ != InterfaceState::active) {
+            return;
+        }
         ap_ready_.store(true, std::memory_order_release);
+        ap_monitor_armed_.store(true, std::memory_order_release);
     } else if (event_id == WIFI_EVENT_AP_STOP) {
-        ap_ready_.store(false, std::memory_order_release);
+        bool const armed = ap_monitor_armed_.load(std::memory_order_acquire);
+        bool const transition = ap_transition_.load(std::memory_order_acquire);
+        bool const was_ready = ap_ready_.exchange(false);
+        if (armed && was_ready && !transition) {
+            ESP_LOGE(kTag, "SoftAP stopped unexpectedly");
+            assert(false && "the SoftAP stopped unexpectedly");
+            std::abort();
+        }
     }
 }
 
 void WifiRadio::handle_wifi_event_for_test(std::int32_t event_id) noexcept
 {
     handle_wifi_event(event_id);
+}
+
+void WifiRadio::disarm_ap_monitor() noexcept
+{
+    ap_monitor_armed_.store(false, std::memory_order_release);
+    ap_ready_.store(false, std::memory_order_release);
 }
 
 void WifiRadio::wait_until_ap_ready(std::chrono::milliseconds timeout) noexcept
@@ -269,6 +290,8 @@ void WifiRadio::wait_until_ap_ready(std::chrono::milliseconds timeout) noexcept
                 ready_since = now;
             }
             if (now - ready_since >= kSettleWindow) {
+                // The restart is over: an AP stop from here on is unexpected.
+                ap_transition_.store(false, std::memory_order_release);
                 return;
             }
         } else {
@@ -296,7 +319,8 @@ esp_err_t WifiRadio::start_ap(AccessPointConfig const& config) noexcept
     // AP that did not come up.
     InterfaceState const was_enabled = ap_enabled_;
     ap_enabled_ = InterfaceState::active;
-    esp_err_t const err = apply_interfaces(config, std::nullopt);
+    esp_err_t const err = apply_interfaces(
+        config, std::nullopt, was_enabled == InterfaceState::active);
     if (err != ESP_OK) {
         ap_enabled_ = was_enabled;
         return err;
@@ -326,8 +350,10 @@ esp_err_t WifiRadio::stop_ap() noexcept
         return ESP_ERR_INVALID_STATE;
     }
     if (ap_enabled_ == InterfaceState::active) {
+        disarm_ap_monitor();
         ap_enabled_ = InterfaceState::inactive;
-        esp_err_t const err = apply_interfaces(std::nullopt, std::nullopt);
+        esp_err_t const err = apply_interfaces(
+            std::nullopt, std::nullopt, /*access_point_was_running=*/false);
         if (err != ESP_OK) {
             return err;
         }
@@ -348,7 +374,8 @@ esp_err_t WifiRadio::start_station(StationConfig const& config) noexcept
     // below rolls the flag back as well as returning the error.
     InterfaceState const was_enabled = station_enabled_;
     station_enabled_ = InterfaceState::active;
-    esp_err_t err = apply_interfaces(std::nullopt, config);
+    esp_err_t err = apply_interfaces(std::nullopt, config,
+                                     ap_enabled_ == InterfaceState::active);
     if (err != ESP_OK) {
         station_enabled_ = was_enabled;
         return err;
@@ -383,7 +410,8 @@ esp_err_t WifiRadio::stop_station() noexcept
             std::abort();
         }
         station_enabled_ = InterfaceState::inactive;
-        err = apply_interfaces(std::nullopt, std::nullopt);
+        err = apply_interfaces(std::nullopt, std::nullopt,
+                               ap_enabled_ == InterfaceState::active);
         if (err != ESP_OK) {
             return err;
         }
@@ -394,14 +422,21 @@ esp_err_t WifiRadio::stop_station() noexcept
 
 esp_err_t WifiRadio::apply_interfaces(
     std::optional<AccessPointConfig> const& access_point,
-    std::optional<StationConfig> const& station) noexcept
+    std::optional<StationConfig> const& station,
+    bool access_point_was_running) noexcept
 {
     // Every interface change stops the driver, so any earlier readiness is
-    // stale. Only a fresh `AP_START` may set this again.
+    // stale. Only a fresh `AP_START` may set this again. If the AP was running,
+    // the stop that follows is intentional, and the following `AP_STOP` must
+    // not trip the monitor. The transition stays set until the readiness wait
+    // confirms the settled AP, because a stale `AP_START` cannot be told apart
+    // from the final one when it arrives.
     ap_ready_.store(false, std::memory_order_release);
+    ap_transition_.store(access_point_was_running, std::memory_order_release);
     // The driver only accepts a mode change while stopped.
     esp_err_t err = stop_driver();
     if (err != ESP_OK) {
+        ap_transition_.store(false, std::memory_order_release);
         ESP_LOGE(kTag, "esp_wifi_stop failed: %s", esp_err_to_name(err));
         return err;
     }
@@ -418,8 +453,13 @@ esp_err_t WifiRadio::apply_interfaces(
     }
     err = esp_wifi_set_mode(mode);
     if (err != ESP_OK) {
+        ap_transition_.store(false, std::memory_order_release);
         ESP_LOGE(kTag, "esp_wifi_set_mode failed: %s", esp_err_to_name(err));
         return err;
+    }
+    if (mode != WIFI_MODE_AP && mode != WIFI_MODE_APSTA) {
+        // No AP start will follow to clear the transition.
+        ap_transition_.store(false, std::memory_order_release);
     }
     if (mode == WIFI_MODE_NULL) {
         return ESP_OK;
@@ -433,6 +473,7 @@ esp_err_t WifiRadio::apply_interfaces(
         make_ap_config(*access_point, wifi_config);
         err = esp_wifi_set_config(WIFI_IF_AP, &wifi_config);
         if (err != ESP_OK) {
+            ap_transition_.store(false, std::memory_order_release);
             ESP_LOGE(kTag, "AP config failed: %s", esp_err_to_name(err));
             return err;
         }
@@ -442,6 +483,7 @@ esp_err_t WifiRadio::apply_interfaces(
         make_station_config(*station, wifi_config);
         err = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
         if (err != ESP_OK) {
+            ap_transition_.store(false, std::memory_order_release);
             ESP_LOGE(kTag, "station config failed: %s", esp_err_to_name(err));
             return err;
         }
@@ -449,6 +491,7 @@ esp_err_t WifiRadio::apply_interfaces(
 
     err = esp_wifi_start();
     if (err != ESP_OK) {
+        ap_transition_.store(false, std::memory_order_release);
         ESP_LOGE(kTag, "esp_wifi_start failed: %s", esp_err_to_name(err));
         return err;
     }

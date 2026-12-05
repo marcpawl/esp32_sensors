@@ -94,3 +94,10 @@ TEST_CASE("espidfcpp WifiRadio: a zero-timeout wait aborts before settling",
     TEST_ASSERT_TRUE(assert_test_support::assert_program_aborted(
         assert_program(), "wait_before_settle"));
 }
+
+TEST_CASE("espidfcpp WifiRadio: an unexpected AP stop aborts",
+          "[espidfcpp_wifi][assert]")
+{
+    TEST_ASSERT_TRUE(assert_test_support::assert_program_aborted(
+        assert_program(), "unexpected_ap_stop"));
+}
