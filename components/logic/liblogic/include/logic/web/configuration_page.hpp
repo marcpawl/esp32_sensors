@@ -33,21 +33,50 @@ using Page = thermo::utility::static_string<kPageCapacity>;
 // empty on a normal load and carries the per-field messages after a rejected
 // `POST /config`.
 void render_form(ConfigurationData const& data,
-                 ConfigurationErrors const& errors, Page& out);
+                 ConfigurationErrors const& errors, Page& out) noexcept;
 
 // Renders the page returned by a successful `POST /config`: it says the device
 // is rebooting, offers a link back to the form, and asks the browser to return
 // to it after 60 seconds.
-void render_saved(Page& out);
+void render_saved(Page& out) noexcept;
 
 // The form field name for `field` ("ap_ssid", "ap_channel", ...). The renderer
 // and the submission parser share this mapping, so the names cannot drift.
-[[nodiscard]] std::string_view form_field_name(
+[[nodiscard]] constexpr std::string_view form_field_name(
     ConfigurationField field) noexcept;
 
 // The reverse of `form_field_name`, or `std::nullopt` for a name the form does
 // not define.
-[[nodiscard]] std::optional<ConfigurationField> configuration_field_from_name(
-    std::string_view name) noexcept;
+[[nodiscard]] constexpr std::optional<ConfigurationField>
+configuration_field_from_name(std::string_view name) noexcept;
+
+namespace detail {
+
+inline constexpr std::string_view kFieldNames[kConfigurationFieldCount] = {
+    "ap_ssid",       "ap_password", "ap_channel",
+    "ap_visibility", "sta_ssid",    "sta_password",
+};
+
+}  // namespace detail
+
+constexpr std::string_view form_field_name(ConfigurationField field) noexcept
+{
+    const auto index = static_cast<std::size_t>(field);
+    if (index >= kConfigurationFieldCount) {
+        return {};
+    }
+    return detail::kFieldNames[index];
+}
+
+constexpr std::optional<ConfigurationField> configuration_field_from_name(
+    std::string_view name) noexcept
+{
+    for (std::size_t index = 0; index < kConfigurationFieldCount; ++index) {
+        if (detail::kFieldNames[index] == name) {
+            return static_cast<ConfigurationField>(index);
+        }
+    }
+    return std::nullopt;
+}
 
 }  // namespace thermo::logic::configuration_page
