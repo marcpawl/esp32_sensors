@@ -1,6 +1,6 @@
-// Single GPIO-backed LED output. Construction configures the pin as an output
-// and drives it off; `write()` then drives it high for `kOn` and low for
-// `kOff`.
+// Single GPIO-backed LED output. Construction configures the pin as an
+// input/output and drives it off; `write()` then drives it high for `kOn` and
+// low for `kOff`.
 #pragma once
 
 #include <cstdint>
@@ -36,8 +36,8 @@ class Led {
     [[nodiscard]] Gpio gpio() const noexcept { return gpio_; }
 
   private:
-    // Configures the pin as an output and drives it off. Called once by the
-    // constructor; a driver failure aborts through ESP_ERROR_CHECK.
+    // Configures the pin as an input/output and drives it off. Called once by
+    // the constructor; a driver failure aborts through ESP_ERROR_CHECK.
     void init() noexcept;
 
     Gpio const gpio_;

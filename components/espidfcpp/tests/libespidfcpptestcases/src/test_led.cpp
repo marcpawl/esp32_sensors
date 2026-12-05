@@ -28,9 +28,11 @@ using thermo::espidfcpp::LedState;
 using thermo::espidfcpp::SoftLed;
 
 // Spare output-capable pins, clear of the board's assignments (1, 2, 4, 16,
-// 17, 25, 34) and of the switch cases' pins (5, 18).
-constexpr Gpio kFirstPin{GPIO_NUM_19};
-constexpr Gpio kSecondPin{GPIO_NUM_20};
+// 17, 25, 34), of the switch/interrupt cases' pins (5, 18), and of the ESP32-S3
+// native USB pins (19, 20). Driving 19/20 as GPIO drops the USB-Serial/JTAG
+// link, which is the console these tests run over.
+constexpr Gpio kFirstPin{GPIO_NUM_6};
+constexpr Gpio kSecondPin{GPIO_NUM_7};
 
 void expect_level(Gpio gpio, std::uint32_t expected) noexcept
 {
