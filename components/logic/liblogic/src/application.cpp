@@ -20,9 +20,12 @@
 
 namespace thermo::logic {
 
-Application::Application(Board& board) : board_(board), led_task_(board) {}
+Application::Application(Board& board) noexcept
+    : board_(board), led_task_(board)
+{
+}
 
-void Application::update_mode()
+void Application::update_mode() noexcept
 {
     // Read the mode switches.
     espidfcpp::SwitchState switch_config_state = board_.switch_config().read();
@@ -30,7 +33,7 @@ void Application::update_mode()
     mode_ = mode_from_switches(switch_config_state, switch_run_state);
 }
 
-void Application::initialize_state()
+void Application::initialize_state() noexcept
 {
     // Minimum abount of time to delay to allow switches to debounce.
     std::chrono::milliseconds debounce_delay{500};
@@ -55,7 +58,7 @@ void Application::initialize_state()
     update_mode();
 }
 
-[[noreturn]] void Application::configure_state()
+[[noreturn]] void Application::configure_state() noexcept
 {
     ESP_LOGI(kTag, "Configure_state");
 
@@ -118,7 +121,7 @@ void Application::initialize_state()
     }
 }
 
-[[noreturn]] void Application::run_state()
+[[noreturn]] void Application::run_state() noexcept
 {
     ESP_LOGI(kTag, "run_state");
     led_task_.set_state(LedState::kRun);
@@ -137,14 +140,14 @@ void Application::initialize_state()
     logic::reboot();
 }
 
-[[noreturn]] void Application::off_state()
+[[noreturn]] void Application::off_state() noexcept
 {
     ESP_LOGI(kTag, "off_state");
     logic::reboot();
 }
 
 [[noreturn]]
-void Application::application_main(void)
+void Application::application_main(void) noexcept
 {
     ESP_LOGI(kTag, "Starting application");
 

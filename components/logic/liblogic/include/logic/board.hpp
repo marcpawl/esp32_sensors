@@ -14,7 +14,7 @@ namespace thermo::logic {
 
 class Board {
   public:
-    Board()
+    Board() noexcept
         : switch_config_(espidfcpp::Gpio{GPIO_NUM_1}),
           switch_run_(espidfcpp::Gpio{GPIO_NUM_2})
     {
@@ -49,13 +49,13 @@ class Board {
         return switch_run_;
     }
 
-    [[nodiscard]] Led const& led_red() const { return led_red_; }
+    [[nodiscard]] Led const& led_red() const noexcept { return led_red_; }
 
-    [[nodiscard]] Led& led_red() { return led_red_; }
+    [[nodiscard]] Led& led_red() noexcept { return led_red_; }
 
-    [[nodiscard]] Led const& led_green() const { return led_green_; }
+    [[nodiscard]] Led const& led_green() const noexcept { return led_green_; }
 
-    [[nodiscard]] Led& led_green() { return led_green_; }
+    [[nodiscard]] Led& led_green() noexcept { return led_green_; }
 
   protected:
     Switch switch_config_;

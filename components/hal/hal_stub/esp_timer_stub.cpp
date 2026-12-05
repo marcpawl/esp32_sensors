@@ -82,7 +82,7 @@ std::vector<struct esp_timer*> g_timers;
 
 // Monotonic origin for `esp_timer_get_time()`. The first call establishes it,
 // so the returned value is small and relative, like microseconds since boot.
-Microseconds now()
+[[nodiscard]] Microseconds now() noexcept
 {
     static const std::chrono::steady_clock::time_point origin =
         std::chrono::steady_clock::now();
@@ -98,14 +98,15 @@ constexpr Microseconds kPastTolerance{1000};
 
 // The non-negative delay to arm, clamped when the alarm is within the tolerance
 // above (and therefore marginally in the past).
-Microseconds relative_delay(Microseconds alarm, Microseconds current)
+[[nodiscard]] constexpr Microseconds relative_delay(
+    Microseconds alarm, Microseconds current) noexcept
 {
     return alarm > current ? alarm - current : Microseconds{0};
 }
 
 // Rounds a microsecond delay up to whole FreeRTOS ticks, with a minimum of one
 // tick because a zero period is rejected by FreeRTOS.
-TickType_t us_to_ticks(Microseconds delay)
+[[nodiscard]] constexpr TickType_t us_to_ticks(Microseconds delay) noexcept
 {
     // Round up: a positive delay shorter than one millisecond must still arm.
     const int64_t delay_ms =
@@ -115,13 +116,13 @@ TickType_t us_to_ticks(Microseconds delay)
     return ticks == 0 ? 1 : ticks;
 }
 
-bool is_timer_service_task()
+[[nodiscard]] bool is_timer_service_task() noexcept
 {
     return xTaskGetCurrentTaskHandle() == xTimerGetTimerDaemonTaskHandle();
 }
 
 // Whether `handle` is one this library created and has not deleted yet.
-bool is_known(esp_timer_handle_t handle)
+[[nodiscard]] bool is_known(esp_timer_handle_t handle) noexcept
 {
     return std::find(g_timers.begin(), g_timers.end(), handle) !=
            g_timers.end();
@@ -130,7 +131,8 @@ bool is_known(esp_timer_handle_t handle)
 // Arms already-recorded state on the FreeRTOS timer. Called with the mutex
 // released, because the timer service task may need it while it drains the
 // command queue.
-bool arm_rtos_timer(struct esp_timer* timer, Microseconds delay)
+[[nodiscard]] bool arm_rtos_timer(struct esp_timer* timer,
+                                  Microseconds delay) noexcept
 {
     return xTimerChangePeriod(timer->rtos_timer, us_to_ticks(delay),
                               kCommandWait) == pdPASS;
@@ -144,7 +146,7 @@ void timer_callback(TimerHandle_t rtos_timer);
 
 // Creates the FreeRTOS timer for a new handle. The timer is created disarmed
 // with a one-tick period; every start changes the period.
-bool create_rtos_timer(struct esp_timer* timer)
+[[nodiscard]] bool create_rtos_timer(struct esp_timer* timer) noexcept
 {
     timer->rtos_timer =
         xTimerCreate("esp_timer", 1, pdFALSE, timer, &timer_callback);

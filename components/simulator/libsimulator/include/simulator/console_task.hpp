@@ -45,7 +45,7 @@ class ConsoleRunner {
     explicit ConsoleRunner(BoardSimulator& board) noexcept;
 
     ConsoleRunner(ConsoleRunner const&) = delete;
-    ConsoleRunner(ConsoleRunner&&) = default;
+    ConsoleRunner(ConsoleRunner&&) noexcept = default;
     ~ConsoleRunner() = default;
     ConsoleRunner& operator=(ConsoleRunner const&) = delete;
     ConsoleRunner& operator=(ConsoleRunner&&) = delete;
@@ -68,7 +68,7 @@ class ConsoleTask : public espidfcpp::Task<ConsoleRunner> {
     static constexpr char const* task_name = "console";
 
     // Shares `board` with the caller and starts the task.
-    explicit ConsoleTask(BoardSimulator& board);
+    explicit ConsoleTask(BoardSimulator& board) noexcept;
 
     ConsoleTask(ConsoleTask const&) = delete;
     ConsoleTask(ConsoleTask&&) = delete;

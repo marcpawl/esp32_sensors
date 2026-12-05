@@ -51,7 +51,7 @@ State& mutable_state() noexcept
     return g_state;
 }
 
-Result run(std::string const& command) noexcept
+[[nodiscard]] Result run(std::string const& command) noexcept
 {
     int const status = std::system(command.c_str());
     if (status != 0) {
@@ -61,14 +61,15 @@ Result run(std::string const& command) noexcept
     return Result::success;
 }
 
-Result quiet_run(std::string const& command) noexcept
+[[nodiscard]] Result quiet_run(std::string const& command) noexcept
 {
     std::string const redirected = command + " >/dev/null 2>&1";
     return std::system(redirected.c_str()) == 0 ? Result::success
                                                 : Result::failure;
 }
 
-Result write_config(std::string const& path, std::string const& body) noexcept
+[[nodiscard]] Result write_config(std::string const& path,
+                                  std::string const& body) noexcept
 {
     std::ofstream output{path, std::ios::out | std::ios::trunc};
     if (!output) {
@@ -84,7 +85,8 @@ Result write_config(std::string const& path, std::string const& body) noexcept
     return Result::success;
 }
 
-std::string to_string_truncated(std::uint8_t const* data, std::size_t maximum)
+[[nodiscard]] std::string to_string_truncated(std::uint8_t const* data,
+                                              std::size_t maximum) noexcept
 {
     if (data == nullptr || maximum == 0) {
         return {};
@@ -95,13 +97,13 @@ std::string to_string_truncated(std::uint8_t const* data, std::size_t maximum)
     return std::string(begin, end);
 }
 
-bool has_line_break(std::string const& value) noexcept
+[[nodiscard]] constexpr bool has_line_break(std::string const& value) noexcept
 {
     return value.find('\n') != std::string::npos ||
            value.find('\r') != std::string::npos;
 }
 
-std::string quoted(std::string const& value) noexcept
+[[nodiscard]] constexpr std::string quoted(std::string const& value) noexcept
 {
     std::string result;
     result.reserve(value.size() + 2);
@@ -114,7 +116,7 @@ std::string quoted(std::string const& value) noexcept
     return result;
 }
 
-Result stop_access_point() noexcept
+[[nodiscard]] Result stop_access_point() noexcept
 {
     State& state = mutable_state();
     if (state.access_point_running == Active::inactive) {
@@ -130,7 +132,7 @@ Result stop_access_point() noexcept
     return Result::success;
 }
 
-Result stop_station() noexcept
+[[nodiscard]] Result stop_station() noexcept
 {
     State& state = mutable_state();
     if (state.station_running == Active::inactive) {
@@ -146,7 +148,7 @@ Result stop_station() noexcept
     return Result::success;
 }
 
-Result start_access_point(wifi_ap_config_t const& config) noexcept
+[[nodiscard]] Result start_access_point(wifi_ap_config_t const& config) noexcept
 {
     State& state = mutable_state();
     if (stop_access_point() != Result::success) {
@@ -194,7 +196,7 @@ Result start_access_point(wifi_ap_config_t const& config) noexcept
     return Result::success;
 }
 
-Result start_station(wifi_sta_config_t const& config) noexcept
+[[nodiscard]] Result start_station(wifi_sta_config_t const& config) noexcept
 {
     State& state = mutable_state();
     if (stop_station() != Result::success) {
@@ -238,19 +240,19 @@ Result start_station(wifi_sta_config_t const& config) noexcept
     return Result::success;
 }
 
-Active wants_access_point(wifi_mode_t mode) noexcept
+[[nodiscard]] constexpr Active wants_access_point(wifi_mode_t mode) noexcept
 {
     return mode == WIFI_MODE_AP || mode == WIFI_MODE_APSTA ? Active::active
                                                            : Active::inactive;
 }
 
-Active wants_station(wifi_mode_t mode) noexcept
+[[nodiscard]] constexpr Active wants_station(wifi_mode_t mode) noexcept
 {
     return mode == WIFI_MODE_STA || mode == WIFI_MODE_APSTA ? Active::active
                                                             : Active::inactive;
 }
 
-Result sync_interfaces() noexcept
+[[nodiscard]] Result sync_interfaces() noexcept
 {
     State& state = mutable_state();
     if (wants_access_point(state.mode) == Active::inactive &&

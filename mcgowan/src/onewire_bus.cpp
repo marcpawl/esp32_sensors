@@ -21,7 +21,7 @@ namespace thermo {
 namespace {
 
 // Microsecond spin using the ROM delay (accurate enough for 1-Wire slots).
-inline void delay_us(std::uint32_t us)
+inline void delay_us(std::uint32_t us) noexcept
 {
     esp_rom_delay_us(us);
 }
@@ -31,9 +31,9 @@ inline void delay_us(std::uint32_t us)
 // critical section API, which is safe to nest inside FreeRTOS tasks.
 class IrqGuard {
   public:
-    IrqGuard() { portENTER_CRITICAL(&mux_); }
+    IrqGuard() noexcept { portENTER_CRITICAL(&mux_); }
 
-    ~IrqGuard() { portEXIT_CRITICAL(&mux_); }
+    ~IrqGuard() noexcept { portEXIT_CRITICAL(&mux_); }
 
     IrqGuard(const IrqGuard&) = delete;
     IrqGuard& operator=(const IrqGuard&) = delete;
@@ -43,34 +43,34 @@ class IrqGuard {
 };
 
 // Drive the line low (output 0).
-inline void drive_low(int gpio)
+inline void drive_low(int gpio) noexcept
 {
     gpio_set_level(static_cast<gpio_num_t>(gpio), 0);
 }
 
 // Release the line and let the pull-up take it high.
-inline void release(int gpio)
+inline void release(int gpio) noexcept
 {
     gpio_set_level(static_cast<gpio_num_t>(gpio), 1);
 }
 
-inline int sample(int gpio)
+[[nodiscard]] inline int sample(int gpio) noexcept
 {
     return gpio_get_level(static_cast<gpio_num_t>(gpio));
 }
 
 }  // namespace
 
-OneWireBus::OneWireBus(int gpio) : gpio_(gpio) {}
+OneWireBus::OneWireBus(int gpio) noexcept : gpio_(gpio) {}
 
-OneWireBus::~OneWireBus()
+OneWireBus::~OneWireBus() noexcept
 {
     if (initialized_) {
         gpio_reset_pin(static_cast<gpio_num_t>(gpio_));
     }
 }
 
-esp_err_t OneWireBus::init()
+esp_err_t OneWireBus::init() noexcept
 {
     gpio_config_t cfg = {};
     cfg.pin_bit_mask = 1ULL << gpio_;
@@ -87,7 +87,7 @@ esp_err_t OneWireBus::init()
     return ESP_OK;
 }
 
-bool OneWireBus::reset()
+bool OneWireBus::reset() noexcept
 {
     bool presence = false;
     IrqGuard guard;
@@ -100,7 +100,7 @@ bool OneWireBus::reset()
     return presence;
 }
 
-void OneWireBus::write_bit(bool bit)
+void OneWireBus::write_bit(bool bit) noexcept
 {
     IrqGuard guard;
     if (bit) {
@@ -116,7 +116,7 @@ void OneWireBus::write_bit(bool bit)
     }
 }
 
-bool OneWireBus::read_bit()
+bool OneWireBus::read_bit() noexcept
 {
     IrqGuard guard;
     drive_low(gpio_);
@@ -128,14 +128,14 @@ bool OneWireBus::read_bit()
     return value;
 }
 
-void OneWireBus::write_byte(std::uint8_t value)
+void OneWireBus::write_byte(std::uint8_t value) noexcept
 {
     for (int i = 0; i < 8; ++i) {
         write_bit((value >> i) & 0x01);
     }
 }
 
-std::uint8_t OneWireBus::read_byte()
+std::uint8_t OneWireBus::read_byte() noexcept
 {
     std::uint8_t value = 0;
     for (int i = 0; i < 8; ++i) {
@@ -146,7 +146,8 @@ std::uint8_t OneWireBus::read_byte()
     return value;
 }
 
-std::uint8_t OneWireBus::crc8(const std::uint8_t* data, std::size_t len)
+std::uint8_t OneWireBus::crc8(const std::uint8_t* data,
+                              std::size_t len) noexcept
 {
     // Dallas/Maxim CRC8, reflected polynomial 0x8C.
     std::uint8_t crc = 0;
@@ -164,7 +165,7 @@ std::uint8_t OneWireBus::crc8(const std::uint8_t* data, std::size_t len)
     return crc;
 }
 
-bool OneWireBus::crc8_ok(const std::uint8_t* data, std::size_t len)
+bool OneWireBus::crc8_ok(const std::uint8_t* data, std::size_t len) noexcept
 {
     return crc8(data, len) == data[len];
 }

@@ -24,7 +24,7 @@
 namespace thermo {
 
 // Obtains the single RTC-resident state.
-logic::RtcState& rtc_state();
+[[nodiscard]] logic::RtcState& rtc_state() noexcept;
 
 // Prepares the RTC state for this boot. Must be called once, early in app_main,
 // before any other rtc_* function. On a cold boot (power-on, or a reset that
@@ -34,7 +34,7 @@ logic::RtcState& rtc_state();
 // Takes the board because the wake cause is a board operation (§3.8): there is
 // no global board to consult, and the caller already holds one.
 template<hal::BoardLike Board>
-void rtc_state_init(Board const& board)
+void rtc_state_init(Board const& board) noexcept
 {
     if (woke_from(board.sleep_get_wakeup_causes(), hal::WakeCause::kTimer)) {
         // State was retained across sleep; nothing to reset this boot.

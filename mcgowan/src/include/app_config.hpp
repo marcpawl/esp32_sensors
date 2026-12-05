@@ -80,16 +80,23 @@ namespace validation {
 
 // Field-level validators (pure; no I/O). Each returns std::nullopt when the
 // value is acceptable, otherwise a human-readable message.
-std::optional<std::string> validate_ssid(const std::string& v);
-std::optional<std::string> validate_ap_password(const std::string& v);
-std::optional<std::string> validate_sta_password(const std::string& v);
-std::optional<std::string> validate_url(const std::string& v);
-std::optional<std::string> validate_interval(std::string_view v);
-std::optional<std::string> validate_device_name(const std::string& v);
-std::optional<std::string> validate_ntp_server(const std::string& v);
+[[nodiscard]] std::optional<std::string> validate_ssid(
+    const std::string& v) noexcept;
+[[nodiscard]] std::optional<std::string> validate_ap_password(
+    const std::string& v) noexcept;
+[[nodiscard]] std::optional<std::string> validate_sta_password(
+    const std::string& v) noexcept;
+[[nodiscard]] std::optional<std::string> validate_url(
+    const std::string& v) noexcept;
+[[nodiscard]] std::optional<std::string> validate_interval(
+    std::string_view v) noexcept;
+[[nodiscard]] std::optional<std::string> validate_device_name(
+    const std::string& v) noexcept;
+[[nodiscard]] std::optional<std::string> validate_ntp_server(
+    const std::string& v) noexcept;
 
 // Cross-field rules: high-water > low-water, retry max >= base, etc.
-ValidationResult validate(const Config& cfg);
+[[nodiscard]] ValidationResult validate(const Config& cfg) noexcept;
 
 }  // namespace validation
 

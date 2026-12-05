@@ -16,15 +16,15 @@ namespace thermo {
 // Loads configuration from NVS into `out`, applying spec defaults for any key
 // that is absent (fresh device). On a fresh device, factory-default NVS keys
 // are written so the config page reflects them immediately.
-esp_err_t config_load(Config& out);
+[[nodiscard]] esp_err_t config_load(Config& out) noexcept;
 
 // Persists every field of `cfg` to NVS under namespace "thermo_cfg".
-esp_err_t config_save(const Config& cfg);
+[[nodiscard]] esp_err_t config_save(const Config& cfg) noexcept;
 
 // Erases the configuration namespace (used for factory reset).
-esp_err_t config_reset();
+[[nodiscard]] esp_err_t config_reset() noexcept;
 
 // Derives the factory-default AP SSID (ESP32-Thermo-XXXX) from the base MAC.
-std::string default_ap_ssid();
+[[nodiscard]] std::string default_ap_ssid() noexcept;
 
 }  // namespace thermo

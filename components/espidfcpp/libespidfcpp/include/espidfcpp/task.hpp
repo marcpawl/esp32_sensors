@@ -49,7 +49,7 @@ class Task {
     // Creates the FreeRTOS task, then starts it. The
     // task body (`Runner::run`) runs on the new task, not the caller's thread;
     // this constructor returns as soon as the task has been created.
-    Task(Runner&& runner, TaskParams params)
+    Task(Runner&& runner, TaskParams params) noexcept
         : params_(params), runner_(std::move(runner))
     {
         static_assert(
@@ -82,10 +82,10 @@ class Task {
     Task& operator=(Task&&) = delete;
 
     // FreeRTOS task handle (for notifications, priority changes, ...).
-    TaskHandle_t handle() const noexcept { return handle_.get(); }
+    [[nodiscard]] TaskHandle_t handle() const noexcept { return handle_.get(); }
 
     // The task name, NUL-terminated and owned by this Task.
-    const char* name() const noexcept { return name_.c_str(); }
+    [[nodiscard]] const char* name() const noexcept { return name_.c_str(); }
 
   private:
     // FreeRTOS task entry point; bridges back to Derived::run().
@@ -109,6 +109,6 @@ class Task {
     Runner runner_;
 };
 
-void vTaskDelay(std::chrono::milliseconds delay);
+void vTaskDelay(std::chrono::milliseconds delay) noexcept;
 
 }  // namespace thermo::espidfcpp

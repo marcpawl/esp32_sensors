@@ -39,8 +39,9 @@ struct HandlerContext {
 
 // Sends `body` with the given status and content type. `content_type` comes
 // first because `status` has a default.
-esp_err_t send_body(httpd_req_t* req, const std::string& body,
-                    const char* content_type, const char* status = "200 OK")
+[[nodiscard]] esp_err_t send_body(httpd_req_t* req, const std::string& body,
+                                  const char* content_type,
+                                  const char* status = "200 OK") noexcept
 {
     httpd_resp_set_status(req, status);
     httpd_resp_set_type(req, content_type);
@@ -49,7 +50,7 @@ esp_err_t send_body(httpd_req_t* req, const std::string& body,
 }
 
 // Collects the request body (with a sane cap) into a string.
-std::optional<std::string> read_body(httpd_req_t* req)
+[[nodiscard]] std::optional<std::string> read_body(httpd_req_t* req) noexcept
 {
     constexpr std::size_t kMaxBody = 8192;
     if (static_cast<std::size_t>(req->content_len) > kMaxBody) {
@@ -72,7 +73,8 @@ std::optional<std::string> read_body(httpd_req_t* req)
 }
 
 // URL-decodes a form component into UTF-8 (byte-for-byte; no re-encoding).
-std::string url_decode(const std::string& in, bool plus_is_space)
+[[nodiscard]] std::string url_decode(const std::string& in,
+                                     bool plus_is_space) noexcept
 {
     std::string out;
     out.reserve(in.size());
@@ -101,8 +103,8 @@ std::string url_decode(const std::string& in, bool plus_is_space)
 }
 
 // Parses application/x-www-form-urlencoded data into a simple key/value map.
-std::vector<std::pair<std::string, std::string>> parse_form(
-    const std::string& body)
+[[nodiscard]] std::vector<std::pair<std::string, std::string>> parse_form(
+    const std::string& body) noexcept
 {
     std::vector<std::pair<std::string, std::string>> fields;
     std::size_t pos = 0;
@@ -123,9 +125,9 @@ std::vector<std::pair<std::string, std::string>> parse_form(
     return fields;
 }
 
-std::optional<std::string> get_field(
+[[nodiscard]] std::optional<std::string> get_field(
     const std::vector<std::pair<std::string, std::string>>& fields,
-    const std::string& key)
+    const std::string& key) noexcept
 {
     for (const auto& [k, v] : fields) {
         if (k == key) {
@@ -135,7 +137,8 @@ std::optional<std::string> get_field(
     return std::nullopt;
 }
 
-std::uint32_t to_u32(const std::string& s, std::uint32_t def)
+[[nodiscard]] std::uint32_t to_u32(const std::string& s,
+                                   std::uint32_t def) noexcept
 {
     std::uint32_t value = 0;
     const auto* first = s.data();
@@ -147,7 +150,8 @@ std::uint32_t to_u32(const std::string& s, std::uint32_t def)
     return value;
 }
 
-std::int32_t to_i32(const std::string& s, std::int32_t def)
+[[nodiscard]] std::int32_t to_i32(const std::string& s,
+                                  std::int32_t def) noexcept
 {
     std::int32_t value = 0;
     const auto* first = s.data();
@@ -159,7 +163,7 @@ std::int32_t to_i32(const std::string& s, std::int32_t def)
     return value;
 }
 
-float to_f32(const std::string& s, float def)
+[[nodiscard]] float to_f32(const std::string& s, float def) noexcept
 {
     float value = 0.0F;
     const auto* first = s.data();
@@ -174,7 +178,7 @@ float to_f32(const std::string& s, float def)
 // --- URI handlers ----------------------------------------------------------
 
 // GET / — the configuration form (§6).
-esp_err_t handler_root(httpd_req_t* req)
+[[nodiscard]] esp_err_t handler_root(httpd_req_t* req) noexcept
 {
     auto* ctx = static_cast<HandlerContext*>(req->user_ctx);
     const ScanSnapshot scan = (*ctx->scan_provider)();
@@ -184,7 +188,7 @@ esp_err_t handler_root(httpd_req_t* req)
 }
 
 // GET /scan — JSON snapshot (§6.1).
-esp_err_t handler_scan(httpd_req_t* req)
+[[nodiscard]] esp_err_t handler_scan(httpd_req_t* req) noexcept
 {
     auto* ctx = static_cast<HandlerContext*>(req->user_ctx);
     const ScanSnapshot scan = (*ctx->scan_provider)();
@@ -193,7 +197,7 @@ esp_err_t handler_scan(httpd_req_t* req)
 }
 
 // POST /save — validate, persist, NTP sync, then redirect (§5.3).
-esp_err_t handler_save(httpd_req_t* req)
+[[nodiscard]] esp_err_t handler_save(httpd_req_t* req) noexcept
 {
     auto* ctx = static_cast<HandlerContext*>(req->user_ctx);
     const auto body = read_body(req);
@@ -294,7 +298,7 @@ esp_err_t handler_save(httpd_req_t* req)
 }
 
 // GET /saved — confirmation page (§6).
-esp_err_t handler_saved(httpd_req_t* req)
+[[nodiscard]] esp_err_t handler_saved(httpd_req_t* req) noexcept
 {
     auto* ctx = static_cast<HandlerContext*>(req->user_ctx);
     const std::string html =
@@ -307,14 +311,14 @@ HandlerContext g_ctx{};
 }  // namespace
 
 ConfigHttpsServer::ConfigHttpsServer(Config& cfg, ScanProvider scan_provider,
-                                     SaveHandler save_handler)
+                                     SaveHandler save_handler) noexcept
     : cfg_(cfg),
       scan_provider_(std::move(scan_provider)),
       save_handler_(std::move(save_handler))
 {
 }
 
-esp_err_t ConfigHttpsServer::start()
+esp_err_t ConfigHttpsServer::start() noexcept
 {
     // The static context outlives the server; callbacks only dereference
     // pointers into the member callables below.
@@ -372,7 +376,7 @@ esp_err_t ConfigHttpsServer::start()
     return ESP_OK;
 }
 
-esp_err_t ConfigHttpsServer::stop()
+esp_err_t ConfigHttpsServer::stop() noexcept
 {
     if (handle_ == nullptr) {
         return ESP_OK;

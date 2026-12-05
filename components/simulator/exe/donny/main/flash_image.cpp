@@ -66,7 +66,7 @@ struct FlashLayout {
 // Mirrors the size `esp_partition_file_mmap()` derives for a temporary image:
 // the highest partition end (or the end of the table) rounded up to the
 // emulated sector size.
-bool load_layout(FlashLayout& layout)
+[[nodiscard]] bool load_layout(FlashLayout& layout) noexcept
 {
     std::FILE* file = std::fopen(DONNY_PARTITION_TABLE, "rb");
     if (file == nullptr) {
@@ -111,7 +111,8 @@ bool load_layout(FlashLayout& layout)
     return true;
 }
 
-bool create_flash_image(char const* path, FlashLayout const& layout)
+[[nodiscard]] bool create_flash_image(char const* path,
+                                      FlashLayout const& layout) noexcept
 {
     const int descriptor = ::open(path, O_RDWR | O_CREAT | O_EXCL, 0600);
     if (descriptor < 0) {
@@ -155,7 +156,8 @@ bool create_flash_image(char const* path, FlashLayout const& layout)
 // A pre-existing image is only usable when it carries this build's partition
 // table: NVS resolves its partition from that table, and a stale layout would
 // write into the wrong region.
-bool image_matches(char const* path, FlashLayout const& layout)
+[[nodiscard]] bool image_matches(char const* path,
+                                 FlashLayout const& layout) noexcept
 {
     const int descriptor = ::open(path, O_RDONLY);
     if (descriptor < 0) {
@@ -180,7 +182,7 @@ bool image_matches(char const* path, FlashLayout const& layout)
     return true;
 }
 
-char const* selected_path()
+[[nodiscard]] char const* selected_path() noexcept
 {
     char const* const override = std::getenv(kFlashFileEnv);
     if (override != nullptr && override[0] != '\0') {
@@ -191,7 +193,7 @@ char const* selected_path()
 
 }  // namespace
 
-bool install_persistent_flash()
+bool install_persistent_flash() noexcept
 {
     char const* const path = selected_path();
     FlashLayout layout;

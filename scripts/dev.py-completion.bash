@@ -22,17 +22,16 @@ _dev_py() {
         script="scripts/dev.py"
     fi
 
-    # Only complete the first argument (the subcommand); nothing is expected
-    # after it, so fall back to file completion for later words.
-    if [[ "$COMP_CWORD" -eq 1 ]]; then
-        # Ask dev.py itself for the matching commands — keeps the command list
-        # defined in exactly one place.
-        commands="$(python3 "$script" complete "$cur" 2>/dev/null \
-                    || python3 scripts/dev.py complete "$cur" 2>/dev/null)"
-        if [[ -n "$commands" ]]; then
-            COMPREPLY=( $(compgen -W "$commands" -- "$cur") )
-            return 0
-        fi
+    # Ask dev.py for the next word at any depth, passing the words already
+    # typed so nested commands (git remove stale branches) complete too. An
+    # empty candidate list falls back to file completion.
+    local words=("${COMP_WORDS[@]:1:$((COMP_CWORD - 1))}")
+    commands="$(python3 "$script" complete "${words[@]}" "$cur" 2>/dev/null \
+                || python3 scripts/dev.py complete \
+                    "${words[@]}" "$cur" 2>/dev/null)"
+    if [[ -n "$commands" ]]; then
+        COMPREPLY=( $(compgen -W "$commands" -- "$cur") )
+        return 0
     fi
 
     COMPREPLY=()

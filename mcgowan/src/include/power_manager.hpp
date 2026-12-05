@@ -36,40 +36,40 @@ namespace thermo {
 // source is one of the USB variants and `battery()` is empty.
 class PowerManager {
   public:
-    explicit PowerManager(Config const& config);
+    explicit PowerManager(Config const& config) noexcept;
 
     // The source detected at construction; stable for the object's lifetime.
-    PowerSource source() const noexcept { return source_; }
+    [[nodiscard]] PowerSource source() const noexcept { return source_; }
 
     // Present only when the solar battery is installed and detected, i.e.
     // source() == PowerSource::kSolarBattery.
-    const std::optional<BatteryMonitor>& battery() const noexcept
+    [[nodiscard]] const std::optional<BatteryMonitor>& battery() const noexcept
     {
         return battery_;
     }
 
     /** If we are on battery, return the strength of the battery. */
-    std::optional<uint32_t> read_mv() noexcept;
+    [[nodiscard]] std::optional<uint32_t> read_mv() noexcept;
 
     // True when running from a USB port (either battery pack or computer).
-    bool on_usb() const noexcept
+    [[nodiscard]] bool on_usb() const noexcept
     {
         return source_ != PowerSource::kSolarBattery;
     }
 
   private:
     // Raw detection, split out so the constructor reads as a decision tree.
-    PowerSource detect() const noexcept;
+    [[nodiscard]] PowerSource detect() const noexcept;
 
     // USB host present on the data lines (a connected computer).
-    static bool usb_host_connected() noexcept;
+    [[nodiscard]] static bool usb_host_connected() noexcept;
 
     // USB VBUS present regardless of whether a host is attached.
-    static bool usb_vbus_present() noexcept;
+    [[nodiscard]] static bool usb_vbus_present() noexcept;
 
     // True when the battery divider reads a plausible voltage, i.e. the solar
     // battery is actually installed and supplying the board.
-    bool solar_battery_installed() const noexcept;
+    [[nodiscard]] bool solar_battery_installed() const noexcept;
 
     Config const& config_;
     PowerSource source_;

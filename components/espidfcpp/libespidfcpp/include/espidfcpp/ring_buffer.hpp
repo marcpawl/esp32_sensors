@@ -61,7 +61,7 @@ class RingBuffer {
     // Aborts if the capacity is too small or FreeRTOS cannot allocate it:
     // without storage the buffer could never deliver an item, so there is no
     // useful way to continue.
-    explicit RingBuffer(std::size_t capacity)
+    explicit RingBuffer(std::size_t capacity) noexcept
     {
         if (capacity < kMinimumCapacity) {
             ESP_LOGE(kTag, "ring buffer capacity must be at least %u",
@@ -87,7 +87,8 @@ class RingBuffer {
     // the item was stored, false on timeout or when the buffer cannot hold an
     // item of this size (which cannot happen for a buffer created for exactly
     // this element type).
-    bool send(ElementType const& item, TickType_t timeout) noexcept
+    [[nodiscard]] bool send(ElementType const& item,
+                            TickType_t timeout) noexcept
     {
         return xRingbufferSend(buffer_.get(), &item, sizeof(ElementType),
                                timeout) == pdTRUE;
@@ -95,8 +96,8 @@ class RingBuffer {
 
     // Convenience overload for callers that prefer a `std::chrono` duration
     // over raw FreeRTOS ticks.
-    bool send(ElementType const& item,
-              std::chrono::milliseconds timeout) noexcept
+    [[nodiscard]] bool send(ElementType const& item,
+                            std::chrono::milliseconds timeout) noexcept
     {
         return send(item, to_ticks(timeout));
     }
@@ -104,7 +105,7 @@ class RingBuffer {
     // ISR-safe variant of send(). May only be called from an interrupt
     // handler. Returns true when the item was stored, false when the buffer is
     // full (an ISR never blocks).
-    bool sendFromIsr(ElementType const& item) noexcept
+    [[nodiscard]] bool sendFromIsr(ElementType const& item) noexcept
     {
         BaseType_t higher_priority_task_woken = pdFALSE;
         const BaseType_t sent =
@@ -118,7 +119,8 @@ class RingBuffer {
 
     // Receives, blocking up to `timeout` ticks. Returns the item, or
     // `std::nullopt` on timeout.
-    std::optional<ElementType> receive(TickType_t timeout) noexcept
+    [[nodiscard]] std::optional<ElementType> receive(
+        TickType_t timeout) noexcept
     {
         size_t size = 0;
         void* storage = xRingbufferReceive(buffer_.get(), &size, timeout);
@@ -131,7 +133,7 @@ class RingBuffer {
     }
 
     // Receives, blocking up to `timeout` milliseconds.
-    std::optional<ElementType> receive(
+    [[nodiscard]] std::optional<ElementType> receive(
         std::chrono::milliseconds timeout) noexcept
     {
         return receive(to_ticks(timeout));
@@ -139,7 +141,7 @@ class RingBuffer {
 
     // ISR-safe variant of receive(). May only be called from an interrupt
     // handler. Returns the item, or `std::nullopt` when the buffer is empty.
-    std::optional<ElementType> receiveFromIsr() noexcept
+    [[nodiscard]] std::optional<ElementType> receiveFromIsr() noexcept
     {
         size_t size = 0;
         void* storage = xRingbufferReceiveFromISR(buffer_.get(), &size);
@@ -170,7 +172,8 @@ class RingBuffer {
     // smallest one FreeRTOS accepts holds two items.
     static constexpr std::size_t kMinimumCapacity = 2;
 
-    static TickType_t to_ticks(std::chrono::milliseconds timeout) noexcept
+    [[nodiscard]] static constexpr TickType_t to_ticks(
+        std::chrono::milliseconds timeout) noexcept
     {
         return pdMS_TO_TICKS(static_cast<std::uint32_t>(timeout.count()));
     }
@@ -179,13 +182,15 @@ class RingBuffer {
     // only 32-bit aligned, which may be less strict than the element type, so
     // the bytes are copied into an aligned array and reinterpreted with
     // `std::bit_cast` rather than loaded through a typed pointer.
-    static ElementType copy_item(void* storage, size_t size) noexcept
+    [[nodiscard]] static ElementType copy_item(void* storage,
+                                               size_t size) noexcept
     {
         // A no-split buffer returns an item exactly as it was sent.
         assert(size == sizeof(ElementType) && "ring buffer item size mismatch");
         (void)size;
         std::array<std::byte, sizeof(ElementType)> bytes{};
         std::memcpy(bytes.data(), storage, sizeof(ElementType));
+        // C++23: std::start_lifetime_as
         return std::bit_cast<ElementType>(bytes);
     }
 

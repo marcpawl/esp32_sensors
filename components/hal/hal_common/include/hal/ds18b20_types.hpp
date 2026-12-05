@@ -40,7 +40,10 @@ inline constexpr std::size_t kMaxSensors = 3;
 struct RomId {
     std::array<std::uint8_t, kRomIdBytes> bytes{};
 
-    bool operator==(const RomId& other) const { return bytes == other.bytes; }
+    [[nodiscard]] constexpr bool operator==(const RomId& other) const noexcept
+    {
+        return bytes == other.bytes;
+    }
 };
 
 // A single reading for one sensor.

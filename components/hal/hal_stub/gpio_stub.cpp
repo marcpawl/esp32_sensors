@@ -29,23 +29,24 @@ struct PinState {
     void* arg = nullptr;
 };
 
-std::array<PinState, GPIO_NUM_MAX>& pin_states()
+std::array<PinState, GPIO_NUM_MAX>& pin_states() noexcept
 {
     static std::array<PinState, GPIO_NUM_MAX> states;
     return states;
 }
 
-bool valid(gpio_num_t pin)
+[[nodiscard]] constexpr bool valid(gpio_num_t pin) noexcept
 {
     return pin >= GPIO_NUM_0 && pin < GPIO_NUM_MAX;
 }
 
-PinState& state_for(gpio_num_t pin)
+PinState& state_for(gpio_num_t pin) noexcept
 {
     return pin_states()[static_cast<std::size_t>(pin)];
 }
 
-bool edge_matches(gpio_int_type_t type, int level)
+[[nodiscard]] constexpr bool edge_matches(gpio_int_type_t type,
+                                          int level) noexcept
 {
     if (type == GPIO_INTR_ANYEDGE) {
         return true;

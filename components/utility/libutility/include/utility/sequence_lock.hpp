@@ -164,7 +164,8 @@ class SequenceLock {
         Model model{};
     };
 
-    static constexpr bool is_writing(std::uint32_t version) noexcept
+    [[nodiscard]] static constexpr bool is_writing(
+        std::uint32_t version) noexcept
     {
         return (version & 1U) != 0U;
     }

@@ -13,7 +13,7 @@
 
 namespace thermo::espidfcpp {
 
-Mutex::Mutex(Kind kind) : recursive_{kind == Kind::recursive}
+Mutex::Mutex(Kind kind) noexcept : recursive_{kind == Kind::recursive}
 {
     SemaphoreHandle_t const handle =
         recursive_ ? xSemaphoreCreateRecursiveMutex() : xSemaphoreCreateMutex();

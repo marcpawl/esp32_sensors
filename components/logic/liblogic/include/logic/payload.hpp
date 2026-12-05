@@ -79,7 +79,8 @@ static_assert(kMaxPayloadSamples >= 1,
 // count is `kMaxPayloadSamples`. A larger document aborts, which is a bad
 // state: a batch that long means samples are still stuck in the RTC buffer
 // and the abort loses them with it.
-Payload build_batch_json(const DeviceName& device, const SensorNames& names,
-                         const std::vector<NamedSample>& samples);
+[[nodiscard]] Payload build_batch_json(
+    const DeviceName& device, const SensorNames& names,
+    const std::vector<NamedSample>& samples) noexcept;
 
 }  // namespace thermo::logic::payload

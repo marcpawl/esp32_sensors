@@ -10,6 +10,6 @@ namespace thermo::simulator {
 // Returns false when the image cannot be created, or when an existing image
 // carries a different partition table: writing NVS through a stale layout
 // would silently corrupt the stored values.
-bool install_persistent_flash();
+[[nodiscard]] bool install_persistent_flash() noexcept;
 
 }  // namespace thermo::simulator

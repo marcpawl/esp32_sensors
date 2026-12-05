@@ -21,6 +21,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <cstddef>
 #include <cstdint>
 #include <type_traits>
 
@@ -90,15 +91,44 @@ static_assert(std::is_trivially_copyable_v<RtcState>,
 // The caller decides *whether* this boot is cold (on the firmware that is
 // `rtc_state_init()` in `rtc_storage.hpp`, which asks the board for the wake
 // cause), so this stays a pure, host-testable function.
-void rtc_state_reset(RtcState& st);
+constexpr void rtc_state_reset(RtcState& st) noexcept
+{
+    st = RtcState();
+    // `tx_state`'s default already repairs this, but say it plainly: a cold
+    // boot always transmits, so a retained inhibition cannot survive a power
+    // cycle.
+    st.tx_state = static_cast<std::uint8_t>(TxState::kTxOk);
+}
 
 // Appends a sample, evicting the oldest on overflow (§4.2 FIFO).
-void rtc_buffer_push(RtcState& st, const SampleRecord& rec);
+constexpr void rtc_buffer_push(RtcState& st, const SampleRecord& rec) noexcept
+{
+    if (!st.buffer.full()) {
+        st.buffer.push_back(rec);
+        return;
+    }
+    // Overflow: drop the oldest (§4.2, FIFO eviction) and append the newest.
+    // SampleRecord is trivially copyable, so shifting one slot down is a plain
+    // element-wise copy; the vector's length stays at capacity.
+    for (std::size_t i = 1; i < st.buffer.size(); ++i) {
+        st.buffer[i - 1] = st.buffer[i];
+    }
+    st.buffer.back() = rec;
+}
 
 // Clears the buffer after a successful upload.
-void rtc_buffer_clear(RtcState& st);
+constexpr void rtc_buffer_clear(RtcState& st) noexcept
+{
+    st.buffer.clear();
+}
 
 // §3.10: invalidate the cached Wi-Fi parameters.
-void rtc_wifi_cache_clear(RtcState& st);
+constexpr void rtc_wifi_cache_clear(RtcState& st) noexcept
+{
+    // Value-initialize rather than memset: WifiCache is a class type, so
+    // clearing it with memset trips -Wclass-memaccess and bypasses the type's
+    // own initialization.
+    st.wifi = WifiCache{};
+}
 
 }  // namespace thermo::logic

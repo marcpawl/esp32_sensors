@@ -27,6 +27,6 @@ using TempText = utility::static_string<8>;
 // §9.3 formatting: round-half-away-from-zero at one decimal place.
 // Returns the JSON numeric text (e.g. "24.0", "-0.5"). Never emits a trailing
 // '+' or exponent, so the result is always a valid JSON number.
-TempText format_temp_c_x100(std::int16_t temp_c_x100);
+[[nodiscard]] TempText format_temp_c_x100(std::int16_t temp_c_x100) noexcept;
 
 }  // namespace thermo::logic

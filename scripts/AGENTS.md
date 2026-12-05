@@ -44,6 +44,19 @@ Behaviour the help text does not explain:
   capabilities, then drops to the work tree's owner, so commands run as
   that user and leave no root-owned files. The service is opt-in and
   privileged, so it is never used by builds, tests, CI, or CLion helpers.
+- `qc` is the local quality gate: from any directory it runs `format`,
+  `build`, `test-linux`, and `clang-tidy` over the whole repository, in that
+  order, stopping at the first failure. The privileged `wifi test-linux` run
+  is not included: `test-linux` only discovers suites under `tests/` and
+  `unit-tests/`, while `wifi_hwsim` is an executable, so it would repeat the
+  same suites.
+- `git remove stale branches` runs on the host. It fetches and prunes
+  `origin`, then refuses to continue unless local `v0.1` and `origin/v0.1`
+  are identical, explaining whether local is ahead, behind, or diverged.
+  Branches merged into `v0.1` are listed by side (local, origin, or both)
+  and deleted only after a yes/no prompt. A branch whose local and origin
+  tips differ is skipped and explained, because deleting either side could
+  lose commits. `v0.1` and the current branch are never deleted.
 - `debug` resolves the board's USB-Serial/JTAG device from
   `ESP32_DEBUG_PORT` (tty path, `/dev/serial/by-id` name, or USB serial)
   and prints the value it uses. A single plugged-in device is detected
@@ -124,6 +137,11 @@ Behaviour the help text does not explain:
 - `clion-run-configs` (re)generates linux ELF run/debug configurations for
   every discovered linux executable project. Re-run it after adding or
   renaming one.
+- `clion-build` runs `build`, `clion-compdb`, and `clion-run-configs` over
+  the whole repository in that order, stopping at the first failure. It is
+  the one step to repeat after changing a build file or adding a linux
+  executable, because the database and configurations come from the build
+  it just produced.
 - `clion-manual-test` is a host-only wizard for the tooltip workflow; it
   refuses CI and a running CLion. See `scripts/clion_manual_test.py`.
 
@@ -134,7 +152,9 @@ Add coverage there when changing `dev.py`.
 
 ## Other files
 
-- `dev.py-completion.bash` — bash completion via `dev.py complete <prefix>`.
+- `dev.py-completion.bash` — bash completion via `dev.py complete
+  <words...>`, which also walks nested commands such as
+  `git remove stale branches`.
 - `idf.sh` — establishes the ESP-IDF environment for the root aggregator,
   sourcing `$IDF_PATH/export.sh` when needed.
 - `on_target_driver.py` — the serial loop, port lookup, and flash call shared

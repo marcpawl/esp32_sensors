@@ -18,23 +18,23 @@
 namespace thermo {
 class BatteryMonitor {
   public:
-    BatteryMonitor(Config const& config);
+    BatteryMonitor(Config const& config) noexcept;
 
     // Reads battery voltage in millivolts, applying the divider ratio and the
     // configured calibration gain/offset. Returns nullopt on read failure.
     // When divider gating is enabled (§2.6), the gate is energized around the
     // read only.
-    std::optional<std::uint32_t> read_mv();
+    [[nodiscard]] std::optional<std::uint32_t> read_mv() noexcept;
 
     // Applies the §3.6 hysteresis rules against `current` state.
     // Pure w.r.t. hardware; exposed as a static for host testing.
-    static logic::TxState evaluate_tx_state(std::uint32_t batt_mv,
-                                            const Config& cfg,
-                                            logic::TxState current);
+    [[nodiscard]] static logic::TxState evaluate_tx_state(
+        std::uint32_t batt_mv, const Config& cfg,
+        logic::TxState current) noexcept;
 
   private:
     // Configures the ADC (12 dB attenuation) and curve-fitting calibration.
-    esp_err_t init() noexcept;
+    [[nodiscard]] esp_err_t init() noexcept;
 
   private:
     bool initialized_ = false;

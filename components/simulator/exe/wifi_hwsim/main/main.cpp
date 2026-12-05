@@ -29,12 +29,12 @@ constexpr char kPassword[] = "thermo1234";
 
 enum class Status : std::uint8_t { failure = 0, success };
 
-int log_to_stderr(const char* format, va_list args)
+[[nodiscard]] int log_to_stderr(const char* format, va_list args) noexcept
 {
     return std::vfprintf(stderr, format, args);
 }
 
-Status check(esp_err_t error, char const* operation) noexcept
+[[nodiscard]] Status check(esp_err_t error, char const* operation) noexcept
 {
     if (error == ESP_OK) {
         return Status::success;

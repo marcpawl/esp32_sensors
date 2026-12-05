@@ -19,7 +19,7 @@ constexpr char const* kTag = "wifi_configuration";
 
 enum class CredentialFit : std::uint8_t { invalid = 0, valid };
 
-[[nodiscard]] CredentialFit credential_fit(
+[[nodiscard]] constexpr CredentialFit credential_fit(
     ConfigurationData const& data) noexcept
 {
     auto const& wifi = data.wifi_;

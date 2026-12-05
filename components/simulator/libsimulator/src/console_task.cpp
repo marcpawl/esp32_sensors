@@ -48,7 +48,7 @@ enum class LineStatus : std::uint8_t {
 };
 
 // Consumes stdin up to and including the next newline (or end of input).
-void discard_through_newline()
+void discard_through_newline() noexcept
 {
     while (true) {
         char discarded = '\0';
@@ -84,7 +84,8 @@ void discard_through_newline()
 //
 // The line is accumulated in a `static_string`, so its contents are always a
 // valid NUL-terminated string and `apply_line()` can take the result directly.
-LineStatus read_line(utility::static_string<kLineCapacity>& line)
+[[nodiscard]] LineStatus read_line(
+    utility::static_string<kLineCapacity>& line) noexcept
 {
     line.clear();
     while (true) {
@@ -168,7 +169,7 @@ ConsoleRunner::ConsoleRunner(BoardSimulator& board) noexcept : board_(board) {}
     }
 }
 
-ConsoleTask::ConsoleTask(simulator::BoardSimulator& board)
+ConsoleTask::ConsoleTask(simulator::BoardSimulator& board) noexcept
     : espidfcpp::Task<ConsoleRunner>(
           ConsoleRunner(board),
           espidfcpp::TaskParams{.name = ConsoleTask::task_name})

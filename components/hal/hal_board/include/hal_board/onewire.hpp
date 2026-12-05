@@ -52,7 +52,7 @@ class OneWire {
 
     // Configures the GPIO as open-drain and releases the bus. Must be called
     // before discover_sensors().
-    esp_err_t init() noexcept;
+    [[nodiscard]] esp_err_t init() noexcept;
 
     // Walks the 1-Wire search tree and returns the ROM IDs of every DS18B20
     // (family code 0x28) present on the bus. Returns an empty list when no
@@ -68,15 +68,16 @@ class OneWire {
 
   private:
     // Low-level bit-slot primitives (1-Wire protocol).
-    bool reset() noexcept;
+    [[nodiscard]] bool reset() noexcept;
     void write_bit(bool bit) noexcept;
-    bool read_bit() noexcept;
+    [[nodiscard]] bool read_bit() noexcept;
     void write_byte(std::uint8_t value) noexcept;
-    std::uint8_t read_byte() noexcept;
+    [[nodiscard]] std::uint8_t read_byte() noexcept;
 
     // Starts a conversion on every device, then reads one sensor's scratchpad.
     // Returns nullopt if the device does not respond or its CRC fails.
-    std::optional<std::int16_t> read_temperature(const RomId& rom) noexcept;
+    [[nodiscard]] std::optional<std::int16_t> read_temperature(
+        const RomId& rom) noexcept;
 
     Gpio const gpio_;
     bool initialized_ = false;

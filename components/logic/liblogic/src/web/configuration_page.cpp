@@ -21,20 +21,16 @@
 namespace thermo::logic::configuration_page {
 namespace {
 
-constexpr std::string_view kFieldNames[kConfigurationFieldCount] = {
-    "ap_ssid",       "ap_password", "ap_channel",
-    "ap_visibility", "sta_ssid",    "sta_password",
-};
-
 template<std::size_t N>
-std::string_view view(thermo::utility::static_string<N> const& text) noexcept
+[[nodiscard]] constexpr std::string_view view(
+    thermo::utility::static_string<N> const& text) noexcept
 {
     return std::string_view(text.c_str(), text.size());
 }
 
 // Escapes the characters that would break out of HTML text or an attribute
 // value. SSIDs and passwords are user input, so they are never emitted raw.
-void append_escaped(Page& out, std::string_view text)
+constexpr void append_escaped(Page& out, std::string_view text) noexcept
 {
     for (const char c : text) {
         switch (c) {
@@ -60,15 +56,15 @@ void append_escaped(Page& out, std::string_view text)
     }
 }
 
-void append_uint(Page& out, std::uint8_t value)
+constexpr void append_uint(Page& out, std::uint8_t value) noexcept
 {
     char buffer[4];
     const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
     out.append(buffer, static_cast<std::size_t>(result.ptr - buffer));
 }
 
-std::string_view error_for(ConfigurationErrors const& errors,
-                           ConfigurationField field)
+[[nodiscard]] constexpr std::string_view error_for(
+    ConfigurationErrors const& errors, ConfigurationField field) noexcept
 {
     for (const auto& error : errors) {
         if (error.field == field) {
@@ -79,8 +75,8 @@ std::string_view error_for(ConfigurationErrors const& errors,
 }
 
 // Emits the inline message for `field`, or nothing when it is valid.
-void append_field_error(Page& out, ConfigurationErrors const& errors,
-                        ConfigurationField field)
+constexpr void append_field_error(Page& out, ConfigurationErrors const& errors,
+                                  ConfigurationField field) noexcept
 {
     const std::string_view message = error_for(errors, field);
     if (message.empty()) {
@@ -91,8 +87,8 @@ void append_field_error(Page& out, ConfigurationErrors const& errors,
     out += "</p>\n";
 }
 
-void append_visibility(Page& out, ConfigurationData const& data,
-                       ConfigurationErrors const& errors)
+constexpr void append_visibility(Page& out, ConfigurationData const& data,
+                                 ConfigurationErrors const& errors) noexcept
 {
     const bool hidden = data.wifi_.access_point_.visibility ==
                         espidfcpp::SsidVisibility::hidden;
@@ -115,28 +111,8 @@ void append_visibility(Page& out, ConfigurationData const& data,
 
 }  // namespace
 
-std::string_view form_field_name(ConfigurationField field) noexcept
-{
-    const auto index = static_cast<std::size_t>(field);
-    if (index >= kConfigurationFieldCount) {
-        return {};
-    }
-    return kFieldNames[index];
-}
-
-std::optional<ConfigurationField> configuration_field_from_name(
-    std::string_view name) noexcept
-{
-    for (std::size_t index = 0; index < kConfigurationFieldCount; ++index) {
-        if (kFieldNames[index] == name) {
-            return static_cast<ConfigurationField>(index);
-        }
-    }
-    return std::nullopt;
-}
-
 void render_form(ConfigurationData const& data,
-                 ConfigurationErrors const& errors, Page& out)
+                 ConfigurationErrors const& errors, Page& out) noexcept
 {
     const auto& access_point = data.wifi_.access_point_;
     const auto& station = data.wifi_.station_;
@@ -270,7 +246,7 @@ button{margin-top:1.5rem;padding:.5rem 1.5rem}
 )html";
 }
 
-void render_saved(Page& out)
+void render_saved(Page& out) noexcept
 {
     out += R"html(<!DOCTYPE html>
 <html lang="en">

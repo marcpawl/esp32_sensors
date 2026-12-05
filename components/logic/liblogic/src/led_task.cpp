@@ -68,7 +68,7 @@ void LedRunner::change_leds(Step const& step) noexcept
 
 }  // namespace ledtask
 
-LedTask::LedTask(Board& board)
+LedTask::LedTask(Board& board) noexcept
     : espidfcpp::Task<ledtask::LedRunner>(ledtask::LedRunner(board),
                                           espidfcpp::TaskParams())
 {

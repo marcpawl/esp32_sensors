@@ -46,7 +46,7 @@ class OneWire {
     }
 
     // No-op for the stub (there is no pin to configure); always succeeds.
-    esp_err_t init() noexcept;
+    [[nodiscard]] esp_err_t init() noexcept;
 
     // Returns the ROM IDs of the sensors previously set with `set_sensors()`,
     // in order (extracted from the readings).

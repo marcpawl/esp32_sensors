@@ -9,12 +9,12 @@
 # specifics live in one place.
 #
 # Usage:
-#   scripts/dev.py [pull|image|up|down|submodules|clean|build|\
+#   scripts/dev.py [pull|image|up|down|submodules|git|clean|build|\
 #                   flash|monitor|menuconfig|debug|test-linux|test-esp32|\
 #                   self-check|ci-skip|format|format-check|format-check-staged|\
-#                   pycodestyle|clang-tidy|install-hooks|shell|ssh|\
+#                   pycodestyle|clang-tidy|qc|install-hooks|shell|ssh|\
 #                   clion-archive|vscode-archive|clion-compdb|\
-#                   clion-manual-test|clion-run-configs]
+#                   clion-manual-test|clion-run-configs|clion-build]
 #   scripts/dev.py --help        # full help, including per-command details
 #
 # Environment:
@@ -77,6 +77,12 @@ from clion_manual_test import (
 
 # Always operate from the repository root, regardless of the caller's cwd.
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# Stale-branch cleanup is defined against one long-lived branch. It is the
+# only protected name: it is never listed or deleted, and both sides must
+# match before anything else is considered.
+VERSION_BRANCH = "v0.1"
+VERSION_REMOTE = "origin"
 
 # A change confined to these paths cannot affect the build, the tests, or the
 # static checks, because CI never reads editors or documentation. `ci-skip`
@@ -1799,6 +1805,323 @@ def git(*args: str) -> subprocess.CompletedProcess:
         capture_output=True,
         text=True,
     )
+
+
+def _git_result(*args: str) -> subprocess.CompletedProcess:
+    """Run git in the repo root and capture output without raising."""
+    return subprocess.run(
+        ("git", *args),
+        cwd=REPO_ROOT,
+        capture_output=True,
+        text=True,
+    )
+
+
+class StaleBranch(NamedTuple):
+    """A branch that can be removed on the sides named by the flags."""
+
+    name: str
+    local: bool
+    remote: bool
+
+
+def _stale_branches(
+    local_tips: Mapping[str, str],
+    remote_tips: Mapping[str, str],
+    merged: Callable[[str], bool],
+    protected: Iterable[str] = (),
+    current: str | None = None,
+) -> tuple[list[StaleBranch], list[str]]:
+    """Branches safe to delete, plus the mismatches to explain.
+
+    A name present on both sides with different tips is skipped before the
+    merge test: deleting either side could destroy commits the other side
+    does not have. A name present on one side is judged by that side alone,
+    because the other side may already have been deleted. `protected` and
+    `current` are never returned. The result is sorted by name so the list a
+    user confirms is deterministic. Pure (testable).
+    """
+    protected_names = set(protected)
+    stale: list[StaleBranch] = []
+    mismatches: list[str] = []
+    for name in sorted(set(local_tips) | set(remote_tips)):
+        if name in protected_names or name == current:
+            continue
+        local_tip = local_tips.get(name)
+        remote_tip = remote_tips.get(name)
+        if local_tip and remote_tip and local_tip != remote_tip:
+            mismatches.append(
+                f"{name}: local {local_tip[:12]} and "
+                f"origin {remote_tip[:12]}"
+            )
+            continue
+        tip = local_tip or remote_tip
+        assert tip is not None, name
+        if merged(tip):
+            stale.append(StaleBranch(
+                name, local_tip is not None, remote_tip is not None
+            ))
+    return stale, mismatches
+
+
+def _fetch_origin() -> bool:
+    """Fetch and prune origin, reporting why the network step failed."""
+    result = _git_result("fetch", "--prune", VERSION_REMOTE)
+    if result.returncode == 0:
+        return True
+    print(
+        f"stale-branches: `git fetch --prune {VERSION_REMOTE}` failed.",
+        file=sys.stderr,
+    )
+    if result.stderr.strip():
+        print(result.stderr.rstrip(), file=sys.stderr)
+    return False
+
+
+def _version_branch_tips() -> tuple[str, str] | None:
+    """The local and origin tips of the protected branch, or None."""
+    local = _git_result(
+        "rev-parse", "--verify", "--quiet", VERSION_BRANCH
+    )
+    remote = _git_result(
+        "rev-parse", "--verify", "--quiet",
+        f"{VERSION_REMOTE}/{VERSION_BRANCH}",
+    )
+    if local.returncode != 0 or remote.returncode != 0:
+        missing = [
+            name for name, result in (
+                (VERSION_BRANCH, local),
+                (f"{VERSION_REMOTE}/{VERSION_BRANCH}", remote),
+            )
+            if result.returncode != 0
+        ]
+        print(
+            "stale-branches: cannot find "
+            + " or ".join(f"'{name}'" for name in missing)
+            + f"; fetch {VERSION_REMOTE} and make sure both exist.",
+            file=sys.stderr,
+        )
+        return None
+    return local.stdout.strip(), remote.stdout.strip()
+
+
+def _drift_lines(ahead: int, behind: int) -> list[str]:
+    """Describe how local v0.1 differs from its origin counterpart. Pure."""
+    if ahead and behind:
+        return [
+            f"local {VERSION_BRANCH} is {ahead} commit(s) ahead and "
+            f"{behind} behind {VERSION_REMOTE}/{VERSION_BRANCH}"
+        ]
+    if ahead:
+        return [
+            f"local {VERSION_BRANCH} is {ahead} commit(s) ahead of "
+            f"{VERSION_REMOTE}/{VERSION_BRANCH}"
+        ]
+    if behind:
+        return [
+            f"local {VERSION_BRANCH} is {behind} commit(s) behind "
+            f"{VERSION_REMOTE}/{VERSION_BRANCH}"
+        ]
+    return []
+
+
+def _version_drift(local: str, remote: str) -> list[str] | None:
+    """How the two protected-branch tips differ, or None when comparable."""
+    result = _git_result(
+        "rev-list", "--left-right", "--count", f"{local}...{remote}"
+    )
+    if result.returncode != 0:
+        print(
+            "stale-branches: cannot compare "
+            f"{VERSION_BRANCH} with {VERSION_REMOTE}/{VERSION_BRANCH}.",
+            file=sys.stderr,
+        )
+        return None
+    try:
+        ahead, behind = (int(value) for value in result.stdout.split())
+    except ValueError:
+        print(
+            "stale-branches: unexpected `git rev-list` output: "
+            f"{result.stdout.strip()!r}",
+            file=sys.stderr,
+        )
+        return None
+    return _drift_lines(ahead, behind)
+
+
+def _branch_tips(ref: str, strip: str = "") -> dict[str, str] | None:
+    """Branch names and tips under `ref`, with `strip` removed from names."""
+    result = _git_result(
+        "for-each-ref",
+        "--format=%(refname:short) %(objectname)",
+        ref,
+    )
+    if result.returncode != 0:
+        print(
+            f"stale-branches: cannot list branches under '{ref}'.",
+            file=sys.stderr,
+        )
+        return None
+    tips: dict[str, str] = {}
+    for line in result.stdout.splitlines():
+        name, _, sha = line.partition(" ")
+        if not name or not sha:
+            continue
+        if name == "HEAD":
+            continue
+        if strip:
+            if not name.startswith(strip):
+                continue
+            name = name[len(strip):]
+        tips[name] = sha
+    return tips
+
+
+def _current_branch() -> str | None:
+    """The checked-out branch name, or None on a detached HEAD."""
+    result = _git_result("symbolic-ref", "--quiet", "--short", "HEAD")
+    return result.stdout.strip() if result.returncode == 0 else None
+
+
+def _is_merged(sha: str) -> bool:
+    """True when `sha` is an ancestor of the protected branch."""
+    return _git_result(
+        "merge-base", "--is-ancestor", sha, VERSION_BRANCH
+    ).returncode == 0
+
+
+def _delete_local_branch(name: str) -> bool:
+    """Delete a verified-merged local branch, reporting a failure."""
+    result = _git_result("branch", "-D", name)
+    if result.returncode != 0:
+        print(
+            f"stale-branches: could not delete local '{name}'.",
+            file=sys.stderr,
+        )
+        if result.stderr.strip():
+            print(result.stderr.rstrip(), file=sys.stderr)
+        return False
+    print(f"  deleted local '{name}'")
+    return True
+
+
+def _delete_remote_branch(name: str) -> bool:
+    """Delete a verified-merged origin branch, reporting a failure."""
+    result = _git_result("push", VERSION_REMOTE, "--delete", name)
+    if result.returncode != 0:
+        print(
+            f"stale-branches: could not delete "
+            f"'{VERSION_REMOTE}/{name}'.",
+            file=sys.stderr,
+        )
+        if result.stderr.strip():
+            print(result.stderr.rstrip(), file=sys.stderr)
+        return False
+    print(f"  deleted {VERSION_REMOTE}/{name}")
+    return True
+
+
+def cmd_git_remove_stale_branches() -> int:
+    """Delete branches merged into a v0.1 that matches origin/v0.1.
+
+    Fetches and prunes `origin`, then refuses to continue unless local
+    `v0.1` and `origin/v0.1` are identical: a stale local branch or a
+    remote-only commit would make the merge test describe history nobody
+    has. A branch present on both sides with different tips is skipped and
+    explained. Everything else is deleted on each side where it exists,
+    after a list is shown and a yes/no prompt is answered.
+    """
+    if not _fetch_origin():
+        return 1
+    tips = _version_branch_tips()
+    if tips is None:
+        return 1
+    local_tip, remote_tip = tips
+    if local_tip != remote_tip:
+        print(
+            f"stale-branches: local {VERSION_BRANCH} is not up to date with "
+            f"{VERSION_REMOTE}/{VERSION_BRANCH}:",
+            file=sys.stderr,
+        )
+        drift = _version_drift(local_tip, remote_tip)
+        for line in drift or ["the commits differ"]:
+            print(f"  {line}", file=sys.stderr)
+        print(
+            "Make them identical (fetch, then fast-forward or reset) and "
+            "retry; nothing was removed.",
+            file=sys.stderr,
+        )
+        return 1
+
+    local_tips = _branch_tips("refs/heads")
+    remote_tips = _branch_tips(
+        f"refs/remotes/{VERSION_REMOTE}", f"{VERSION_REMOTE}/"
+    )
+    if local_tips is None or remote_tips is None:
+        return 1
+
+    stale, mismatches = _stale_branches(
+        local_tips,
+        remote_tips,
+        _is_merged,
+        protected=(VERSION_BRANCH,),
+        current=_current_branch(),
+    )
+    if mismatches:
+        print(
+            "stale-branches: skipping branches whose local and origin "
+            "tips differ:"
+        )
+        for line in mismatches:
+            print(f"  - {line}")
+    if not stale:
+        print("stale-branches: nothing to remove.")
+        return 0
+
+    print(
+        f"stale-branches: these branches are merged into {VERSION_BRANCH}:"
+    )
+    for branch in stale:
+        sides = {
+            (True, True): "local + origin",
+            (True, False): "local only",
+            (False, True): "origin only",
+        }[(branch.local, branch.remote)]
+        print(f"  - {branch.name} ({sides})")
+
+    if not prompt_yes_no(f"Remove these {len(stale)} branch(es)?"):
+        print(
+            "stale-branches: aborted; nothing was removed.",
+            file=sys.stderr,
+        )
+        return 1
+
+    local_removed = 0
+    remote_removed = 0
+    failures = 0
+    for branch in stale:
+        if branch.local:
+            if _delete_local_branch(branch.name):
+                local_removed += 1
+            else:
+                failures += 1
+        if branch.remote:
+            if _delete_remote_branch(branch.name):
+                remote_removed += 1
+            else:
+                failures += 1
+    if failures:
+        print(
+            f"stale-branches: {failures} deletion(s) failed; "
+            "re-run to retry the remaining sides.",
+            file=sys.stderr,
+        )
+        return 1
+    print(
+        f"stale-branches: removed {local_removed} local and "
+        f"{remote_removed} remote branch(es)."
+    )
+    return 0
 
 
 def ci_irrelevant_only(
@@ -3896,6 +4219,46 @@ def cmd_clang_tidy(scopes: list[Path], fix: bool = False) -> int:
     return 0
 
 
+def _run_steps(
+    command: str, steps: list[tuple[str, Callable[[], int]]]
+) -> int:
+    """Run aggregate steps in order, stopping at the first failure.
+
+    The step's own command prints its summary or failure material; this adds
+    only which aggregate step failed, so an interrupted run is unambiguous.
+    Returns the failing step's status, or 0 when every step passed.
+    """
+    for label, action in steps:
+        rc = action()
+        if rc != 0:
+            print(f"{command}: failed at {label}", file=sys.stderr)
+            return rc
+    return 0
+
+
+def cmd_qc() -> int:
+    """Run the local quality gate over the whole repository.
+
+    Runs, in order, `format`, `build`, `test-linux`, and `clang-tidy`, each
+    over the repository root, and stops at the first failure. It always uses
+    the whole tree, so it behaves the same from any subdirectory. Run it from
+    the host; the first step hops into the dev container once and the rest run
+    there.
+
+    The privileged `wifi test-linux` run is deliberately not included:
+    `test-linux` discovers only projects under `tests/` and `unit-tests/`,
+    while `wifi_hwsim` is an executable, so the privileged run would repeat
+    the same suites without adding coverage.
+    """
+    change_to_container(["qc"])
+    return _run_steps("qc", [
+        ("format", lambda: cmd_format([str(REPO_ROOT)])),
+        ("build", lambda: cmd_build([str(REPO_ROOT)])),
+        ("test-linux", lambda: cmd_test_linux([str(REPO_ROOT)])),
+        ("clang-tidy", lambda: cmd_clang_tidy([REPO_ROOT])),
+    ])
+
+
 def _tidy_header_filter() -> str:
     """Only report diagnostics in *our* headers, not ESP-IDF's or libstdc++'s.
 
@@ -5393,15 +5756,50 @@ def cmd_clion_run_configs() -> int:
     return 0
 
 
-def cmd_complete() -> int:
-    """Print the command names matching a prefix (used by shell completion).
+def cmd_clion_build() -> int:
+    """Build the whole repository and refresh CLion's generated files.
 
-    Internal helper: the bash completion script calls this to list the
-    subcommands that start with the word being completed. Returns 0 even when
-    nothing matches (an empty candidate list is not an error for completion).
+    Runs `build`, then `clion-compdb`, then `clion-run-configs`, each over
+    the repository root, and stops at the first failure. It always uses the
+    whole tree, so it behaves the same from any subdirectory. Run it from
+    the host; the first step hops into the dev container once and the rest
+    run there.
+
+    This is the one step to repeat after changing a build file or adding a
+    linux executable: the compile databases and run configurations are
+    regenerated from the build the same command just produced.
     """
-    prefix = sys.argv[2] if len(sys.argv) > 2 else ""
-    for name in COMMANDS:
+    change_to_container(["clion-build"])
+    return _run_steps("clion-build", [
+        ("build", lambda: cmd_build([str(REPO_ROOT)])),
+        ("clion-compdb", cmd_clion_compdb),
+        ("clion-run-configs", cmd_clion_run_configs),
+    ])
+
+
+# The next word for each completed command path. A path maps to its child
+# words, so `dev.py complete git remove ""` offers `stale`. Words not listed
+# here have no deeper completion.
+NESTED_COMPLETIONS: dict[tuple[str, ...], tuple[str, ...]] = {
+    ("git",): ("remove",),
+    ("git", "remove"): ("stale",),
+    ("git", "remove", "stale"): ("branches",),
+}
+
+
+def cmd_complete() -> int:
+    """Print the words matching the completed path and prefix.
+
+    Internal helper: the bash completion script passes every word typed after
+    `dev.py`, with the current partial word last (empty when the user just
+    typed a space). Returns 0 even when nothing matches (an empty candidate
+    list is not an error for completion).
+    """
+    words = sys.argv[2:]
+    prefix = words[-1] if words else ""
+    path = tuple(words[:-1])
+    names = NESTED_COMPLETIONS.get(path, ()) if path else COMMANDS
+    for name in names:
         # Don't advertise the internal completion helper itself.
         if name == "complete":
             continue
@@ -5601,6 +5999,7 @@ COMMANDS = {
     "down": cmd_down,
     "wifi": cmd_wifi,
     "submodules": cmd_submodules,
+    "git": cmd_git_remove_stale_branches,
     "clean": cmd_clean,
     "build": cmd_build,
     "flash": cmd_flash,
@@ -5616,6 +6015,7 @@ COMMANDS = {
     "format-check-staged": cmd_format_check_staged,
     "pycodestyle": cmd_pycodestyle,
     "clang-tidy": cmd_clang_tidy,
+    "qc": cmd_qc,
     "install-hooks": cmd_install_hooks,
     "shell": cmd_shell,
     "ssh": cmd_ssh,
@@ -5624,6 +6024,7 @@ COMMANDS = {
     "clion-compdb": cmd_clion_compdb,
     "clion-manual-test": cmd_clion_manual_test,
     "clion-run-configs": cmd_clion_run_configs,
+    "clion-build": cmd_clion_build,
     "complete": cmd_complete,
 }
 
@@ -5671,6 +6072,39 @@ def _build_parser() -> argparse.ArgumentParser:
             description=handler.__doc__,
         )
         subparser.set_defaults(handler=handler)
+
+    # `git` groups branch-maintenance phrases. The full command is
+    # `git remove stale branches`, so each word is a real subparser: the
+    # phrase is discoverable in --help, and completion can walk it.
+    git_parser = subparsers.choices["git"]
+    git_commands = git_parser.add_subparsers(
+        dest="git_command", metavar="command"
+    )
+    git_commands.required = True
+    remove_parser = git_commands.add_parser(
+        "remove",
+        help="remove repository objects",
+        description="Remove repository objects.",
+    )
+    remove_objects = remove_parser.add_subparsers(
+        dest="remove_command", metavar="object"
+    )
+    remove_objects.required = True
+    stale_parser = remove_objects.add_parser(
+        "stale",
+        help="work with stale repository objects",
+        description="Work with stale repository objects.",
+    )
+    stale_kinds = stale_parser.add_subparsers(
+        dest="stale_command", metavar="kind"
+    )
+    stale_kinds.required = True
+    branches_parser = stale_kinds.add_parser(
+        "branches",
+        help="delete branches merged into v0.1",
+        description=cmd_git_remove_stale_branches.__doc__,
+    )
+    branches_parser.set_defaults(handler=cmd_git_remove_stale_branches)
 
     # `shell` accepts arbitrary trailing arguments to run in the container
     # shell. REMAINDER captures them verbatim (including flags and shell

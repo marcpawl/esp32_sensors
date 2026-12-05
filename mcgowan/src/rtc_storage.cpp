@@ -23,7 +23,7 @@ RTC_DATA_ATTR logic::RtcState g_rtc_state;
 
 }  // namespace
 
-logic::RtcState& rtc_state()
+logic::RtcState& rtc_state() noexcept
 {
     return g_rtc_state;
 }

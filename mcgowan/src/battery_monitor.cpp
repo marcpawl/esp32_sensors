@@ -29,7 +29,7 @@ adc_oneshot_unit_handle_t g_adc = nullptr;
 adc_cali_handle_t g_cali = nullptr;
 bool g_cali_enabled = false;
 
-void ensure_gate_gpio()
+void ensure_gate_gpio() noexcept
 {
     gpio_config_t cfg = {};
     cfg.pin_bit_mask = 1ULL << pins::kDividerGate.as_int();
@@ -40,7 +40,7 @@ void ensure_gate_gpio()
     gpio_config(&cfg);
 }
 
-void gate_enable(bool on)
+void gate_enable(bool on) noexcept
 {
     // P-MOSFET gate: driving the gate low energizes the divider; high
     // disconnects it (§2.5).
@@ -59,7 +59,7 @@ void gate_enable(bool on)
 }
 
 // Reads the median-ish value: average after discarding the extremes.
-std::optional<int> read_filtered_mv()
+[[nodiscard]] std::optional<int> read_filtered_mv() noexcept
 {
     int samples[kSampleCount];
     for (int i = 0; i < kSampleCount; ++i) {
@@ -92,9 +92,11 @@ std::optional<int> read_filtered_mv()
 
 }  // namespace
 
-BatteryMonitor::BatteryMonitor(Config const& config) : config_(config)
+BatteryMonitor::BatteryMonitor(Config const& config) noexcept : config_(config)
 {
-    init();
+    // A failed ADC init leaves `read_mv()` returning nullopt, which callers
+    // already treat as "no usable battery reading".
+    (void)init();
 }
 
 esp_err_t BatteryMonitor::init() noexcept
@@ -147,7 +149,7 @@ esp_err_t BatteryMonitor::init() noexcept
     return ESP_OK;
 }
 
-std::optional<std::uint32_t> BatteryMonitor::read_mv()
+std::optional<std::uint32_t> BatteryMonitor::read_mv() noexcept
 {
     if (!initialized_) {
         return std::nullopt;
@@ -183,9 +185,8 @@ std::optional<std::uint32_t> BatteryMonitor::read_mv()
     return static_cast<std::uint32_t>(batt);
 }
 
-logic::TxState BatteryMonitor::evaluate_tx_state(std::uint32_t batt_mv,
-                                                 const Config& cfg,
-                                                 logic::TxState current)
+logic::TxState BatteryMonitor::evaluate_tx_state(
+    std::uint32_t batt_mv, const Config& cfg, logic::TxState current) noexcept
 {
     // §3.6 hysteresis:
     //  - On boot the caller passes kTxInhibited when batt < high water, which

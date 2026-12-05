@@ -62,6 +62,25 @@ struct ConfigurationValidationResult {
     [[nodiscard]] bool ok() const noexcept { return errors.empty(); }
 };
 
+namespace detail {
+
+[[nodiscard]] constexpr bool visible(espidfcpp::SsidVisibility value) noexcept
+{
+    return value == espidfcpp::SsidVisibility::visible ||
+           value == espidfcpp::SsidVisibility::hidden;
+}
+
+constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
+                         std::string_view message) noexcept
+{
+    // One error per field and no more entries than fields, so this cannot
+    // overflow; `try_push_back` keeps that explicit rather than asserting.
+    // The result is deliberately ignored for the same reason.
+    (void)errors.try_push_back(ConfigurationError{field, message});
+}
+
+}  // namespace detail
+
 // Validates every editable field of `data`.
 //
 // Rules (§5.1.1 and IEEE 802.11):
@@ -75,7 +94,52 @@ struct ConfigurationValidationResult {
 //
 // Unrepresentable values (longer than a field's capacity) cannot reach this
 // function: `static_string` asserts on assignment instead.
-[[nodiscard]] ConfigurationValidationResult validate_configuration(
-    ConfigurationData const& data) noexcept;
+[[nodiscard]] constexpr ConfigurationValidationResult validate_configuration(
+    ConfigurationData const& data) noexcept
+{
+    ConfigurationValidationResult result;
+
+    const auto& access_point = data.wifi_.access_point_;
+    if (access_point.ssid.empty()) {
+        detail::add_error(result.errors, ConfigurationField::kAccessPointSsid,
+                          kSsidMessage);
+    }
+    if (access_point.password.size() < espidfcpp::kMinPasswordLength ||
+        access_point.password.size() > espidfcpp::kMaxPasswordLength) {
+        detail::add_error(result.errors,
+                          ConfigurationField::kAccessPointPassword,
+                          kPasswordMessage);
+    }
+    if (access_point.channel < kMinWifiChannel ||
+        access_point.channel > kMaxWifiChannel) {
+        detail::add_error(result.errors,
+                          ConfigurationField::kAccessPointChannel,
+                          kChannelMessage);
+    }
+    if (!detail::visible(access_point.visibility)) {
+        detail::add_error(result.errors,
+                          ConfigurationField::kAccessPointVisibility,
+                          kVisibilityMessage);
+    }
+
+    const auto& station = data.wifi_.station_;
+    if (station.ssid.size() > espidfcpp::kMaxSsidLength) {
+        detail::add_error(result.errors, ConfigurationField::kStationSsid,
+                          kStationSsidMessage);
+    }
+    // An empty SSID means "no station", so the password is optional. A
+    // configured station (or a non-empty password left behind) must still be a
+    // valid WPA2 passphrase.
+    if (!station.ssid.empty() || !station.password.empty()) {
+        if (station.password.size() < espidfcpp::kMinPasswordLength ||
+            station.password.size() > espidfcpp::kMaxPasswordLength) {
+            detail::add_error(result.errors,
+                              ConfigurationField::kStationPassword,
+                              kPasswordMessage);
+        }
+    }
+
+    return result;
+}
 
 }  // namespace thermo::logic

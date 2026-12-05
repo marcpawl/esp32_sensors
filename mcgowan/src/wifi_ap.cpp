@@ -26,7 +26,7 @@ esp_netif_t* g_ap_netif = nullptr;
 // Points the AP netif at its static address so the DHCP server hands out
 // clients from 172.168.99.x. The server must be stopped before the address
 // changes and is restarted on the new subnet.
-void configure_ap_address(esp_netif_t* netif)
+void configure_ap_address(esp_netif_t* netif) noexcept
 {
     esp_err_t err = esp_netif_dhcps_stop(netif);
     if (err != ESP_OK && err != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED) {
@@ -40,7 +40,7 @@ void configure_ap_address(esp_netif_t* netif)
     ESP_ERROR_CHECK(esp_netif_dhcps_start(netif));
 }
 
-void ensure_netif_and_events()
+void ensure_netif_and_events() noexcept
 {
     if (!g_stack_initialized) {
         ESP_ERROR_CHECK(esp_netif_init());
@@ -55,7 +55,7 @@ void ensure_netif_and_events()
 
 }  // namespace
 
-esp_err_t WifiAp::start(const Config& cfg)
+esp_err_t WifiAp::start(const Config& cfg) noexcept
 {
     ensure_netif_and_events();
 
@@ -90,7 +90,7 @@ esp_err_t WifiAp::start(const Config& cfg)
     return ESP_OK;
 }
 
-IpAddressText WifiAp::ip_address() const
+IpAddressText WifiAp::ip_address() const noexcept
 {
     const char* address = "172.168.99.1";
     char buf[16]{};

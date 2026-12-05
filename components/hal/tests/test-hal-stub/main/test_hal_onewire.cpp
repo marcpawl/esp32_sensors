@@ -72,7 +72,7 @@ ReadingList one_reading(DS18B20Reading reading)
 OneWire make_bus()
 {
     OneWire bus = OneWire::create(kDataGpio);
-    bus.init();
+    TEST_ASSERT_EQUAL(ESP_OK, bus.init());
     return bus;
 }
 

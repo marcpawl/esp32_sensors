@@ -13,7 +13,7 @@
 namespace thermo::logic {
 
 [[noreturn]]
-void reboot()
+void reboot() noexcept
 {
     // Give logging time to flush out over serial
     //

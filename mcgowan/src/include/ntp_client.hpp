@@ -19,6 +19,7 @@ namespace thermo {
 // Returns Unix epoch seconds on success, nullopt if all attempts fail.
 //
 // Starts the SNTP client on demand; the Wi-Fi interface must already be up.
-std::optional<std::uint32_t> ntp_get_utc_epoch(const std::string& server);
+[[nodiscard]] std::optional<std::uint32_t> ntp_get_utc_epoch(
+    const std::string& server) noexcept;
 
 }  // namespace thermo

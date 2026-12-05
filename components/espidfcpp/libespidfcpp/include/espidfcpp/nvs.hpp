@@ -24,8 +24,8 @@ namespace thermo::espidfcpp {
 namespace detail {
 
 // Implemented in nvs.cpp so all Nvs modes share one non-template guard.
-void init_nvs_flash_once();
-void deinit_nvs_flash_once();
+void init_nvs_flash_once() noexcept;
+void deinit_nvs_flash_once() noexcept;
 
 }  // namespace detail
 
@@ -38,13 +38,13 @@ template<NvsMode mode>
 class Nvs {
   public:
     // Initialize NVS flash once for every Nvs specialization.
-    static void init_nvs_flash() { detail::init_nvs_flash_once(); }
+    static void init_nvs_flash() noexcept { detail::init_nvs_flash_once(); }
 
     // Deinitialize NVS flash so a later init starts with a fresh guard.
-    static void deinit_nvs_flash() { detail::deinit_nvs_flash_once(); }
+    static void deinit_nvs_flash() noexcept { detail::deinit_nvs_flash_once(); }
 
     // @param storge_namespace Location in NVS where the data is stored.
-    Nvs(char const* storage_namespace)
+    Nvs(char const* storage_namespace) noexcept
     {
         init_nvs_flash();
         ESP_ERROR_CHECK(nvs_open(storage_namespace,
@@ -54,7 +54,7 @@ class Nvs {
     Nvs(const Nvs&) = delete;
     Nvs(Nvs&&) = delete;
 
-    ~Nvs()
+    ~Nvs() noexcept
     {
         if constexpr (mode == NvsMode::ReadWrite) {
             commit();
@@ -69,8 +69,8 @@ class Nvs {
     // @param key Name of the key that is stored.
     // @param default_value Value to use if there is no entry with the key.
     template<std::size_t max_length>
-    thermo::utility::static_string<max_length> read(
-        char const* key, std::string_view const& default_value)
+    [[nodiscard]] thermo::utility::static_string<max_length> read(
+        char const* key, std::string_view const& default_value) noexcept
     {
         assert(default_value.size() <= max_length);
         // nvs_get_str reports the length including the NUL terminator.
@@ -97,7 +97,7 @@ class Nvs {
     // @param default_value Value to use if there is no entry with the key.
     // Booleans are stored as uint8 0/1.
     template<std::integral T>
-    T read(const char* key, T default_value)
+    [[nodiscard]] T read(const char* key, T default_value) noexcept
     {
         T v{};
         esp_err_t error;
@@ -134,7 +134,7 @@ class Nvs {
     // Retrieve a number from the NVS storage.
     // @param key Name of the key that is stored.
     // @param default_value Value to use if there is no entry with the key.
-    float read(const char* key, float default_value)
+    [[nodiscard]] float read(const char* key, float default_value) noexcept
     {
         // std::start_lifetime_as is not available in either pinned container
         // toolchain (linux target GCC 13 with gnu++2b, Xtensa GCC 15), so
@@ -147,12 +147,13 @@ class Nvs {
         }
         ESP_ERROR_CHECK(error);
         assert(len == buffer.size());
+        // C++23: std::start_lifetime_as
         return std::bit_cast<float>(buffer);
     }
 
     template<std::size_t max_length>
     void write(char const* key,
-               thermo::utility::static_string<max_length> const& value)
+               thermo::utility::static_string<max_length> const& value) noexcept
         requires(mode == NvsMode::ReadWrite)
     {
         esp_err_t error = nvs_set_str(handle_, key, value.data());
@@ -161,7 +162,7 @@ class Nvs {
 
     // Booleans are stored as uint8 0/1.
     template<std::integral T>
-    void write(char const* key, T value)
+    void write(char const* key, T value) noexcept
         requires(mode == NvsMode::ReadWrite)
     {
         esp_err_t error;
@@ -186,7 +187,7 @@ class Nvs {
         ESP_ERROR_CHECK(error);
     }
 
-    void write(char const* key, float value)
+    void write(char const* key, float value) noexcept
         requires(mode == NvsMode::ReadWrite)
     {
         // Store the float as a blob.
@@ -197,7 +198,7 @@ class Nvs {
     // Flush staged writes to non-volatile storage before the handle closes.
     // The destructor commits ReadWrite handles automatically; this is for
     // callers that need an earlier flush.
-    void commit()
+    void commit() noexcept
         requires(mode == NvsMode::ReadWrite)
     {
         ESP_ERROR_CHECK(nvs_commit(handle_));

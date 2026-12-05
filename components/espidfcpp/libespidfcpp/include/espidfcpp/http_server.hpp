@@ -91,7 +91,7 @@ template<std::size_t BodyCapacity>
 class HttpServer {
   public:
     HttpServer() noexcept;
-    ~HttpServer();
+    ~HttpServer() noexcept;
 
     HttpServer(HttpServer const&) = delete;
     HttpServer(HttpServer&&) = delete;
@@ -112,8 +112,8 @@ class HttpServer {
     //   ESP_ERR_INVALID_ARG   — `handler` is null, or the prefix does not fit
     //                           `kMaxHttpUrl`;
     //   ESP_ERR_NO_MEM        — `kMaxHttpRoutes` routes are already registered.
-    esp_err_t register_route(std::string_view prefix,
-                             HttpHandler<BodyCapacity> handler) noexcept;
+    [[nodiscard]] esp_err_t register_route(
+        std::string_view prefix, HttpHandler<BodyCapacity> handler) noexcept;
 
     // Removes the route for `prefix` and every route below it ("/sim" removes
     // "/sim" and "/sim/*", but not "/simulator"). Unregistering a nested
@@ -124,7 +124,7 @@ class HttpServer {
     // Returns ESP_OK if something was removed, ESP_ERR_NOT_FOUND if there was
     // nothing to remove, and ESP_ERR_INVALID_STATE while the server is running
     // (stop it first; the removal takes effect when it is restarted).
-    esp_err_t unregister_route(std::string_view prefix) noexcept;
+    [[nodiscard]] esp_err_t unregister_route(std::string_view prefix) noexcept;
 
     // Number of registered routes.
     [[nodiscard]] std::size_t route_count() const noexcept { return count_; }
@@ -155,11 +155,11 @@ class HttpServer {
     // context for this `BodyCapacity`. Idempotent: starting a running server
     // returns ESP_OK. Returns ESP_ERR_INVALID_STATE when another server for
     // the same `BodyCapacity` already owns the context.
-    esp_err_t start() noexcept;
+    [[nodiscard]] esp_err_t start() noexcept;
 
     // Stops serving. Registered routes are kept, so the server can be started
     // again. Succeeds when the server was not running.
-    esp_err_t stop() noexcept;
+    [[nodiscard]] esp_err_t stop() noexcept;
 
     [[nodiscard]] bool running() const noexcept { return handle_ != nullptr; }
 
@@ -201,13 +201,14 @@ class HttpServer {
                                       std::string_view path) noexcept;
 
     // The ESP-IDF handler installed for every route: dispatch to `serve()`.
-    static esp_err_t handle_request(httpd_req_t* req) noexcept;
+    [[nodiscard]] static esp_err_t handle_request(httpd_req_t* req) noexcept;
 
     // Parses `req` and serves it from the route table; always sends a response.
-    esp_err_t serve(httpd_req_t* req) noexcept;
+    [[nodiscard]] esp_err_t serve(httpd_req_t* req) noexcept;
 
     // Sends a generated error response.
-    esp_err_t send_error(httpd_req_t* req, HttpStatus status) noexcept;
+    [[nodiscard]] esp_err_t send_error(httpd_req_t* req,
+                                       HttpStatus status) noexcept;
 
     std::array<Route, kMaxHttpRoutes> routes_{};
     std::size_t count_ = 0;

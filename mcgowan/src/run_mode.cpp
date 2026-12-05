@@ -49,8 +49,9 @@ constexpr const char* kTag = "run";
 
 // Builds a fixed-size sample record from a reading set (§4.1); `age_base` and
 // `batt_mv` are the record's first two fields, in layout order.
-logic::SampleRecord make_record(std::uint32_t age_base, std::uint16_t batt_mv,
-                                const ReadingList& readings)
+[[nodiscard]] constexpr logic::SampleRecord make_record(
+    std::uint32_t age_base, std::uint16_t batt_mv,
+    const ReadingList& readings) noexcept
 {
     logic::SampleRecord rec{};
     rec.age_base = age_base;
@@ -80,8 +81,8 @@ logic::SampleRecord make_record(std::uint32_t age_base, std::uint16_t batt_mv,
 #pragma GCC diagnostic push
 #pragma GCC diagnostic ignored "-Wanalyzer-use-of-uninitialized-value"
 
-std::vector<logic::payload::NamedSample> collect_batch(
-    const logic::RtcState& st)
+[[nodiscard]] std::vector<logic::payload::NamedSample> collect_batch(
+    const logic::RtcState& st) noexcept
 {
     std::vector<logic::payload::NamedSample> out;
     out.reserve(st.buffer.size());
@@ -100,8 +101,8 @@ std::vector<logic::payload::NamedSample> collect_batch(
 // NOLINTEND
 
 // Friendly names in column order, padded to the sensor count (§5.1.3).
-logic::payload::SensorNames names_for(const Config& cfg,
-                                      const ReadingList& readings)
+[[nodiscard]] logic::payload::SensorNames names_for(
+    const Config& cfg, const ReadingList& readings) noexcept
 {
     logic::payload::SensorNames names;
     for (std::size_t i = 0;
@@ -121,8 +122,8 @@ logic::payload::SensorNames names_for(const Config& cfg,
 // STUB: §3.5 batch upload. The payload is fully formatted (§9) and logged so
 // the wire format can be reviewed, but no connection is attempted yet. Returns
 // false to represent "not yet implemented", which triggers backoff (§3.7).
-bool stub_upload(const Config& cfg, logic::RtcState& st,
-                 const ReadingList& readings)
+[[nodiscard]] bool stub_upload(const Config& cfg, logic::RtcState& st,
+                               const ReadingList& readings) noexcept
 {
     const auto batch = collect_batch(st);
     const logic::payload::DeviceName device(cfg.dev_name.c_str());
@@ -138,7 +139,8 @@ bool stub_upload(const Config& cfg, logic::RtcState& st,
 }  // namespace
 
 template<hal::BoardLike Board>
-[[noreturn]] void run_mode_cycle(Board& board, logic::LedTask& led_task)
+[[noreturn]] void run_mode_cycle(Board& board,
+                                 logic::LedTask& led_task) noexcept
 {
     logic::RtcState& st = rtc_state();
     st.boot_count++;
@@ -146,7 +148,7 @@ template<hal::BoardLike Board>
     led_task.set_state(logic::LedState::kRun);
 
     Config cfg;
-    config_load(cfg);
+    ESP_ERROR_CHECK(config_load(cfg));
 
     ESP_LOGI(kTag, "Run mode boot #%u (fail_count=%u, buffered=%u)",
              static_cast<unsigned>(st.boot_count),
@@ -170,7 +172,9 @@ template<hal::BoardLike Board>
     led_task.set_state(logic::LedState::kRun);
 
     SensorManager sensors(pins::kWireBus.as_int());
-    sensors.init();
+    if (sensors.init() != ESP_OK) {
+        ESP_LOGW(kTag, "sensor bus init failed; readings may be unavailable");
+    }
 
     // Prefer cached ROM IDs (§3.4: no bus scan on wake). On first boot the
     // cache is empty and SensorManager scans, then we retain the result.
@@ -227,8 +231,13 @@ template<hal::BoardLike Board>
     std::uint32_t sleep_s = cfg.interval_s;
     if (tx_allowed && batch_ready && st.fail_count > 0) {
         // §3.7 exponential backoff: min(base * 2^(fail_count-1), max).
-        std::uint64_t backoff = static_cast<std::uint64_t>(cfg.retry_base_s)
-                                << (st.fail_count - 1);
+        // Doubling saturates at retry_max_s, so a long failure run cannot
+        // overflow a shift (fail_count is a uint8_t and can reach 255).
+        std::uint64_t backoff = cfg.retry_base_s;
+        for (std::uint8_t i = 1; i < st.fail_count && backoff < cfg.retry_max_s;
+             ++i) {
+            backoff *= 2U;
+        }
         if (backoff > cfg.retry_max_s) {
             backoff = cfg.retry_max_s;
         }
@@ -252,7 +261,7 @@ template<hal::BoardLike Board>
 }
 
 [[noreturn]] void run_mode_cycle(hal::board::Board& board,
-                                 logic::LedTask& led_task)
+                                 logic::LedTask& led_task) noexcept
 {
     run_mode_cycle<hal::board::Board>(board, led_task);
 }
