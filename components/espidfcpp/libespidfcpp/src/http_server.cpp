@@ -21,6 +21,8 @@
 #include <optional>
 #include <string_view>
 
+#include <cassert>
+#include <cstdlib>
 #include <cstring>
 
 #include "espidfcpp/http_server.hpp"
@@ -272,8 +274,12 @@ HttpServer<BodyCapacity>::HttpServer() noexcept
 template<std::size_t BodyCapacity>
 HttpServer<BodyCapacity>::~HttpServer() noexcept
 {
-    // A destructor cannot report a stop failure; the error is lost.
-    (void)stop();
+    const esp_err_t err = stop();
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "httpd_stop failed: %s", esp_err_to_name(err));
+        assert(false && "the HTTP server could not be stopped");
+        std::abort();
+    }
 }
 
 // --- Registration
