@@ -202,6 +202,7 @@ extern "C" esp_err_t esp_wifi_stop(void)
     if (state.driver_state == thermo::wifi_stub::DriverState::stopped) {
         return ESP_ERR_WIFI_NOT_STARTED;
     }
+    state.stop_order = ++state.order;
     bool const ap_was_running =
         state.mode == WIFI_MODE_AP || state.mode == WIFI_MODE_APSTA;
     state.driver_state = thermo::wifi_stub::DriverState::stopped;
@@ -215,6 +216,7 @@ extern "C" esp_err_t esp_wifi_set_mode(wifi_mode_t mode)
 {
     auto& state = thermo::wifi_stub::mutable_state();
     ++state.set_mode_calls;
+    state.set_mode_order = ++state.order;
     state.mode = mode;
     return ESP_OK;
 }
@@ -223,6 +225,7 @@ extern "C" esp_err_t esp_wifi_start(void)
 {
     auto& state = thermo::wifi_stub::mutable_state();
     ++state.start_calls;
+    state.start_order = ++state.order;
     state.driver_state = thermo::wifi_stub::DriverState::started;
     bool const ap_runs =
         state.mode == WIFI_MODE_AP || state.mode == WIFI_MODE_APSTA;
@@ -238,12 +241,14 @@ extern "C" esp_err_t esp_wifi_set_config(wifi_interface_t interface,
     auto& state = thermo::wifi_stub::mutable_state();
     if (interface == WIFI_IF_AP) {
         ++state.set_ap_config_calls;
+        state.set_ap_config_order = ++state.order;
         if (state.set_config_fails) {
             return ESP_FAIL;
         }
         state.ap_config = conf->ap;
     } else if (interface == WIFI_IF_STA) {
         ++state.set_station_config_calls;
+        state.set_station_config_order = ++state.order;
         if (state.set_config_fails) {
             return ESP_FAIL;
         }

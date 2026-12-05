@@ -17,6 +17,9 @@ enum class Active : std::uint8_t { inactive = 0, active };
 
 struct State {
     Active initialized{Active::inactive};
+    // `esp_wifi_start()`/`esp_wifi_stop()`. Configuration received while the
+    // driver is stopped is stored but must not launch hostapd yet.
+    Active driver_started{Active::inactive};
     wifi_mode_t mode{WIFI_MODE_NULL};
     Active access_point_configured{Active::inactive};
     Active station_configured{Active::inactive};

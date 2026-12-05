@@ -342,6 +342,7 @@ extern "C" esp_err_t esp_wifi_deinit(void)
     if (state.initialized == thermo::hwsim::Active::inactive) {
         return ESP_ERR_WIFI_NOT_INIT;
     }
+    state.driver_started = thermo::hwsim::Active::inactive;
     state.mode = WIFI_MODE_NULL;
     if (thermo::hwsim::detail::sync_interfaces() !=
         thermo::hwsim::detail::Result::success) {
@@ -357,13 +358,14 @@ extern "C" esp_err_t esp_wifi_deinit(void)
 
 extern "C" esp_err_t esp_wifi_stop(void)
 {
-    if (thermo::hwsim::detail::mutable_state().initialized ==
-        thermo::hwsim::Active::inactive) {
+    auto& state = thermo::hwsim::detail::mutable_state();
+    if (state.initialized == thermo::hwsim::Active::inactive) {
         return ESP_ERR_WIFI_NOT_INIT;
     }
-    // The wrapper calls stop before every mode change. The daemons are
-    // synchronized by `esp_wifi_set_mode`, so stopping here would take the AP
-    // down while the station is being added.
+    // The daemons stay up: the wrapper follows every stop with a `set_mode`
+    // and a start, and tearing hostapd down here would turn each interface
+    // change into a full AP restart.
+    state.driver_started = thermo::hwsim::Active::inactive;
     return ESP_OK;
 }
 
@@ -374,6 +376,9 @@ extern "C" esp_err_t esp_wifi_set_mode(wifi_mode_t mode)
         return ESP_ERR_WIFI_NOT_INIT;
     }
     state.mode = mode;
+    if (state.driver_started == thermo::hwsim::Active::inactive) {
+        return ESP_OK;
+    }
     return thermo::hwsim::detail::sync_interfaces() ==
                    thermo::hwsim::detail::Result::success
                ? ESP_OK
@@ -382,13 +387,18 @@ extern "C" esp_err_t esp_wifi_set_mode(wifi_mode_t mode)
 
 extern "C" esp_err_t esp_wifi_start(void)
 {
-    auto const& state = thermo::hwsim::detail::mutable_state();
+    auto& state = thermo::hwsim::detail::mutable_state();
     if (state.initialized == thermo::hwsim::Active::inactive) {
         return ESP_ERR_WIFI_NOT_INIT;
     }
-    // `esp_wifi_stop` leaves the daemons running (the wrapper's next
-    // `set_mode` decides what survives), so a still-running AP must report its
-    // start again after each driver start.
+    state.driver_started = thermo::hwsim::Active::active;
+    if (thermo::hwsim::detail::sync_interfaces() !=
+        thermo::hwsim::detail::Result::success) {
+        state.driver_started = thermo::hwsim::Active::inactive;
+        return ESP_FAIL;
+    }
+    // The AP may have been running throughout the stop/set_mode sequence, so
+    // report its start for this driver start.
     if (state.access_point_running == thermo::hwsim::Active::active) {
         thermo::hwsim::detail::post_wifi_event(WIFI_EVENT_AP_START);
     }
@@ -403,22 +413,27 @@ extern "C" esp_err_t esp_wifi_set_config(wifi_interface_t interface,
         conf == nullptr) {
         return ESP_ERR_INVALID_ARG;
     }
+    bool const driver_running =
+        state.driver_started == thermo::hwsim::Active::active;
     if (interface == WIFI_IF_AP) {
         state.ap_config = conf->ap;
         state.access_point_configured = thermo::hwsim::Active::active;
-        if (thermo::hwsim::detail::stop_access_point() !=
-            thermo::hwsim::detail::Result::success) {
+        if (driver_running && thermo::hwsim::detail::stop_access_point() !=
+                                  thermo::hwsim::detail::Result::success) {
             return ESP_FAIL;
         }
     } else if (interface == WIFI_IF_STA) {
         state.station_config = conf->sta;
         state.station_configured = thermo::hwsim::Active::active;
-        if (thermo::hwsim::detail::stop_station() !=
-            thermo::hwsim::detail::Result::success) {
+        if (driver_running && thermo::hwsim::detail::stop_station() !=
+                                  thermo::hwsim::detail::Result::success) {
             return ESP_FAIL;
         }
     } else {
         return ESP_ERR_INVALID_ARG;
+    }
+    if (!driver_running) {
+        return ESP_OK;
     }
     return thermo::hwsim::detail::sync_interfaces() ==
                    thermo::hwsim::detail::Result::success

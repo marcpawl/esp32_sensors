@@ -272,6 +272,27 @@ TEST_CASE("espidfcpp WifiRadio: AP and station can run together",
     TEST_ASSERT_EQUAL_INT(WIFI_MODE_APSTA, thermo::wifi_stub::state().mode);
 }
 
+TEST_CASE("espidfcpp WifiRadio: configuration precedes the driver start",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
+    auto const& after_ap = thermo::wifi_stub::state();
+    TEST_ASSERT_LESS_THAN_UINT32(after_ap.start_order,
+                                 after_ap.set_ap_config_order);
+    TEST_ASSERT_LESS_THAN_UINT32(after_ap.set_ap_config_order,
+                                 after_ap.set_mode_order);
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    auto const& after_station = thermo::wifi_stub::state();
+    TEST_ASSERT_LESS_THAN_UINT32(after_station.start_order,
+                                 after_station.set_ap_config_order);
+    TEST_ASSERT_LESS_THAN_UINT32(after_station.start_order,
+                                 after_station.set_station_config_order);
+}
+
 TEST_CASE("espidfcpp WifiRadio: wait_until_ap_ready observes a settled AP",
           "[espidfcpp_wifi]")
 {

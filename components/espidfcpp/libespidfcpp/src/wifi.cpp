@@ -291,22 +291,14 @@ esp_err_t WifiRadio::start_ap(AccessPointConfig const& config) noexcept
     if (initialized_ == InterfaceState::inactive) {
         return ESP_ERR_INVALID_STATE;
     }
-    wifi_config_t wifi_config;
-    make_ap_config(config, wifi_config);
     // Claim the interface only for the duration of the attempt: a failure
     // leaves it reported as stopped, so the next call's mode never counts an
     // AP that did not come up.
     InterfaceState const was_enabled = ap_enabled_;
     ap_enabled_ = InterfaceState::active;
-    esp_err_t err = apply_interfaces();
+    esp_err_t const err = apply_interfaces(config, std::nullopt);
     if (err != ESP_OK) {
         ap_enabled_ = was_enabled;
-        return err;
-    }
-    err = esp_wifi_set_config(WIFI_IF_AP, &wifi_config);
-    if (err != ESP_OK) {
-        ap_enabled_ = was_enabled;
-        ESP_LOGE(kTag, "AP config failed: %s", esp_err_to_name(err));
         return err;
     }
     ESP_LOGI(kTag, "SoftAP '%s' started", config.ssid.data());
@@ -335,7 +327,7 @@ esp_err_t WifiRadio::stop_ap() noexcept
     }
     if (ap_enabled_ == InterfaceState::active) {
         ap_enabled_ = InterfaceState::inactive;
-        esp_err_t const err = apply_interfaces();
+        esp_err_t const err = apply_interfaces(std::nullopt, std::nullopt);
         if (err != ESP_OK) {
             return err;
         }
@@ -352,21 +344,13 @@ esp_err_t WifiRadio::start_station(StationConfig const& config) noexcept
     if (config.ssid_presence() == SsidPresence::absent) {
         return ESP_ERR_INVALID_ARG;
     }
-    wifi_config_t wifi_config;
-    make_station_config(config, wifi_config);
     // Claim the interface only for the duration of the attempt: every failure
     // below rolls the flag back as well as returning the error.
     InterfaceState const was_enabled = station_enabled_;
     station_enabled_ = InterfaceState::active;
-    esp_err_t err = apply_interfaces();
+    esp_err_t err = apply_interfaces(std::nullopt, config);
     if (err != ESP_OK) {
         station_enabled_ = was_enabled;
-        return err;
-    }
-    err = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
-    if (err != ESP_OK) {
-        station_enabled_ = was_enabled;
-        ESP_LOGE(kTag, "station config failed: %s", esp_err_to_name(err));
         return err;
     }
     err = esp_wifi_disconnect();
@@ -399,7 +383,7 @@ esp_err_t WifiRadio::stop_station() noexcept
             std::abort();
         }
         station_enabled_ = InterfaceState::inactive;
-        err = apply_interfaces();
+        err = apply_interfaces(std::nullopt, std::nullopt);
         if (err != ESP_OK) {
             return err;
         }
@@ -408,7 +392,9 @@ esp_err_t WifiRadio::stop_station() noexcept
     return ESP_OK;
 }
 
-esp_err_t WifiRadio::apply_interfaces() noexcept
+esp_err_t WifiRadio::apply_interfaces(
+    std::optional<AccessPointConfig> const& access_point,
+    std::optional<StationConfig> const& station) noexcept
 {
     // Every interface change stops the driver, so any earlier readiness is
     // stale. Only a fresh `AP_START` may set this again.
@@ -438,6 +424,29 @@ esp_err_t WifiRadio::apply_interfaces() noexcept
     if (mode == WIFI_MODE_NULL) {
         return ESP_OK;
     }
+
+    // Configure while the driver is stopped, so the first start already runs
+    // with the requested SSID, credentials, and channel. Setting the config
+    // after the start would briefly run the AP with the previous/default one.
+    if (access_point.has_value()) {
+        wifi_config_t wifi_config;
+        make_ap_config(*access_point, wifi_config);
+        err = esp_wifi_set_config(WIFI_IF_AP, &wifi_config);
+        if (err != ESP_OK) {
+            ESP_LOGE(kTag, "AP config failed: %s", esp_err_to_name(err));
+            return err;
+        }
+    }
+    if (station.has_value()) {
+        wifi_config_t wifi_config;
+        make_station_config(*station, wifi_config);
+        err = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
+        if (err != ESP_OK) {
+            ESP_LOGE(kTag, "station config failed: %s", esp_err_to_name(err));
+            return err;
+        }
+    }
+
     err = esp_wifi_start();
     if (err != ESP_OK) {
         ESP_LOGE(kTag, "esp_wifi_start failed: %s", esp_err_to_name(err));

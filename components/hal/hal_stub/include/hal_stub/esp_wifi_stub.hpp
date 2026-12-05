@@ -38,6 +38,14 @@ struct State {
     std::uint32_t get_ap_ip_info_calls{};
     std::uint32_t ap_start_events{};
     std::uint32_t ap_stop_events{};
+    // Monotonic call order, so tests can assert that configuration precedes
+    // the driver start.
+    std::uint32_t order{};
+    std::uint32_t stop_order{};
+    std::uint32_t set_mode_order{};
+    std::uint32_t start_order{};
+    std::uint32_t set_ap_config_order{};
+    std::uint32_t set_station_config_order{};
 
     wifi_mode_t mode = WIFI_MODE_NULL;
     wifi_ap_config_t ap_config{};

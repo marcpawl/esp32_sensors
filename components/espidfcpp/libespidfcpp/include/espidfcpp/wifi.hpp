@@ -14,6 +14,7 @@
 #include <chrono>
 #include <cstdint>
 #include <expected>
+#include <optional>
 
 #include "espidfcpp/wifi_types.hpp"
 
@@ -98,8 +99,12 @@ class WifiRadio {
     enum class InterfaceState : std::uint8_t { inactive = 0, active };
 
     // Starts/updates the driver for the enabled interfaces, or stops it when
-    // none are enabled.
-    [[nodiscard]] esp_err_t apply_interfaces() noexcept;
+    // none are enabled. The optional configurations are applied before the
+    // driver starts, so the first start already uses the requested SSID and
+    // credentials.
+    [[nodiscard]] esp_err_t apply_interfaces(
+        std::optional<AccessPointConfig> const& access_point,
+        std::optional<StationConfig> const& station) noexcept;
 
     // The esp_event callback and the test-only replay path both land here.
     void handle_wifi_event(std::int32_t event_id) noexcept;
