@@ -56,11 +56,12 @@ struct ParsedLine {
 
 // Applies one line's fields and reports whether the board requested a reboot.
 [[nodiscard]] RebootRequest apply_fields(const SwitchFields& fields,
-                                         BoardSimulator& board);
+                                         BoardSimulator& board) noexcept;
 
-[[nodiscard]] ConsoleDocument snapshot_document(const BoardSimulator& board);
-[[nodiscard]] ConsoleDocument error_document(ParseError error);
+[[nodiscard]] ConsoleDocument snapshot_document(
+    const BoardSimulator& board) noexcept;
+[[nodiscard]] ConsoleDocument error_document(ParseError error) noexcept;
 [[nodiscard]] ConsoleDocument error_with_state_document(
-    ParseError error, const BoardSimulator& board);
+    ParseError error, const BoardSimulator& board) noexcept;
 
 }  // namespace thermo::simulator::detail

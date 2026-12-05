@@ -10,7 +10,8 @@
 
 namespace thermo::simulator {
 
-ConsoleResponse apply_line(std::string_view line, BoardSimulator& board)
+ConsoleResponse apply_line(std::string_view line,
+                           BoardSimulator& board) noexcept
 {
     const detail::ParsedLine parsed = detail::parse_line(line);
     if (parsed.error == detail::ParseError::kMalformedJson) {

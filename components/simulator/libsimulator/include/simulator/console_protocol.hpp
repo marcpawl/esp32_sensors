@@ -43,6 +43,6 @@ struct ConsoleResponse {
  * output round-trips unchanged.
  */
 [[nodiscard]] ConsoleResponse apply_line(std::string_view line,
-                                         BoardSimulator& board);
+                                         BoardSimulator& board) noexcept;
 
 }  // namespace thermo::simulator

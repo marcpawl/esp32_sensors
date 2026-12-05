@@ -15,7 +15,7 @@ namespace {
 
 constexpr unsigned kMaxDepth = 16;
 
-void skip_space(std::string_view text, std::size_t& pos) noexcept
+constexpr void skip_space(std::string_view text, std::size_t& pos) noexcept
 {
     while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t' ||
                                  text[pos] == '\n' || text[pos] == '\r')) {
@@ -25,8 +25,9 @@ void skip_space(std::string_view text, std::size_t& pos) noexcept
 
 // Reads a JSON string as a view of the input. Escapes are accepted, but the
 // protocol's own keys and values need none, so the view is compared verbatim.
-ParseStatus parse_string(std::string_view text, std::size_t& pos,
-                         std::string_view& out) noexcept
+[[nodiscard]] constexpr ParseStatus parse_string(std::string_view text,
+                                                 std::size_t& pos,
+                                                 std::string_view& out) noexcept
 {
     if (pos >= text.size() || text[pos] != '"') {
         return ParseStatus::kFailed;
@@ -78,7 +79,8 @@ ParseStatus parse_string(std::string_view text, std::size_t& pos,
     return ParseStatus::kFailed;
 }
 
-ParseStatus skip_number(std::string_view text, std::size_t& pos) noexcept
+[[nodiscard]] constexpr ParseStatus skip_number(std::string_view text,
+                                                std::size_t& pos) noexcept
 {
     if (pos < text.size() && text[pos] == '-') {
         ++pos;
@@ -133,11 +135,14 @@ struct JsonValue {
     std::string_view text;
 };
 
-ParseStatus parse_value(std::string_view text, std::size_t& pos,
-                        JsonValue& value, unsigned depth) noexcept;
+[[nodiscard]] constexpr ParseStatus parse_value(std::string_view text,
+                                                std::size_t& pos,
+                                                JsonValue& value,
+                                                unsigned depth) noexcept;
 
-ParseStatus skip_object(std::string_view text, std::size_t& pos,
-                        unsigned depth) noexcept
+[[nodiscard]] constexpr ParseStatus skip_object(std::string_view text,
+                                                std::size_t& pos,
+                                                unsigned depth) noexcept
 {
     ++pos;
     skip_space(text, pos);
@@ -177,8 +182,9 @@ ParseStatus skip_object(std::string_view text, std::size_t& pos,
     }
 }
 
-ParseStatus skip_array(std::string_view text, std::size_t& pos,
-                       unsigned depth) noexcept
+[[nodiscard]] constexpr ParseStatus skip_array(std::string_view text,
+                                               std::size_t& pos,
+                                               unsigned depth) noexcept
 {
     ++pos;
     skip_space(text, pos);
@@ -209,8 +215,10 @@ ParseStatus skip_array(std::string_view text, std::size_t& pos,
     }
 }
 
-ParseStatus parse_value(std::string_view text, std::size_t& pos,
-                        JsonValue& value, unsigned depth) noexcept
+[[nodiscard]] constexpr ParseStatus parse_value(std::string_view text,
+                                                std::size_t& pos,
+                                                JsonValue& value,
+                                                unsigned depth) noexcept
 {
     skip_space(text, pos);
     if (pos >= text.size()) {
@@ -264,7 +272,8 @@ ParseStatus parse_value(std::string_view text, std::size_t& pos,
     return ParseStatus::kFailed;
 }
 
-ParseStatus to_switch_field(const JsonValue& value, SwitchField& field) noexcept
+[[nodiscard]] constexpr ParseStatus to_switch_field(const JsonValue& value,
+                                                    SwitchField& field) noexcept
 {
     SwitchValue parsed{SwitchValue::kOff};
     if (value.kind == ValueKind::kBool) {

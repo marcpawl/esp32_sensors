@@ -10,7 +10,8 @@
 namespace thermo::simulator {
 namespace {
 
-constexpr espidfcpp::SwitchState to_switch_state(std::uint8_t stored) noexcept
+[[nodiscard]] constexpr espidfcpp::SwitchState to_switch_state(
+    std::uint8_t stored) noexcept
 {
     return stored == kOn ? espidfcpp::SwitchState::kOn
                          : espidfcpp::SwitchState::kOff;

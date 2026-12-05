@@ -58,7 +58,7 @@ void allow_debugger_attach() noexcept
 // stub devices log whenever they are written to. Without this, applying a line
 // that sets an LED would interleave a "Green: On" log line with the protocol
 // output. Diagnostics stay readable on stderr; the protocol stays parseable.
-int log_to_stderr(const char* format, va_list args)
+[[nodiscard]] int log_to_stderr(const char* format, va_list args) noexcept
 {
     return std::vfprintf(stderr, format, args);
 }

@@ -23,12 +23,13 @@ constexpr const char* to_text(espidfcpp::LedState state) noexcept
     return state == espidfcpp::LedState::kOn ? "on" : "off";
 }
 
-constexpr const char* to_text(BoardSimulator::Power state)
+constexpr const char* to_text(BoardSimulator::Power state) noexcept
 {
     return state == BoardSimulator::Power::On ? "on" : "off";
 }
 
-void append_quoted(ConsoleDocument& out, std::string_view text)
+constexpr void append_quoted(ConsoleDocument& out,
+                             std::string_view text) noexcept
 {
     out.push_back('"');
     for (const char value : text) {
@@ -40,7 +41,7 @@ void append_quoted(ConsoleDocument& out, std::string_view text)
     out.push_back('"');
 }
 
-std::string_view error_text(ParseError error) noexcept
+[[nodiscard]] constexpr std::string_view error_text(ParseError error) noexcept
 {
     switch (error) {
         case ParseError::kMalformedJson:
@@ -55,15 +56,17 @@ std::string_view error_text(ParseError error) noexcept
     return {};
 }
 
-void append_dict_value(ConsoleDocument& out, std::string_view const& key,
-                       std::string_view const& value)
+constexpr void append_dict_value(ConsoleDocument& out,
+                                 std::string_view const& key,
+                                 std::string_view const& value) noexcept
 {
     append_quoted(out, key);
     out.push_back(':');
     append_quoted(out, value);
 }
 
-void append_snapshot_power(ConsoleDocument& out, BoardSimulator::Power power)
+constexpr void append_snapshot_power(ConsoleDocument& out,
+                                     BoardSimulator::Power power) noexcept
 {
     auto const power_text = to_text(power);
     append_dict_value(out, "power", power_text);
@@ -71,14 +74,15 @@ void append_snapshot_power(ConsoleDocument& out, BoardSimulator::Power power)
 
 void append_snapshot_switch(ConsoleDocument& out,
                             espidfcpp::Switch const& a_switch,
-                            std::string_view const& name)
+                            std::string_view const& name) noexcept
 {
     auto const value = a_switch.read();
     auto const value_text = to_text(value);
     append_dict_value(out, name, value_text);
 }
 
-void append_snapshot_switches(ConsoleDocument& out, BoardSimulator const& board)
+void append_snapshot_switches(ConsoleDocument& out,
+                              BoardSimulator const& board) noexcept
 {
     append_snapshot_switch(out, board.switch_config(), "switch_config");
     out.append(",");
@@ -86,21 +90,22 @@ void append_snapshot_switches(ConsoleDocument& out, BoardSimulator const& board)
 }
 
 void append_snapshot_led(ConsoleDocument& out, espidfcpp::SoftLed const& led,
-                         std::string_view const& name)
+                         std::string_view const& name) noexcept
 {
     auto const value = led.read();
     auto const value_text = to_text(value);
     append_dict_value(out, name, value_text);
 }
 
-void append_snapshot_leds(ConsoleDocument& out, BoardSimulator const& board)
+void append_snapshot_leds(ConsoleDocument& out,
+                          BoardSimulator const& board) noexcept
 {
     append_snapshot_led(out, board.soft_led_red, "led_red");
     out.append(",");
     append_snapshot_led(out, board.soft_led_green, "led_green");
 }
 
-void append_snapshot(ConsoleDocument& out, const BoardSimulator& board)
+void append_snapshot(ConsoleDocument& out, const BoardSimulator& board) noexcept
 {
     out.append("{");
     append_snapshot_power(out, board.power_.load());
@@ -113,14 +118,14 @@ void append_snapshot(ConsoleDocument& out, const BoardSimulator& board)
 
 }  // namespace
 
-ConsoleDocument snapshot_document(const BoardSimulator& board)
+ConsoleDocument snapshot_document(const BoardSimulator& board) noexcept
 {
     ConsoleDocument result;
     append_snapshot(result, board);
     return result;
 }
 
-ConsoleDocument error_document(ParseError error)
+ConsoleDocument error_document(ParseError error) noexcept
 {
     std::string_view text = error_text(error);
     ConsoleDocument result;
@@ -131,7 +136,7 @@ ConsoleDocument error_document(ParseError error)
 }
 
 ConsoleDocument error_with_state_document(ParseError error,
-                                          const BoardSimulator& board)
+                                          const BoardSimulator& board) noexcept
 {
     ConsoleDocument result;
     result.append("{\"error\":");

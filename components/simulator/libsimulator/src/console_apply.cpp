@@ -22,7 +22,8 @@ namespace {
 
 constexpr char const* const kTag = "console";
 
-espidfcpp::SwitchState switch_state(SwitchValue value) noexcept
+[[nodiscard]] constexpr espidfcpp::SwitchState switch_state(
+    SwitchValue value) noexcept
 {
     return value == SwitchValue::kOn ? espidfcpp::SwitchState::kOn
                                      : espidfcpp::SwitchState::kOff;
@@ -30,7 +31,8 @@ espidfcpp::SwitchState switch_state(SwitchValue value) noexcept
 
 }  // namespace
 
-RebootRequest apply_fields(const SwitchFields& fields, BoardSimulator& board)
+[[nodiscard]] RebootRequest apply_fields(const SwitchFields& fields,
+                                         BoardSimulator& board) noexcept
 {
     espidfcpp::Nvs<espidfcpp::NvsMode::ReadWrite> nvs(kSwitchNamespace);
     bool reboot_needed = false;
