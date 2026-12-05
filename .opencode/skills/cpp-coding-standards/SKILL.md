@@ -229,6 +229,34 @@ Define a member function outside its class when the body exceeds five lines.
 - Keep a template in the header, defined outside its class when the body is
   longer than five lines.
 
+### constexpr functions defined in a `.cpp`
+
+`constexpr` implies `inline`, so a `constexpr` function must be defined in
+every translation unit that uses it. Do not declare a function `constexpr` in
+a header and define it in a `.cpp`: the declaration compiles, but callers
+cannot evaluate it at compile time, and GCC reports "inline function used but
+never defined".
+
+When a member function can be `constexpr`:
+
+- Move its body out of the class declaration and into the `.hpp`, defined at
+  namespace scope:
+
+  ```cpp
+  constexpr ReturnType Class::method(Args... args) noexcept
+  {
+      ...
+  }
+  ```
+
+- Remove the definition from the `.cpp`.
+- Do not move it when the body needs a header that would drag ESP-IDF,
+  FreeRTOS, or logging into a public header. Leave it non-`constexpr` in the
+  `.cpp` instead.
+
+This overrides "Put a non-template function longer than five lines in a `.cpp`
+file" for functions that can be `constexpr`.
+
 ### Booleans in interfaces
 
 New code must not store or pass a `bool`: no member variable, no parameter.
