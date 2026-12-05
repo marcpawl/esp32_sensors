@@ -130,6 +130,11 @@ Behaviour the help text does not explain:
 - `clion-run-configs` (re)generates linux ELF run/debug configurations for
   every discovered linux executable project. Re-run it after adding or
   renaming one.
+- `clion-build` runs `build`, `clion-compdb`, and `clion-run-configs` over
+  the whole repository in that order, stopping at the first failure. It is
+  the one step to repeat after changing a build file or adding a linux
+  executable, because the database and configurations come from the build
+  it just produced.
 - `clion-manual-test` is a host-only wizard for the tooltip workflow; it
   refuses CI and a running CLion. See `scripts/clion_manual_test.py`.
 

@@ -14,7 +14,7 @@
 #                   self-check|ci-skip|format|format-check|format-check-staged|\
 #                   pycodestyle|clang-tidy|qc|install-hooks|shell|ssh|\
 #                   clion-archive|vscode-archive|clion-compdb|\
-#                   clion-manual-test|clion-run-configs]
+#                   clion-manual-test|clion-run-configs|clion-build]
 #   scripts/dev.py --help        # full help, including per-command details
 #
 # Environment:
@@ -5433,6 +5433,27 @@ def cmd_clion_run_configs() -> int:
     return 0
 
 
+def cmd_clion_build() -> int:
+    """Build the whole repository and refresh CLion's generated files.
+
+    Runs `build`, then `clion-compdb`, then `clion-run-configs`, each over
+    the repository root, and stops at the first failure. It always uses the
+    whole tree, so it behaves the same from any subdirectory. Run it from
+    the host; the first step hops into the dev container once and the rest
+    run there.
+
+    This is the one step to repeat after changing a build file or adding a
+    linux executable: the compile databases and run configurations are
+    regenerated from the build the same command just produced.
+    """
+    change_to_container(["clion-build"])
+    return _run_steps("clion-build", [
+        ("build", lambda: cmd_build([str(REPO_ROOT)])),
+        ("clion-compdb", cmd_clion_compdb),
+        ("clion-run-configs", cmd_clion_run_configs),
+    ])
+
+
 def cmd_complete() -> int:
     """Print the command names matching a prefix (used by shell completion).
 
@@ -5665,6 +5686,7 @@ COMMANDS = {
     "clion-compdb": cmd_clion_compdb,
     "clion-manual-test": cmd_clion_manual_test,
     "clion-run-configs": cmd_clion_run_configs,
+    "clion-build": cmd_clion_build,
     "complete": cmd_complete,
 }
 

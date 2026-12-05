@@ -608,6 +608,73 @@ class QcCommandTests(unittest.TestCase):
         self.assertIn("qc: failed at build", err.getvalue())
 
 
+class ClionBuildCommandTests(unittest.TestCase):
+    """`clion-build` builds, then refreshes both CLion artifacts."""
+
+    def test_hops_once_then_builds_and_regenerates_in_order(self):
+        calls = []
+
+        def recorder(name, result=0):
+            def step(*_):
+                calls.append(name)
+                return result
+            return step
+
+        with (
+            mock.patch.object(dev, "change_to_container") as hop,
+            mock.patch.object(
+                dev, "cmd_build", side_effect=recorder("build")
+            ),
+            mock.patch.object(
+                dev, "cmd_clion_compdb", side_effect=recorder("compdb")
+            ),
+            mock.patch.object(
+                dev, "cmd_clion_run_configs",
+                side_effect=recorder("run-configs"),
+            ),
+        ):
+            self.assertEqual(dev.cmd_clion_build(), 0)
+        self.assertEqual(calls, ["build", "compdb", "run-configs"])
+        hop.assert_called_once_with(["clion-build"])
+
+    def test_builds_only_the_repository_root(self):
+        with (
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(dev, "cmd_build", return_value=0) as build,
+            mock.patch.object(dev, "cmd_clion_compdb", return_value=0),
+            mock.patch.object(dev, "cmd_clion_run_configs", return_value=0),
+        ):
+            self.assertEqual(dev.cmd_clion_build(), 0)
+        build.assert_called_once_with([str(dev.REPO_ROOT)])
+
+    def test_stops_at_the_first_failure(self):
+        calls = []
+
+        def recorder(name, result=0):
+            def step(*_):
+                calls.append(name)
+                return result
+            return step
+
+        err = io.StringIO()
+        with (
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(
+                dev, "cmd_build", side_effect=recorder("build")
+            ),
+            mock.patch.object(
+                dev, "cmd_clion_compdb",
+                side_effect=recorder("compdb", 1),
+            ),
+            mock.patch.object(dev, "cmd_clion_run_configs") as configs,
+            redirect_stderr(err),
+        ):
+            self.assertEqual(dev.cmd_clion_build(), 1)
+        self.assertEqual(calls, ["build", "compdb"])
+        configs.assert_not_called()
+        self.assertIn("clion-build: failed at clion-compdb", err.getvalue())
+
+
 class BuildShellCommandTests(unittest.TestCase):
     """`_build_shell_command` — the argv `cmd_shell` hands to `run()`."""
 
@@ -5014,6 +5081,10 @@ class CommandRegistryTests(unittest.TestCase):
     def test_qc_is_registered(self):
         self.assertIn("qc", dev.COMMANDS)
         self.assertIs(dev.COMMANDS["qc"], dev.cmd_qc)
+
+    def test_clion_build_is_registered(self):
+        self.assertIn("clion-build", dev.COMMANDS)
+        self.assertIs(dev.COMMANDS["clion-build"], dev.cmd_clion_build)
 
     def test_discovery_finds_every_host_suite_in_layer_order(self):
         # Discovery, not a table, decides which suites exist; the esp_timer
