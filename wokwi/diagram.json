@@ -6,8 +6,8 @@
     {
       "type": "board-esp32-s3-devkitc-1",
       "id": "esp",
-      "top": 0,
-      "left": 0,
+      "top": 100,
+      "left": 200,
       "attrs": {
         "flashSize": "2"
       }
@@ -15,8 +15,8 @@
     {
       "type": "wokwi-slide-switch",
       "id": "sw_mode",
-      "top": 100,
-      "left": 360,
+      "top": 40,
+      "left": 340,
       "attrs": {
         "bounce": "0"
       }
@@ -24,8 +24,9 @@
     {
       "type": "wokwi-pushbutton",
       "id": "sw_restore",
-      "top": 216,
-      "left": 360,
+      "top": 170,
+      "left": 60,
+      "rotate": 90,
       "attrs": {
         "color": "blue",
         "label": "RESTORE",
@@ -35,8 +36,9 @@
     {
       "type": "wokwi-led",
       "id": "led_red",
-      "top": 300,
-      "left": 360,
+      "top": 240,
+      "left": 60,
+      "rotate": 90,
       "attrs": {
         "color": "red",
         "label": "RED"
@@ -45,8 +47,8 @@
     {
       "type": "wokwi-resistor",
       "id": "r_led_red",
-      "top": 300,
-      "left": 500,
+      "top": 240,
+      "left": 0,
       "attrs": {
         "value": "220"
       }
@@ -54,8 +56,9 @@
     {
       "type": "wokwi-led",
       "id": "led_green",
-      "top": 380,
-      "left": 360,
+      "top": 300,
+      "left": 60,
+      "rotate": 90,
       "attrs": {
         "color": "green",
         "label": "GREEN"
@@ -64,17 +67,45 @@
     {
       "type": "wokwi-resistor",
       "id": "r_led_green",
-      "top": 380,
-      "left": 500,
+      "top": 300,
+      "left": 0,
       "attrs": {
         "value": "220"
       }
     },
     {
+      "type": "wokwi-junction",
+      "id": "j_restore",
+      "top": 195,
+      "left": -30,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-junction",
+      "id": "j_red",
+      "top": 250,
+      "left": -30,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-junction",
+      "id": "j_green",
+      "top": 310,
+      "left": -30,
+      "attrs": {}
+    },
+    {
+      "type": "wokwi-junction",
+      "id": "j_gnd",
+      "top": 330,
+      "left": -30,
+      "attrs": {}
+    },
+    {
       "type": "wokwi-text",
       "id": "txt_config",
-      "top": 60,
-      "left": 320,
+      "top": 10,
+      "left": 330,
       "attrs": {
         "text": "CONFIG"
       }
@@ -82,35 +113,30 @@
     {
       "type": "wokwi-text",
       "id": "txt_run",
-      "top": 60,
-      "left": 440,
+      "top": 10,
+      "left": 390,
       "attrs": {
         "text": "RUN"
-      }
-    },
-    {
-      "type": "wokwi-text",
-      "id": "txt_restore",
-      "top": 216,
-      "left": 560,
-      "attrs": {
-        "text": "RESTORE"
       }
     }
   ],
   "connections": [
     ["esp:TX", "$serialMonitor:RX", "", []],
     ["esp:RX", "$serialMonitor:TX", "", []],
-    ["sw_mode:2", "esp:3V3.1", "red", []],
-    ["sw_mode:1", "esp:1", "green", []],
-    ["sw_mode:3", "esp:2", "green", []],
-    ["sw_restore:1.l", "esp:15", "blue", []],
-    ["sw_restore:2.l", "esp:GND.3", "black", []],
-    ["led_red:A", "esp:16", "red", []],
-    ["led_red:C", "r_led_red:1", "black", []],
-    ["r_led_red:2", "esp:GND.4", "black", []],
-    ["led_green:A", "esp:17", "green", []],
-    ["led_green:C", "r_led_green:1", "black", []],
-    ["r_led_green:2", "esp:GND.1", "black", []]
+    ["esp:3V3.1", "sw_mode:2", "red", ["v-109", "h185", "*", "h25", "v17.3"]],
+    ["esp:1", "sw_mode:1", "green", ["v-58", "h65", "*"]],
+    ["esp:2", "sw_mode:3", "green", ["h83", "v-57", "*"]],
+    ["sw_restore:1.r", "esp:15", "blue", []],
+    ["sw_restore:2.l", "j_restore:J", "black", []],
+    ["j_restore:J", "j_red:J", "black", []],
+    ["j_red:J", "j_green:J", "black", []],
+    ["j_green:J", "j_gnd:J", "black", []],
+    ["j_gnd:J", "esp:GND.1", "black", []],
+    ["led_red:A", "esp:16", "red", ["h40", "v75", "h40", "v-114", "h45"]],
+    ["led_red:C", "r_led_red:2", "black", []],
+    ["r_led_red:1", "j_red:J", "black", []],
+    ["led_green:A", "esp:17", "green", ["v45", "h110", "v-135", "h15"]],
+    ["led_green:C", "r_led_green:2", "black", []],
+    ["r_led_green:1", "j_green:J", "black", []]
   ]
 }

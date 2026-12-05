@@ -34,6 +34,11 @@ The reference hardware uses one DPDT ON-OFF-ON switch. Wokwi's
 the inactive pin reads LOW. The physical center position cuts power;
 the simulated switch has no Off position.
 
+The LED and RESTORE grounds share a vertical bus on the left, joined
+with `wokwi-junction` parts and returned once to `GND.1`. `wokwi-cli
+lint` currently reports `wokwi-junction` as an unknown part type; the
+simulator and the CI action accept it.
+
 RESTORE is not a hardware reset. It is an active-low GPIO input with the
 internal pull-up enabled, so the firmware can time how long it is held.
 The planned behaviour (`BACKLOG.md`) is:
