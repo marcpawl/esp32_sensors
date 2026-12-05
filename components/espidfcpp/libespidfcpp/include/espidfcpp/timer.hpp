@@ -43,7 +43,7 @@ class Timer {
     // or an empty callback, is fatal because there is no useful object to
     // return.
     Timer(std::function<void()> callback, const char* name = "timer",
-          bool skip_unhandled_events = false)
+          bool skip_unhandled_events = false) noexcept
         : callback_(
               std::make_unique<std::function<void()>>(std::move(callback))),
           name_(name != nullptr ? name : "timer")
@@ -66,7 +66,7 @@ class Timer {
         }
     }
 
-    ~Timer() { destroy(); }
+    ~Timer() noexcept { destroy(); }
 
     Timer(Timer const&) = delete;
     Timer& operator=(Timer const&) = delete;
@@ -93,7 +93,7 @@ class Timer {
 
     // Starts a one-shot timer. The timer must not already be running. Remembers
     // the timer's kind so `restart()` can start it again if it was stopped.
-    esp_err_t start_once(std::chrono::microseconds delay)
+    [[nodiscard]] esp_err_t start_once(std::chrono::microseconds delay) noexcept
     {
         const esp_err_t result =
             esp_timer_start_once(handle_, to_microseconds(delay));
@@ -106,7 +106,8 @@ class Timer {
     // Starts a periodic timer. The timer must not already be running.
     // Remembers the timer's kind so `restart()` can start it again if it was
     // stopped.
-    esp_err_t start_periodic(std::chrono::microseconds period)
+    [[nodiscard]] esp_err_t start_periodic(
+        std::chrono::microseconds period) noexcept
     {
         const esp_err_t result =
             esp_timer_start_periodic(handle_, to_microseconds(period));
@@ -125,7 +126,8 @@ class Timer {
     // that is not running, the `esp_timer_start_*()` entry points. It does not
     // query the timer or allocate. (`is_active()` and `period()` are for task
     // context; they are not used here.)
-    [[thermo::isr_safe]] esp_err_t restart(std::chrono::microseconds delay)
+    [[nodiscard]] [[thermo::isr_safe]] esp_err_t restart(
+        std::chrono::microseconds delay) noexcept
     {
         // `esp_timer_restart()` reports ESP_ERR_INVALID_STATE when the timer is
         // not running. That is the only case that falls back to a start; any
@@ -139,11 +141,11 @@ class Timer {
     }
 
     // Disarms the timer without waiting for an in-flight callback.
-    esp_err_t stop() { return esp_timer_stop(handle_); }
+    [[nodiscard]] esp_err_t stop() noexcept { return esp_timer_stop(handle_); }
 
     // Disarms the timer and waits up to `timeout_ticks` for an in-flight
     // callback to finish.
-    esp_err_t stop_blocking(std::uint32_t timeout_ticks)
+    [[nodiscard]] esp_err_t stop_blocking(std::uint32_t timeout_ticks) noexcept
     {
         return esp_timer_stop_blocking(handle_, timeout_ticks);
     }
@@ -152,13 +154,13 @@ class Timer {
     // to disarm it and do not care whether it was running.
     void cancel() noexcept { (void)esp_timer_stop(handle_); }
 
-    [[nodiscard]] bool is_active() const
+    [[nodiscard]] bool is_active() const noexcept
     {
         return handle_ != nullptr && esp_timer_is_active(handle_);
     }
 
     // The timer's period: 0 for a one-shot timer.
-    [[nodiscard]] std::chrono::microseconds period() const
+    [[nodiscard]] std::chrono::microseconds period() const noexcept
     {
         std::uint64_t period_us = 0;
         const esp_err_t result = esp_timer_get_period(handle_, &period_us);
@@ -170,7 +172,7 @@ class Timer {
     // The next expiry time of a one-shot timer. A periodic timer has no
     // meaningful expiry here, so this asserts instead of returning a misleading
     // value.
-    [[nodiscard]] std::chrono::microseconds expiry() const
+    [[nodiscard]] std::chrono::microseconds expiry() const noexcept
     {
         std::uint64_t expiry_us = 0;
         const esp_err_t result = esp_timer_get_expiry_time(handle_, &expiry_us);
@@ -183,12 +185,13 @@ class Timer {
 
   private:
     // The `esp_timer` C callback, bridging back to the stored std::function.
-    static void invoke(void* arg)
+    static void invoke(void* arg) noexcept
     {
         (*static_cast<std::function<void()>*>(arg))();
     }
 
-    static std::uint64_t to_microseconds(std::chrono::microseconds value)
+    [[nodiscard]] static constexpr std::uint64_t to_microseconds(
+        std::chrono::microseconds value) noexcept
     {
         if (value < std::chrono::microseconds::zero()) {
             assert(false && "timer duration must not be negative");

@@ -50,7 +50,7 @@ class Mutex {
     // Creates the mutex. Aborts if FreeRTOS cannot allocate it: without the
     // semaphore there is no lock to hand out, so there is nothing useful to
     // continue with.
-    explicit Mutex(Kind kind = Kind::normal);
+    explicit Mutex(Kind kind = Kind::normal) noexcept;
 
     // A mutex is neither copied nor moved: a Lock stores the Mutex's address,
     // which a move would leave dangling while the lock is held.
@@ -165,13 +165,16 @@ class Lock {
         return *this;
     }
 
-    ~Lock() { release(); }
+    ~Lock() noexcept { release(); }
 
     // A Lock owns its mutex from construction until destruction or the move
     // that transfers it.
     [[nodiscard]] bool owns_lock() const noexcept { return mutex_ != nullptr; }
 
-    explicit operator bool() const noexcept { return owns_lock(); }
+    [[nodiscard]] explicit operator bool() const noexcept
+    {
+        return owns_lock();
+    }
 
     // The mutex this Lock holds, or null once the Lock has been moved from.
     [[nodiscard]] Mutex* mutex() const noexcept { return mutex_; }

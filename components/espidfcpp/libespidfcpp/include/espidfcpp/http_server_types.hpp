@@ -109,7 +109,7 @@ struct HttpField {
     // are. (Before `static_string` had comparison operators this `= default`
     // was implicitly *deleted*, and comparing two fields did not compile.)
     [[nodiscard]] friend bool operator==(HttpField const&,
-                                         HttpField const&) = default;
+                                         HttpField const&) noexcept = default;
 };
 
 using HttpFields = static_vector<HttpField, kMaxHttpFormFields>;

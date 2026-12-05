@@ -59,7 +59,7 @@ static_assert(std::atomic<HandlerState>::is_always_lock_free,
 // Registered Interupt Service Routine handlers
 std::array<IsrSlot, static_cast<std::size_t>(GPIO_NUM_MAX)> g_slots{};
 
-gpio_config_t input_config(espidfcpp::Gpio gpio)
+[[nodiscard]] gpio_config_t input_config(espidfcpp::Gpio gpio) noexcept
 {
     gpio_config_t cfg = {};
     cfg.pin_bit_mask = 1ULL << gpio.as_gpio_num_t();
@@ -73,7 +73,7 @@ gpio_config_t input_config(espidfcpp::Gpio gpio)
 }
 
 // Maps a raw pin level to a state (active-high: high == closed).
-IRAM_ATTR SwitchState state_from_level(int level) noexcept
+[[nodiscard]] IRAM_ATTR SwitchState state_from_level(int level) noexcept
 {
     return level == 1 ? SwitchState::kOn : SwitchState::kOff;
 }

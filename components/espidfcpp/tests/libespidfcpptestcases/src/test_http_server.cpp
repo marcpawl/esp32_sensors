@@ -233,7 +233,7 @@ template<typename Configure>
 std::uint16_t prepare(Configure configure)
 {
     Server& srv = server();
-    srv.stop();
+    TEST_ASSERT_EQUAL(ESP_OK, srv.stop());
     if (srv.route_count() > 0) {
         TEST_ASSERT_EQUAL(ESP_OK, srv.unregister_route(""));
     }
@@ -508,7 +508,7 @@ TEST_CASE("http_server: a route unregistered while stopped is not served",
         TEST_ASSERT_EQUAL(ESP_OK, srv.register_route("/gone", echo));
         TEST_ASSERT_EQUAL(ESP_OK, srv.register_route("/kept", json));
     });
-    server().stop();
+    TEST_ASSERT_EQUAL(ESP_OK, server().stop());
     TEST_ASSERT_EQUAL(ESP_OK, server().unregister_route("/gone"));
     server().set_port(port);
     TEST_ASSERT_EQUAL(ESP_OK, server().start());

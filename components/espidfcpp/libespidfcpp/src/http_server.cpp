@@ -73,9 +73,10 @@ void make_status_line(static_string<kMaxStatusLine>& out,
 // stay valid for the duration of the call; an empty content type means
 // "text/plain". When `no_cache` is set, headers that prevent browser caching
 // are added before the response is written.
-esp_err_t send_response(httpd_req_t* req, HttpStatus status,
-                        std::string_view content_type, std::string_view body,
-                        bool no_cache) noexcept
+[[nodiscard]] esp_err_t send_response(httpd_req_t* req, HttpStatus status,
+                                      std::string_view content_type,
+                                      std::string_view body,
+                                      bool no_cache) noexcept
 {
     static_string<kMaxStatusLine> status_line;
     make_status_line(status_line, status);
@@ -107,7 +108,8 @@ esp_err_t send_response(httpd_req_t* req, HttpStatus status,
 // Case-insensitive ASCII compare of the media type in `header` with
 // `kFormContentType`, ignoring parameters ("; charset=UTF-8") and surrounding
 // whitespace.
-bool is_form_content_type(std::string_view header) noexcept
+[[nodiscard]] constexpr bool is_form_content_type(
+    std::string_view header) noexcept
 {
     std::string_view media = header.substr(0, header.find(';'));
     while (!media.empty() && (media.back() == ' ' || media.back() == '\t')) {
@@ -132,7 +134,7 @@ bool is_form_content_type(std::string_view header) noexcept
     return true;
 }
 
-constexpr int hex_digit(char h) noexcept
+[[nodiscard]] constexpr int hex_digit(char h) noexcept
 {
     if (h >= '0' && h <= '9') {
         return h - '0';
@@ -156,8 +158,9 @@ enum class DecodeResult : std::uint8_t {
 // "a b!") into `out`. With `plus_as_space == false` (query strings), '+' is
 // kept literally. Never aborts: failures are reported through the result.
 template<std::size_t FieldCapacity>
-DecodeResult url_decode(std::string_view in, bool plus_as_space,
-                        static_string<FieldCapacity>& out) noexcept
+[[nodiscard]] DecodeResult url_decode(
+    std::string_view in, bool plus_as_space,
+    static_string<FieldCapacity>& out) noexcept
 {
     out.clear();
     // A component can never decode to more characters than it has bytes.
@@ -193,8 +196,8 @@ DecodeResult url_decode(std::string_view in, bool plus_as_space,
 //   is dropped and sets `truncated`; the request is still dispatched with the
 //   fields that did fit.
 // * Any malformed '%' escape makes the whole form invalid (returns false).
-bool parse_form(std::string_view data, bool plus_as_space, HttpFields& fields,
-                bool& truncated) noexcept
+[[nodiscard]] bool parse_form(std::string_view data, bool plus_as_space,
+                              HttpFields& fields, bool& truncated) noexcept
 {
     HttpField field{};
     std::size_t pos = 0;
@@ -267,9 +270,10 @@ HttpServer<BodyCapacity>::HttpServer() noexcept
 }
 
 template<std::size_t BodyCapacity>
-HttpServer<BodyCapacity>::~HttpServer()
+HttpServer<BodyCapacity>::~HttpServer() noexcept
 {
-    stop();
+    // A destructor cannot report a stop failure; the error is lost.
+    (void)stop();
 }
 
 // --- Registration
@@ -417,7 +421,9 @@ esp_err_t HttpServer<BodyCapacity>::start() noexcept
     if (err != ESP_OK) {
         ESP_LOGE(kTag, "httpd_register_uri_handler failed: %s",
                  esp_err_to_name(err));
-        stop();
+        // Stop the server we just started. The register error is the one the
+        // caller needs, so a stop failure here is deliberately discarded.
+        (void)stop();
         return err;
     }
 

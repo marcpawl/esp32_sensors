@@ -51,7 +51,7 @@ class OneMessageQueue {
     // Creates the single-slot queue. Aborts if FreeRTOS cannot allocate it:
     // without storage the queue could never deliver a message, so there is no
     // useful way to continue.
-    OneMessageQueue()
+    OneMessageQueue() noexcept
     {
         QueueHandle_t queue = xQueueCreate(1, sizeof(MessageType));
         if (queue == nullptr) {
@@ -62,10 +62,10 @@ class OneMessageQueue {
     }
 
     OneMessageQueue(OneMessageQueue const&) = delete;
-    OneMessageQueue(OneMessageQueue&&) = default;
+    OneMessageQueue(OneMessageQueue&&) noexcept = default;
     ~OneMessageQueue() = default;
     OneMessageQueue& operator=(OneMessageQueue const&) = delete;
-    OneMessageQueue& operator=(OneMessageQueue&&) = default;
+    OneMessageQueue& operator=(OneMessageQueue&&) noexcept = default;
 
     // Publishes `message`, overwriting any message not yet received. Never
     // blocks (the single slot can always be overwritten).
@@ -88,7 +88,8 @@ class OneMessageQueue {
 
     // Receives, blocking up to `timeout` ticks. Returns the message when one
     // was dequeued, or `std::nullopt` on timeout.
-    std::optional<MessageType> receive(TickType_t timeout) noexcept
+    [[nodiscard]] std::optional<MessageType> receive(
+        TickType_t timeout) noexcept
     {
         MessageType out;
         if (xQueueReceive(queue_.get(), &out, timeout) == pdTRUE) {
@@ -99,7 +100,7 @@ class OneMessageQueue {
 
     // Receives, blocking up to `timeout` milliseconds. Convenience overload for
     // callers that prefer a `std::chrono` duration over raw FreeRTOS ticks.
-    std::optional<MessageType> receive(
+    [[nodiscard]] std::optional<MessageType> receive(
         std::chrono::milliseconds timeout) noexcept
     {
         auto ticks = pdMS_TO_TICKS(static_cast<std::uint32_t>(timeout.count()));

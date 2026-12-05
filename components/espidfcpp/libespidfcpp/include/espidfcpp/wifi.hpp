@@ -79,7 +79,7 @@ class WifiRadio {
 
     // Starts/updates the driver for the enabled interfaces, or stops it when
     // none are enabled.
-    esp_err_t apply_interfaces() noexcept;
+    [[nodiscard]] esp_err_t apply_interfaces() noexcept;
 
     InterfaceState initialized_{InterfaceState::inactive};
     InterfaceState ap_enabled_{InterfaceState::inactive};
