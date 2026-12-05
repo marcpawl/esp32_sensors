@@ -71,6 +71,18 @@ class WifiRadio {
     // running. The AP, if running, is unaffected.
     [[nodiscard]] esp_err_t stop_station() noexcept;
 
+    // Blocks until the station is connected and holds an IPv4 address, polling
+    // every 50 ms up to `timeout`. Returns:
+    //   ESP_OK                — connected;
+    //   ESP_ERR_TIMEOUT       — the deadline passed first;
+    //   ESP_ERR_INVALID_STATE — the radio was never initialized.
+    // Unlike `wait_until_ap_ready()` this never asserts or aborts: a missing
+    // access point is a normal outcome for a station. A zero timeout checks
+    // once without delaying. Do not call it from the WiFi event task, which
+    // must run for the link to come up.
+    [[nodiscard]] esp_err_t wait_until_station_ready(
+        std::chrono::milliseconds timeout = std::chrono::seconds{15}) noexcept;
+
     // Blocks until the SoftAP is genuinely ready: `WIFI_EVENT_AP_START` has
     // been observed, `esp_netif_is_netif_up()` is true for the AP netif, and
     // the DHCP server reports `ESP_NETIF_DHCP_STARTED`. The predicate must stay

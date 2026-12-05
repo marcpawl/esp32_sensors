@@ -380,6 +380,26 @@ void WifiRadio::disarm_ap_monitor() noexcept
     ap_ready_.store(false, std::memory_order_release);
 }
 
+esp_err_t WifiRadio::wait_until_station_ready(
+    std::chrono::milliseconds timeout) noexcept
+{
+    if (initialized_ == InterfaceState::inactive) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    constexpr auto kPollInterval = std::chrono::milliseconds{50};
+    std::chrono::steady_clock::time_point const deadline =
+        std::chrono::steady_clock::now() + timeout;
+    for (;;) {
+        if (station_snapshot().status == StationStatus::connected) {
+            return ESP_OK;
+        }
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return ESP_ERR_TIMEOUT;
+        }
+        vTaskDelay(kPollInterval);
+    }
+}
+
 void WifiRadio::wait_until_ap_ready(std::chrono::milliseconds timeout) noexcept
 {
     using Clock = std::chrono::steady_clock;

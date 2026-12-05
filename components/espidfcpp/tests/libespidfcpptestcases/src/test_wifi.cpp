@@ -421,6 +421,51 @@ TEST_CASE("espidfcpp WifiRadio: stopping one interface keeps the other",
                      thermo::wifi_stub::DriverState::stopped);
 }
 
+TEST_CASE(
+    "espidfcpp WifiRadio: wait_until_station_ready needs a linked station",
+    "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE, radio.wait_until_station_ready(
+                                                 std::chrono::milliseconds{0}));
+
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, radio.wait_until_station_ready(
+                                           std::chrono::milliseconds{0}));
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, radio.wait_until_station_ready(
+                                           std::chrono::milliseconds{0}));
+
+    // Association without an address is still not ready.
+    radio.handle_wifi_event_for_test(WIFI_EVENT_STA_CONNECTED);
+    TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, radio.wait_until_station_ready(
+                                           std::chrono::milliseconds{0}));
+
+    thermo::wifi_stub::deliver_station_got_ip(192, 168, 1, 30);
+    radio.handle_ip_event_for_test(192, 168, 1, 30);
+    TEST_ASSERT_EQUAL(
+        ESP_OK, radio.wait_until_station_ready(std::chrono::milliseconds{0}));
+}
+
+TEST_CASE("espidfcpp WifiRadio: a lost link times the station wait out",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    thermo::wifi_stub::deliver_station_got_ip(192, 168, 1, 31);
+    radio.handle_ip_event_for_test(192, 168, 1, 31);
+    TEST_ASSERT_EQUAL(
+        ESP_OK, radio.wait_until_station_ready(std::chrono::milliseconds{0}));
+
+    radio.handle_wifi_event_for_test(WIFI_EVENT_STA_DISCONNECTED, 15);
+    TEST_ASSERT_EQUAL(ESP_ERR_TIMEOUT, radio.wait_until_station_ready(
+                                           std::chrono::milliseconds{0}));
+}
+
 TEST_CASE("espidfcpp WifiRadio: destruction without init touches no driver",
           "[espidfcpp_wifi]")
 {
