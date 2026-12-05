@@ -22,6 +22,7 @@ set(test_srcs
     "src/test_ring_buffer.cpp"
     "src/test_switch.cpp"
     "src/test_task.cpp"
+    "src/test_wifi_types.cpp"
 )
 
 if(IDF_TARGET STREQUAL "linux")
