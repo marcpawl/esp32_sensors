@@ -63,7 +63,6 @@
 // NOLINTEND
 
 #include <array>
-#include <optional>
 #include <string_view>
 
 #include <cstddef>
@@ -220,7 +219,7 @@ class HttpServer {
 
     // Claimed from `slot_` by start() and released by stop(). Only referenced
     // while running.
-    std::optional<typename RequestContextSlot::Lease> context_{};
+    typename RequestContextSlot::Lease context_{};
 };
 
 }  // namespace thermo::espidfcpp

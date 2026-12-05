@@ -1,11 +1,12 @@
 // A one-slot, statically backed owner for a single `T`.
 //
-// `try_acquire()` constructs the value in inline storage and hands back a
+// `try_acquire(lease)` constructs the value in inline storage and fills a
 // `Lease`: a move-only handle that destroys the value when it goes out of
 // scope. There is no public release, so an acquisition cannot be left
-// unbalanced. A second acquire while a lease is live returns `std::nullopt`,
-// and nothing is constructed until the slot is claimed, so the slot itself can
-// live in `.bss` without paying for `T` at start-up.
+// unbalanced. A second acquire while a lease is live returns false and leaves
+// the passed lease unchanged, and nothing is constructed until the slot is
+// claimed, so the slot itself can live in `.bss` without paying for `T` at
+// start-up.
 //
 // The value constructor and destructor must not throw: the firmware is built
 // without exceptions, and `try_acquire()` reports only "held" or "free".
@@ -18,8 +19,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
-#include <new>
-#include <optional>
+#include <memory>
 #include <type_traits>
 #include <utility>
 
@@ -57,9 +57,10 @@ class StaticSlot {
     StaticSlot& operator=(StaticSlot const&) = delete;
     StaticSlot& operator=(StaticSlot&&) = delete;
 
-    // Constructs the value and returns the lease that owns it, or
-    // `std::nullopt` when the slot is already held.
-    [[nodiscard]] std::optional<Lease> try_acquire() noexcept;
+    // Constructs the value and fills `lease` with the handle that owns it, or
+    // returns false and leaves `lease` unchanged when the slot is already
+    // held.
+    [[nodiscard]] bool try_acquire(Lease& lease) noexcept;
 
     // True while a lease holds the value.
     [[nodiscard]] bool in_use() const noexcept { return value_ != nullptr; }
@@ -71,7 +72,7 @@ class StaticSlot {
     void release() noexcept
     {
         assert(value_ != nullptr && "releasing an empty StaticSlot");
-        value_->~T();
+        std::destroy_at(value_);
         value_ = nullptr;
     }
 
@@ -79,11 +80,14 @@ class StaticSlot {
     T* value_ = nullptr;
 };
 
-// The owning handle returned by `StaticSlot::try_acquire()`. It is move-only:
+// The owning handle filled by `StaticSlot::try_acquire()`. It is move-only:
 // moving transfers the value, and the destructor (or `reset()`) releases it.
 template<typename T>
 class StaticSlot<T>::Lease {
   public:
+    // An empty lease, as left when the slot is already held.
+    Lease() noexcept = default;
+
     Lease(Lease const&) = delete;
     Lease& operator=(Lease const&) = delete;
 
@@ -134,14 +138,15 @@ class StaticSlot<T>::Lease {
 };
 
 template<typename T>
-std::optional<typename StaticSlot<T>::Lease>
-StaticSlot<T>::try_acquire() noexcept
+bool StaticSlot<T>::try_acquire(Lease& lease) noexcept
 {
     if (value_ != nullptr) {
-        return std::nullopt;
+        return false;
     }
-    value_ = ::new (static_cast<void*>(storage_)) T();
-    return Lease{this, value_};
+    std::construct_at(reinterpret_cast<T*>(storage_));
+    value_ = reinterpret_cast<T*>(storage_);
+    lease = Lease{this, value_};
+    return true;
 }
 
 }  // namespace thermo::utility

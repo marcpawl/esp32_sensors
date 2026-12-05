@@ -372,8 +372,7 @@ esp_err_t HttpServer<BodyCapacity>::start() noexcept
     // Claim the one request context for this BodyCapacity. If another server
     // with the same capacity is running, it owns the context and this start
     // cannot proceed.
-    context_ = slot_.try_acquire();
-    if (!context_) {
+    if (!slot_.try_acquire(context_)) {
         ESP_LOGE(kTag, "start: request context is already in use");
         return ESP_ERR_INVALID_STATE;
     }
@@ -469,7 +468,11 @@ esp_err_t HttpServer<BodyCapacity>::handle_request(httpd_req_t* req) noexcept
 template<std::size_t BodyCapacity>
 esp_err_t HttpServer<BodyCapacity>::serve(httpd_req_t* req) noexcept
 {
-    RequestContext& ctx = *context_->get();
+    if (!context_) {
+        return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR,
+                                   "server not ready");
+    }
+    RequestContext& ctx = *context_.get();
     ctx.req = req;
 
     // --- Method -------------------------------------------------------------
