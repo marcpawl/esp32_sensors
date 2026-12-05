@@ -7905,6 +7905,174 @@ class SerialConflictTests(unittest.TestCase):
         self.assertIn("Ctrl+]", stderr.getvalue())
 
 
+class CiSkipPredicateTests(unittest.TestCase):
+    """The pure "may CI skip?" rule used by `ci-skip`."""
+
+    def test_markdown_only_skips(self):
+        self.assertTrue(dev.ci_irrelevant_only(["doc/Developer.md"]))
+
+    def test_any_ide_directory_skips(self):
+        for path in (
+            ".idea/workspace.xml",
+            ".clion/.idea/editor.xml",
+            ".vscode/settings.json",
+        ):
+            with self.subTest(path=path):
+                self.assertTrue(dev.ci_irrelevant_only([path]))
+
+    def test_the_markdown_suffix_is_case_insensitive(self):
+        self.assertTrue(dev.ci_irrelevant_only(["README.MD"]))
+
+    def test_a_source_change_runs_ci(self):
+        self.assertFalse(
+            dev.ci_irrelevant_only(["components/logic/liblogic/app.cpp"])
+        )
+
+    def test_a_workflow_change_runs_ci(self):
+        self.assertFalse(
+            dev.ci_irrelevant_only([".github/workflows/ci.yml"])
+        )
+
+    def test_editor_and_git_config_run_ci(self):
+        for path in (".editorconfig", ".gitattributes"):
+            with self.subTest(path=path):
+                self.assertFalse(dev.ci_irrelevant_only([path]))
+
+    def test_a_mixed_change_runs_ci(self):
+        self.assertFalse(dev.ci_irrelevant_only(["README.md", "src/app.c"]))
+
+    def test_an_empty_change_runs_ci(self):
+        self.assertFalse(dev.ci_irrelevant_only([]))
+
+    def test_a_directory_prefix_must_be_the_whole_segment(self):
+        self.assertFalse(dev.ci_irrelevant_only([".vscode-backup/notes.txt"]))
+
+
+class CiChangedFilesTests(unittest.TestCase):
+    """`_changed_files` reads a scratch repository, never the real one."""
+
+    def _git(self, repo, *args):
+        return subprocess.run(
+            ("git", *args),
+            cwd=repo,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+
+    def _repo(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        repo = Path(tmp.name)
+        self._git(repo, "init", "-q", ".")
+        self._git(repo, "config", "user.email", "test@example.com")
+        self._git(repo, "config", "user.name", "test")
+        return repo
+
+    def _commit(self, repo, relative, content):
+        path = repo / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(content)
+        self._git(repo, "add", "-A")
+        self._git(repo, "commit", "-q", "-m", relative)
+        return self._git(repo, "rev-parse", "HEAD").strip()
+
+    def test_lists_the_files_between_two_commits(self):
+        repo = self._repo()
+        base = self._commit(repo, "README.md", "one\n")
+        head = self._commit(repo, "src/main.c", "int main;\n")
+        self.assertEqual(
+            dev._changed_files(base, head, root=repo), ["src/main.c"]
+        )
+
+    def test_a_zero_base_is_undetermined(self):
+        repo = self._repo()
+        head = self._commit(repo, "README.md", "one\n")
+        self.assertIsNone(dev._changed_files("0" * 40, head, root=repo))
+
+    def test_an_unknown_base_is_undetermined(self):
+        repo = self._repo()
+        head = self._commit(repo, "README.md", "one\n")
+        self.assertIsNone(dev._changed_files("f" * 40, head, root=repo))
+
+    def test_an_empty_diff_is_an_empty_list(self):
+        repo = self._repo()
+        base = self._commit(repo, "README.md", "one\n")
+        self.assertEqual(dev._changed_files(base, base, root=repo), [])
+
+
+class CiSkipCommandTests(unittest.TestCase):
+    """The `ci-skip` GitHub-output contract."""
+
+    def test_a_skippable_change_prints_true_and_succeeds(self):
+        with mock.patch.object(
+            dev, "_changed_files", return_value=["README.md"]
+        ):
+            with redirect_stdout(io.StringIO()) as out:
+                rc = dev.cmd_ci_skip("base", "head")
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.getvalue(), "skip_heavy=true\n")
+
+    def test_a_relevant_change_prints_false_and_succeeds(self):
+        with mock.patch.object(
+            dev, "_changed_files", return_value=["src/main.c"]
+        ):
+            with redirect_stdout(io.StringIO()) as out:
+                rc = dev.cmd_ci_skip("base", "head")
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.getvalue(), "skip_heavy=false\n")
+
+    def test_an_undetermined_diff_prints_false(self):
+        with mock.patch.object(dev, "_changed_files", return_value=None):
+            with redirect_stdout(io.StringIO()) as out:
+                rc = dev.cmd_ci_skip("base", "head")
+        self.assertEqual(rc, 0)
+        self.assertEqual(out.getvalue(), "skip_heavy=false\n")
+
+    def test_it_refuses_inside_the_container(self):
+        with mock.patch.object(dev, "is_in_container", return_value=True):
+            with redirect_stderr(io.StringIO()) as err:
+                rc = dev.cmd_ci_skip("base", "head")
+        self.assertEqual(rc, 1)
+        self.assertIn("host", err.getvalue())
+
+    def test_the_command_is_registered(self):
+        self.assertIn("ci-skip", dev.COMMANDS)
+
+    def test_the_parser_requires_a_base_and_a_head(self):
+        parser = dev._build_parser()
+        args = parser.parse_args(["ci-skip", "--base", "a", "--head", "b"])
+        self.assertEqual((args.base, args.head), ("a", "b"))
+        with redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                parser.parse_args(["ci-skip", "--base", "a"])
+
+
+class CiSkipWorkflowTests(unittest.TestCase):
+    """CI delegates the skip decision to `dev.py ci-skip`."""
+
+    def setUp(self):
+        self.workflow = (
+            dev.REPO_ROOT / ".github" / "workflows" / "ci.yml"
+        ).read_text()
+
+    def test_the_workflow_calls_the_shared_command(self):
+        self.assertIn("python3 ./scripts/dev.py ci-skip", self.workflow)
+
+    def test_the_old_inline_filter_is_gone(self):
+        self.assertNotIn("docs_only", self.workflow)
+
+    def test_every_expensive_step_is_guarded(self):
+        # Nine steps follow the detector: pull, submodules, self-check,
+        # pycodestyle, format-check, build, analyzer, clang-tidy, and tests.
+        self.assertEqual(
+            self.workflow.count(
+                "steps.changes.outputs.skip_heavy != 'true'"
+            ),
+            9,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
 
