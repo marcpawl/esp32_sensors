@@ -2293,6 +2293,22 @@ def _ship_commits(base: str) -> list[ShipCommit] | None:
         return None
 
 
+def _gh_result(*args: str) -> subprocess.CompletedProcess:
+    """Run gh in the repository and capture its output without raising."""
+    try:
+        return subprocess.run(
+            ("gh", *args),
+            cwd=REPO_ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except FileNotFoundError:
+        return subprocess.CompletedProcess(
+            ("gh", *args), 127, "", "gh is not installed"
+        )
+
+
 def _ship_open_pr(branch: str) -> tuple[bool, dict | None]:
     """The open PR for `branch` against the version branch, if any.
 
@@ -2300,24 +2316,14 @@ def _ship_open_pr(branch: str) -> tuple[bool, dict | None]:
     fail closed, while `pr` is None when there is simply no PR.
     """
     command = [
-        "gh", "pr", "list",
+        "pr", "list",
         "--head", branch,
         "--base", VERSION_BRANCH,
         "--state", "open",
         "--limit", "10",
         "--json", "number,title,isDraft,url",
     ]
-    try:
-        result = subprocess.run(
-            command,
-            cwd=REPO_ROOT,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-    except FileNotFoundError:
-        print("git ship: `gh` is not installed.", file=sys.stderr)
-        return False, None
+    result = _gh_result(*command)
     if result.returncode != 0:
         print("git ship: `gh pr list` failed.", file=sys.stderr)
         if result.stderr.strip():
@@ -2521,28 +2527,258 @@ def _ship_head_sha() -> str:
     return result.stdout.strip() if result.returncode == 0 else "?"
 
 
-def _ship_commit_and_push() -> int:
+def _ship_merge_settings() -> bool:
+    """Ensure the merge commit takes the PR title and description.
+
+    A wrong setting silently drops the description from the merge commit,
+    so read it and repair it before opening the pull request.
+    """
+    result = _gh_result("api", "repos/{owner}/{repo}")
+    if result.returncode != 0:
+        print(
+            "git ship: could not read the GitHub merge settings.",
+            file=sys.stderr,
+        )
+        if result.stderr.strip():
+            print(result.stderr.rstrip(), file=sys.stderr)
+        return False
+    try:
+        settings = json.loads(result.stdout)
+    except json.JSONDecodeError as error:
+        print(
+            f"git ship: invalid JSON for the merge settings: {error}",
+            file=sys.stderr,
+        )
+        return False
+    if not isinstance(settings, dict):
+        print("git ship: unexpected merge settings from gh.", file=sys.stderr)
+        return False
+    if (
+        settings.get("merge_commit_title") == "PR_TITLE"
+        and settings.get("merge_commit_message") == "PR_BODY"
+    ):
+        return True
+    patch = _gh_result(
+        "api", "-X", "PATCH", "repos/{owner}/{repo}",
+        "-f", "merge_commit_title=PR_TITLE",
+        "-f", "merge_commit_message=PR_BODY",
+    )
+    if patch.returncode == 0:
+        return True
+    print(
+        "git ship: could not repair the GitHub merge settings.",
+        file=sys.stderr,
+    )
+    if patch.stderr.strip():
+        print(patch.stderr.rstrip(), file=sys.stderr)
+    return False
+
+
+def _pr_number_from_url(url: str) -> int | None:
+    """The pull request number at the end of a GitHub PR URL. Pure."""
+    match = re.search(r"/pull/([0-9]+)/?$", url.strip())
+    return int(match.group(1)) if match is not None else None
+
+
+def _ship_body_with_link(body: str, url: str) -> str:
+    """The PR body with its `pull_request:` trailer pointing at `url`.
+
+    An existing trailer is replaced, because a repeated run may be editing
+    a different pull request than the one the file was first written for.
+    """
+    trailer = f"pull_request: {url}"
+    lines = body.rstrip().splitlines()
+    for index, line in enumerate(lines):
+        if re.match(r"^pull_request:\s*\S+", line):
+            lines[index] = trailer
+            return "\n".join(lines) + "\n"
+    stripped = body.rstrip()
+    if not stripped:
+        return trailer + "\n"
+    return f"{stripped}\n\n{trailer}\n"
+
+
+def _ship_write_body(root: Path, body: str) -> bool:
+    """Write the final body to the handover file `gh --body-file` reads."""
+    try:
+        (root / SHIP_PR_BODY_FILE).write_text(body, encoding="utf-8")
+    except OSError as error:
+        print(
+            f"git ship: cannot write {SHIP_PR_BODY_FILE.as_posix()}: {error}",
+            file=sys.stderr,
+        )
+        return False
+    return True
+
+
+def _ship_pr_create(
+    branch: str, title: str, body_file: Path
+) -> tuple[bool, str | None]:
+    """Open a draft PR and return its URL."""
+    result = _gh_result(
+        "pr", "create",
+        "--draft",
+        "--base", VERSION_BRANCH,
+        "--head", branch,
+        "--title", title,
+        "--body-file", body_file.as_posix(),
+    )
+    if result.returncode != 0:
+        print("git ship: `gh pr create` failed.", file=sys.stderr)
+        material = result.stderr.strip() or result.stdout.strip()
+        if material:
+            print(material, file=sys.stderr)
+        return False, None
+    lines = [line for line in result.stdout.splitlines() if line.strip()]
+    if not lines or not lines[-1].startswith("https://"):
+        print(
+            "git ship: `gh pr create` did not print a pull request URL.",
+            file=sys.stderr,
+        )
+        return False, None
+    return True, lines[-1].strip()
+
+
+def _ship_pr_edit(
+    number: int, title: str, body_file: Path
+) -> bool:
+    """Replace the pull request's title and body."""
+    result = _gh_result(
+        "pr", "edit", str(number),
+        "--title", title,
+        "--body-file", body_file.as_posix(),
+    )
+    if result.returncode == 0:
+        return True
+    print(
+        f"git ship: `gh pr edit {number}` failed.",
+        file=sys.stderr,
+    )
+    material = result.stderr.strip() or result.stdout.strip()
+    if material:
+        print(material, file=sys.stderr)
+    return False
+
+
+def _ship_pr_ready(number: int) -> bool:
+    """Mark the pull request ready for review."""
+    result = _gh_result("pr", "ready", str(number))
+    if result.returncode == 0:
+        return True
+    print(
+        f"git ship: `gh pr ready {number}` failed.",
+        file=sys.stderr,
+    )
+    material = result.stderr.strip() or result.stdout.strip()
+    if material:
+        print(material, file=sys.stderr)
+    return False
+
+
+def _ship_publish_pr(
+    branch: str,
+    title: str,
+    body: str,
+    root: Path = REPO_ROOT,
+) -> tuple[bool, int | None]:
+    """Create or update the PR, add the link, and make it ready."""
+    ok, pr = _ship_open_pr(branch)
+    if not ok:
+        return False, None
+    created = pr is None
+    if created:
+        ok, url = _ship_pr_create(
+            branch, title, SHIP_PR_BODY_FILE
+        )
+        if not ok or url is None:
+            return False, None
+        number = _pr_number_from_url(url)
+        if number is None:
+            print(
+                f"git ship: cannot read a PR number from '{url}'.",
+                file=sys.stderr,
+            )
+            return False, None
+    else:
+        number = pr.get("number")
+        url = str(pr.get("url") or "")
+        if not isinstance(number, int) or not url:
+            print(
+                "git ship: unexpected pull request from gh.",
+                file=sys.stderr,
+            )
+            return False, None
+    if not _ship_write_body(root, _ship_body_with_link(body, url)):
+        return False, None
+    if not _ship_pr_edit(number, title, SHIP_PR_BODY_FILE):
+        return False, None
+    draft = created or bool(pr and pr.get("isDraft"))
+    if draft and not _ship_pr_ready(number):
+        return False, None
+    return True, number
+
+
+def _ship_remove_files(root: Path = REPO_ROOT) -> None:
+    """Remove the handover files after a completely successful run."""
+    for _label, path in SHIP_FILES:
+        try:
+            (root / path).unlink()
+        except FileNotFoundError:
+            continue
+        except OSError as error:
+            print(
+                f"git ship: cannot remove {path.as_posix()}: {error}",
+                file=sys.stderr,
+            )
+
+
+class ShipPush(NamedTuple):
+    """What the commit-and-push half hands to the pull request half."""
+
+    branch: str
+    sha: str
+    title: str
+    body: str
+
+
+def _ship_commit_and_push() -> ShipPush | None:
     """Commit the handover message, then push the branch."""
     texts = _ship_texts()
     if texts is None:
-        return 1
-    commit_message, _title, _body = texts
+        return None
+    commit_message, title, body = texts
     subject = _ship_commit_subject(commit_message)
     if not _ship_fetch_base():
-        return 1
+        return None
     branch = _ship_work_branch(subject)
     if branch is None:
-        return 1
+        return None
     if not _ship_stage():
-        return 1
+        return None
     ok, _committed = _ship_commit_if_needed()
     if not ok:
-        return 1
+        return None
     if not _ship_push(branch):
+        return None
+    return ShipPush(branch, _ship_head_sha(), title, body)
+
+
+def _ship_real() -> int:
+    """Commit, push, and leave the pull request ready for review."""
+    pushed = _ship_commit_and_push()
+    if pushed is None:
         return 1
+    if not _ship_merge_settings():
+        return 1
+    ok, number = _ship_publish_pr(
+        pushed.branch, pushed.title, pushed.body
+    )
+    if not ok or number is None:
+        return 1
+    _ship_remove_files()
     print(
-        f"git ship: pushed {branch} ({_ship_head_sha()}) -> "
-        f"{VERSION_BRANCH}; pull request not updated yet."
+        f"git ship: ok ({pushed.branch} -> {VERSION_BRANCH}, "
+        f"PR #{number} ready, {pushed.sha})"
     )
     return 0
 
@@ -2550,7 +2786,7 @@ def _ship_commit_and_push() -> int:
 def _ship(dry_run: bool) -> int:
     """Run the in-container half of `git ship`."""
     if not dry_run:
-        return _ship_commit_and_push()
+        return _ship_real()
     branch = _current_branch()
     if branch is None:
         print(

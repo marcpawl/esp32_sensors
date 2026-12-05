@@ -1239,7 +1239,7 @@ class ShipCommitPushTests(unittest.TestCase):
             mock.patch.object(dev, "_ship_fetch_base") as fetch,
             redirect_stderr(io.StringIO()),
         ):
-            self.assertEqual(dev._ship_commit_and_push(), 1)
+            self.assertIsNone(dev._ship_commit_and_push())
         fetch.assert_not_called()
 
     def test_real_ship_commits_and_pushes(self):
@@ -1259,13 +1259,208 @@ class ShipCommitPushTests(unittest.TestCase):
             ),
             mock.patch.object(dev, "_ship_push", return_value=True) as push,
             mock.patch.object(dev, "_ship_head_sha", return_value="abc1234"),
-            redirect_stdout(io.StringIO()) as out,
         ):
-            self.assertEqual(dev._ship_commit_and_push(), 0)
+            pushed = dev._ship_commit_and_push()
+        self.assertEqual(
+            pushed, dev.ShipPush("topic", "abc1234", "Title", "Body")
+        )
         branch.assert_called_once_with("Subject")
         stage.assert_called_once_with()
         push.assert_called_once_with("topic")
-        self.assertIn("pushed topic (abc1234)", out.getvalue())
+
+
+class ShipPullRequestTests(unittest.TestCase):
+    """`git ship` publishes and refreshes the pull request."""
+
+    def _result(self, returncode, stdout="", stderr=""):
+        return subprocess.CompletedProcess(
+            [], returncode, stdout=stdout, stderr=stderr
+        )
+
+    def test_a_new_body_gets_the_pull_request_trailer(self):
+        self.assertEqual(
+            dev._ship_body_with_link("Body\n", "https://x/pull/12"),
+            "Body\n\npull_request: https://x/pull/12\n",
+        )
+
+    def test_an_existing_trailer_is_replaced(self):
+        self.assertEqual(
+            dev._ship_body_with_link(
+                "Body\n\npull_request: https://x/pull/1\n",
+                "https://x/pull/12",
+            ),
+            "Body\n\npull_request: https://x/pull/12\n",
+        )
+
+    def test_an_empty_body_is_only_the_trailer(self):
+        self.assertEqual(
+            dev._ship_body_with_link("", "https://x/pull/12"),
+            "pull_request: https://x/pull/12\n",
+        )
+
+    def test_the_pr_number_is_read_from_the_url(self):
+        self.assertEqual(
+            dev._pr_number_from_url("https://github.com/o/r/pull/12"),
+            12,
+        )
+        self.assertIsNone(dev._pr_number_from_url("not a url"))
+
+    def test_correct_merge_settings_need_no_patch(self):
+        settings = json.dumps({
+            "merge_commit_title": "PR_TITLE",
+            "merge_commit_message": "PR_BODY",
+        })
+        with mock.patch.object(
+            dev, "_gh_result", return_value=self._result(0, settings)
+        ) as gh:
+            self.assertTrue(dev._ship_merge_settings())
+        gh.assert_called_once_with("api", "repos/{owner}/{repo}")
+
+    def test_wrong_merge_settings_are_repaired(self):
+        settings = json.dumps({
+            "merge_commit_title": "MERGE_MESSAGE",
+            "merge_commit_message": "PR_TITLE",
+        })
+        with mock.patch.object(
+            dev,
+            "_gh_result",
+            side_effect=[self._result(0, settings), self._result(0)],
+        ) as gh:
+            self.assertTrue(dev._ship_merge_settings())
+        patch_args = gh.call_args.args
+        self.assertIn("-X", patch_args)
+        self.assertIn("PATCH", patch_args)
+        self.assertIn("merge_commit_title=PR_TITLE", patch_args)
+        self.assertIn("merge_commit_message=PR_BODY", patch_args)
+
+    def test_unreadable_merge_settings_fail_closed(self):
+        with (
+            mock.patch.object(
+                dev,
+                "_gh_result",
+                return_value=self._result(1, stderr="no auth\n"),
+            ),
+            redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertFalse(dev._ship_merge_settings())
+        self.assertIn("no auth", err.getvalue())
+
+    def test_a_new_pr_is_created_drafted_and_readied(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".git").mkdir()
+            with (
+                mock.patch.object(
+                    dev, "_ship_open_pr", return_value=(True, None)
+                ) as open_pr,
+                mock.patch.object(
+                    dev,
+                    "_ship_pr_create",
+                    return_value=(True, "https://x/pull/12"),
+                ) as create,
+                mock.patch.object(
+                    dev, "_ship_pr_edit", return_value=True
+                ) as edit,
+                mock.patch.object(
+                    dev, "_ship_pr_ready", return_value=True
+                ) as ready,
+            ):
+                ok, number = dev._ship_publish_pr(
+                    "topic", "Title", "Body", root
+                )
+            body = (root / dev.SHIP_PR_BODY_FILE).read_text()
+        self.assertEqual((ok, number), (True, 12))
+        self.assertIn("pull_request: https://x/pull/12", body)
+        open_pr.assert_called_once_with("topic")
+        self.assertEqual(create.call_args.args[2].name, "pr_body.md")
+        self.assertEqual(edit.call_args.args[0], 12)
+        ready.assert_called_once_with(12)
+
+    def test_an_existing_draft_is_updated_then_readied(self):
+        pr = {
+            "number": 5,
+            "url": "https://x/pull/5",
+            "isDraft": True,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".git").mkdir()
+            with (
+                mock.patch.object(
+                    dev, "_ship_open_pr", return_value=(True, pr)
+                ),
+                mock.patch.object(
+                    dev, "_ship_pr_create"
+                ) as create,
+                mock.patch.object(
+                    dev, "_ship_pr_edit", return_value=True
+                ) as edit,
+                mock.patch.object(
+                    dev, "_ship_pr_ready", return_value=True
+                ) as ready,
+            ):
+                ok, number = dev._ship_publish_pr(
+                    "topic", "Title", "Body", root
+                )
+        self.assertEqual((ok, number), (True, 5))
+        create.assert_not_called()
+        self.assertEqual(edit.call_args.args[0], 5)
+        ready.assert_called_once_with(5)
+
+    def test_an_existing_ready_pr_is_not_readied(self):
+        pr = {
+            "number": 5,
+            "url": "https://x/pull/5",
+            "isDraft": False,
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".git").mkdir()
+            with (
+                mock.patch.object(
+                    dev, "_ship_open_pr", return_value=(True, pr)
+                ),
+                mock.patch.object(dev, "_ship_pr_ready") as ready,
+                mock.patch.object(dev, "_ship_pr_edit", return_value=True),
+            ):
+                self.assertEqual(
+                    dev._ship_publish_pr(
+                        "topic", "Title", "Body", root
+                    ),
+                    (True, 5),
+                )
+        ready.assert_not_called()
+
+    def test_handover_files_are_removed_after_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".git").mkdir()
+            for _label, path in dev.SHIP_FILES:
+                (root / path).write_text("x")
+            dev._ship_remove_files(root)
+            self.assertFalse(any(
+                (root / path).exists() for _label, path in dev.SHIP_FILES
+            ))
+
+    def test_a_successful_ship_prints_one_line(self):
+        pushed = dev.ShipPush("topic", "abc1234", "Title", "Body")
+        with (
+            mock.patch.object(
+                dev, "_ship_commit_and_push", return_value=pushed
+            ),
+            mock.patch.object(dev, "_ship_merge_settings", return_value=True),
+            mock.patch.object(
+                dev, "_ship_publish_pr", return_value=(True, 7)
+            ),
+            mock.patch.object(dev, "_ship_remove_files") as remove,
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            self.assertEqual(dev._ship_real(), 0)
+        self.assertEqual(
+            out.getvalue().strip(),
+            "git ship: ok (topic -> v0.1, PR #7 ready, abc1234)",
+        )
+        remove.assert_called_once_with()
 
 
 class BuildShellCommandTests(unittest.TestCase):
