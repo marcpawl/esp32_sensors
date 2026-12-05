@@ -65,11 +65,40 @@ The Wokwi CLI uses `wokwi.toml` directly:
 ```bash
 wokwi-cli wokwi --timeout 180000 \
     --expect-text "UNIT_TESTS_ESP32: PASS" \
-    --fail-text "UNIT_TESTS_ESP32: FAIL"
+    --fail-text "UNIT_TESTS_ESP32: FAIL" \
+    --heap-interval 1000 --heap-min-free 290000 \
+    --heap-csv heap.csv
 ```
 
 The CI workflow installs the CLI and calls the same project through
 `wokwi/wokwi-ci-action`.
+
+## Nightly CI
+
+`.github/workflows/wokwi.yml` runs this project once a night at 04:00
+UTC. It builds only `unit-tests/unit-tests-esp32`, then runs the Wokwi
+simulation headless.
+
+The gate compares `HEAD` with the most recent completed run of the
+workflow on the default branch. `scripts/dev.py ci-skip` decides whether
+the changed files can affect the run, so Markdown and IDE-only changes
+do not spend simulation minutes. If the workflow has never run, or the
+baseline cannot be read, the job runs.
+
+Use a manual dispatch when you need a run before the next night:
+
+```bash
+gh workflow run wokwi.yml --ref v0.1 -f force=true
+```
+
+The Wokwi step expects `UNIT_TESTS_ESP32: PASS` and fails on
+`UNIT_TESTS_ESP32: FAIL`. The serial log and heap CSV are uploaded as
+`wokwi-diagnostics` only when a step fails.
+
+Heap monitoring uses a floor of 290000 bytes. The baseline run sampled
+11 points and reached a lowest free heap of 305524 bytes; the floor
+leaves about 15 KiB of headroom for normal sample noise while still
+catching a leak.
 
 ## Upload manually to Wokwi.com
 

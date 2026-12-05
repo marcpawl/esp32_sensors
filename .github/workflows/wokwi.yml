@@ -103,9 +103,9 @@ jobs:
         run: |
           python3 ./scripts/dev.py build unit-tests/unit-tests-esp32
 
-      # heap_min_free is 1 for now so the run records the heap without
-      # failing on a threshold that has not been measured yet. The real
-      # floor is set after the first baseline run.
+      # The baseline run sampled 11 points and reached a lowest free heap
+      # of 305524 bytes. Keep about 15 KiB of headroom so normal sample
+      # noise does not fail the job, while a real leak still does.
       - name: Run Wokwi simulation
         if: steps.gate.outputs.run == 'true'
         uses: wokwi/wokwi-ci-action@v1
@@ -117,7 +117,7 @@ jobs:
           fail_text: 'UNIT_TESTS_ESP32: FAIL'
           serial_log_file: wokwi-serial.log
           heap_interval: 1000
-          heap_min_free: 1
+          heap_min_free: 290000
           heap_csv: wokwi-heap.csv
 
       - name: Upload Wokwi diagnostics
