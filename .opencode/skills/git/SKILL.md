@@ -1,11 +1,38 @@
 ---
 name: git
-description: Commit with git using a message file and `git commit -F`. Use
-  whenever work is ready for review before committing, or when the work is
-  about to be committed.
+description: Commit and ship with `dev.py git ship`, or `git commit -F`
+  when working by hand. Use whenever work is ready for review, before
+  committing, or when a pull request must be opened or refreshed.
 ---
 
 # Committing with git in this repository
+
+## Finishing a task with `git ship`
+
+`./scripts/dev.py git ship` replaces the separate commit, push, and `gh`
+calls that finish a task. Use it unless the user asks for another workflow.
+
+1. Run `./scripts/dev.py git ship --dry-run`. It is read-only and prints
+   the branch, the `v0.1` branch point, the open pull request, every commit
+   from the branch point, and which handover files exist.
+2. Write the three files with the Write tool:
+   - `.git/commit_msg.txt` — the commit message;
+   - `.git/pr_title.txt` — a title derived from all commits on the branch;
+   - `.git/pr_body.md` — a description under 100 words.
+   Do not add a `pull_request:` trailer: the command appends or rewrites it
+   once the pull request exists.
+3. Run `./scripts/dev.py git ship`. Success is one line:
+   `git ship: ok (BRANCH -> v0.1, PR #N ready, SHA)`.
+
+The command validates all three files before staging anything, fetches
+`origin/v0.1`, and creates `devpy/<subject-slug>` when the current branch
+is protected. It stages everything with `git add -A`, commits with `-F`,
+and pushes. It then checks and repairs the merge settings, creates a draft
+or updates the open pull request, appends the trailer, marks the request
+ready, and deletes the handover files only after success.
+
+The host half resolves `GH_TOKEN` (or `GITHUB_TOKEN`, or `gh auth token`)
+and re-executes inside the container, so `git ship` needs no wrapper.
 
 ## Run git and gh in the container
 
@@ -49,6 +76,9 @@ Credentials work differently for the two tools:
   into the container. Without it, `gh auth status` reports "The token in
   default is invalid" and every API call fails with HTTP 401.
 
+`git ship` performs this token step itself. The `GH_TOKEN` wrapper above
+is only for `git` and `gh` commands run by hand.
+
 The container's `/tmp` is its own directory, not the host's. A file written
 on the host under `/tmp` is invisible inside the container, so put scratch
 files the container must read inside the repository (for example under
@@ -80,8 +110,8 @@ any required `gh` interaction fails (missing `gh`, bad auth, API/JSON
 error, or an unparseable GitHub remote), the hook blocks the push. Fix the
 reported issue and retry.
 
-Inside the container `gh` has no login of its own, so pass the host's token
-through compose for the push. Without it the hook reports
+`git ship` already supplies the token. For a manual push, pass the host's
+token through compose. Without it the hook reports
 `HTTP 401: Requires authentication` and blocks the push:
 
 ```bash
@@ -105,8 +135,9 @@ into an earlier commit, even when the earlier commit has not been pushed.
 
 ## Commit Message
 
-**Never pass the commit message on the command line.** Write it to a temporary
-file first, then commit with `-F`:
+`git ship` reads `.git/commit_msg.txt`. When committing by hand, **never
+pass the message on the command line either**. Write it to a file and use
+`-F`:
 
 ```bash
 # 1. Write the message inside the repository, because the container's /tmp is
@@ -119,6 +150,9 @@ $EDITOR .git/commit_msg.txt
 # 3. Remove the file.
 rm .git/commit_msg.txt
 ```
+
+`git ship` deletes the file after a successful run. For a manual commit,
+remove it yourself.
 
 Do not stop to ask for approval of the message. Commit with it; rewording
 before a push is cheap, and the message does not need to be final first.
@@ -163,7 +197,6 @@ Shape:
 - Explain **why**, not just what — the diff already says what changed. Compare
   options considered and say why the chosen one won.
 - Reference the specific files, functions and tests that carry the change.
-- End with the trailer block (see below).
 
 Repository-specific wisdom worth carrying into the body when relevant:
 
@@ -171,16 +204,6 @@ Repository-specific wisdom worth carrying into the body when relevant:
   deserves the reason it was chosen (e.g. a new image tag rather than moving an
   existing one, because `docker-compose.yml` uses `pull_policy: missing`).
 - Tests are named by class where it helps the reviewer find them.
-
-### Required trailer
-
-Every commit ends with trailers describing the AI used.
-
-```
-ai-agent: [Agent Name](Agent URL)
-ai-model: [Model Name](Model URL)
-ai-session: AI agent session name
-```
 
 ## Pull Request Message
 
@@ -205,8 +228,9 @@ combinations are accepted, and none of them keeps the older
   description. That was the setting until 2026-11-16, which is why merge
   commit `8ac8725` carried only the title line.
 
-Check the settings before pushing; a wrong value silently drops the
-description:
+`git ship` reads these settings and repairs them before opening the pull
+request. A wrong value silently drops the description, so the check is part
+of every ship. The commands below diagnose them by hand:
 
 ```bash
 gh api repos/{owner}/{repo} \
@@ -222,13 +246,9 @@ gh api -X PATCH repos/{owner}/{repo} \
   -f merge_commit_message=PR_BODY
 ```
 
-Before an OpenCode session pushes to GitHub:
-
-- create a draft pull request if there is not already one;
-- rewrite the pull request's extended description;
-- give the pull request a title that is a complete commit subject: imperative
-  mood, no trailing period, ≤ 72 columns **including** the ` (#N)` that GitHub
-  appends.
+Give the pull request a title that is a complete commit subject: imperative
+mood, no trailing period, ≤ 72 columns **including** the ` (#N)` that GitHub
+appends.
 
 ### Writing the description
 
@@ -241,17 +261,19 @@ commit is written in this repository, not the way a review comment is:
 - **under 100 words**, in one paragraph, describing what the commits solve
   rather than listing them;
 - wrapped at **72–79 columns**, so the commit body matches the log;
-- end with a trailer, so the merge commit points at the pull request for the
-  diff, the review, and the issue it closes:
+- without a `pull_request:` trailer: `git ship` appends or rewrites it after
+  the pull request exists, so the merge commit points at the diff, the
+  review, and the issue it closes:
 
 ```
 pull_request: https://github.com/OWNER/REPO/pull/N
 ```
 
-### Applying the description
+### Applying the description by hand
 
-Write the description to a file and apply it with `gh pr edit` **in the
-container**:
+`git ship` applies `.git/pr_body.md` itself, including the trailer. If a
+pull request must be edited without shipping, write the description to
+`.git/pr_body.md` and use `gh pr edit` **in the container**:
 
 ```bash
 GH_TOKEN="$(gh auth token)" ./scripts/dev.py shell \
