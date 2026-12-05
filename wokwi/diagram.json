@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "author": "wokwi",
+  "editor": "wokwi",
+  "parts": [
+    {
+      "type": "board-esp32-s3-devkitc-1",
+      "id": "esp",
+      "top": 0,
+      "left": 0,
+      "attrs": {
+        "flashSize": "2"
+      }
+    },
+    {
+      "type": "wokwi-slide-switch",
+      "id": "sw_config",
+      "top": 72,
+      "left": 360,
+      "attrs": {
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-slide-switch",
+      "id": "sw_run",
+      "top": 144,
+      "left": 360,
+      "attrs": {
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-pushbutton",
+      "id": "sw_restore",
+      "top": 216,
+      "left": 360,
+      "attrs": {
+        "color": "blue",
+        "label": "RESTORE",
+        "bounce": "0"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_restore",
+      "top": 216,
+      "left": 500,
+      "attrs": {
+        "value": "10000"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_red",
+      "top": 300,
+      "left": 360,
+      "attrs": {
+        "color": "red",
+        "label": "RED"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_led_red",
+      "top": 300,
+      "left": 500,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-led",
+      "id": "led_green",
+      "top": 380,
+      "left": 360,
+      "attrs": {
+        "color": "green",
+        "label": "GREEN"
+      }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_led_green",
+      "top": 380,
+      "left": 500,
+      "attrs": {
+        "value": "220"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "txt_config",
+      "top": 72,
+      "left": 560,
+      "attrs": {
+        "text": "CONFIG"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "txt_run",
+      "top": 144,
+      "left": 560,
+      "attrs": {
+        "text": "RUN"
+      }
+    },
+    {
+      "type": "wokwi-text",
+      "id": "txt_restore",
+      "top": 216,
+      "left": 560,
+      "attrs": {
+        "text": "RESTORE"
+      }
+    }
+  ],
+  "connections": [
+    ["esp:TX", "$serialMonitor:RX", "", []],
+    ["esp:RX", "$serialMonitor:TX", "", []],
+    ["sw_config:2", "esp:1", "green", []],
+    ["sw_config:1", "esp:GND.1", "black", []],
+    ["sw_config:3", "esp:3V3.1", "red", []],
+    ["sw_run:2", "esp:2", "green", []],
+    ["sw_run:1", "esp:GND.2", "black", []],
+    ["sw_run:3", "esp:3V3.2", "red", []],
+    ["sw_restore:1.l", "esp:15", "blue", []],
+    ["sw_restore:2.l", "esp:GND.3", "black", []],
+    ["r_restore:1", "esp:3V3.1", "red", []],
+    ["r_restore:2", "esp:15", "blue", []],
+    ["led_red:A", "esp:16", "red", []],
+    ["led_red:C", "r_led_red:1", "black", []],
+    ["r_led_red:2", "esp:GND.4", "black", []],
+    ["led_green:A", "esp:17", "green", []],
+    ["led_green:C", "r_led_green:1", "black", []],
+    ["r_led_green:2", "esp:GND.1", "black", []]
+  ]
+}
