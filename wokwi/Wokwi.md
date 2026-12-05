@@ -17,7 +17,7 @@ upload flow below is still useful when checking a change interactively.
 | Part | Pin | Function |
 | --- | --- | --- |
 | MODE switch | GPIO 1 / GPIO 2 | Common to 3V3; left = CONFIG, right = RUN |
-| RESTORE button | GPIO 15 | Active-low input, 10 kOhm pull-up |
+| RESTORE button | GPIO 15 | Active-low input; internal pull-up |
 | Red LED | GPIO 16 | 220 Ohm series resistor to GND |
 | Green LED | GPIO 17 | 220 Ohm series resistor to GND |
 
@@ -34,9 +34,9 @@ The reference hardware uses one DPDT ON-OFF-ON switch. Wokwi's
 the inactive pin reads LOW. The physical center position cuts power;
 the simulated switch has no Off position.
 
-RESTORE is not a hardware reset. It is an active-low GPIO input so the
-firmware can time how long it is held. The planned behaviour
-(`BACKLOG.md`) is:
+RESTORE is not a hardware reset. It is an active-low GPIO input with the
+internal pull-up enabled, so the firmware can time how long it is held.
+The planned behaviour (`BACKLOG.md`) is:
 
 > In Configure mode, a restart with RESTORE held for 10 seconds clears
 > NVS to its defaults and reboots the board.

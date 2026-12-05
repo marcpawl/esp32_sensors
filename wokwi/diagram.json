@@ -33,15 +33,6 @@
       }
     },
     {
-      "type": "wokwi-resistor",
-      "id": "r_restore",
-      "top": 216,
-      "left": 500,
-      "attrs": {
-        "value": "10000"
-      }
-    },
-    {
       "type": "wokwi-led",
       "id": "led_red",
       "top": 300,
@@ -115,8 +106,6 @@
     ["sw_mode:3", "esp:2", "green", []],
     ["sw_restore:1.l", "esp:15", "blue", []],
     ["sw_restore:2.l", "esp:GND.3", "black", []],
-    ["r_restore:1", "esp:3V3.1", "red", []],
-    ["r_restore:2", "esp:15", "blue", []],
     ["led_red:A", "esp:16", "red", []],
     ["led_red:C", "r_led_red:1", "black", []],
     ["r_led_red:2", "esp:GND.4", "black", []],
