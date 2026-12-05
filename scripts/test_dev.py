@@ -8048,6 +8048,31 @@ class CiSkipCommandTests(unittest.TestCase):
                 parser.parse_args(["ci-skip", "--base", "a"])
 
 
+class CiSkipWorkflowTests(unittest.TestCase):
+    """CI delegates the skip decision to `dev.py ci-skip`."""
+
+    def setUp(self):
+        self.workflow = (
+            dev.REPO_ROOT / ".github" / "workflows" / "ci.yml"
+        ).read_text()
+
+    def test_the_workflow_calls_the_shared_command(self):
+        self.assertIn("python3 ./scripts/dev.py ci-skip", self.workflow)
+
+    def test_the_old_inline_filter_is_gone(self):
+        self.assertNotIn("docs_only", self.workflow)
+
+    def test_every_expensive_step_is_guarded(self):
+        # Nine steps follow the detector: pull, submodules, self-check,
+        # pycodestyle, format-check, build, analyzer, clang-tidy, and tests.
+        self.assertEqual(
+            self.workflow.count(
+                "steps.changes.outputs.skip_heavy != 'true'"
+            ),
+            9,
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
 
