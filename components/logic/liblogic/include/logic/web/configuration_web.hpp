@@ -20,7 +20,7 @@ namespace thermo::logic::web {
 using ConfigurationServer =
     espidfcpp::HttpServer<configuration_page::kPageCapacity>;
 
-// Serves `GET /` and `POST /config`.
+// Serves `GET /`, `POST /config`, and the cacheable `GET /config.js` script.
 //
 // The HTTP server calls plain function pointers with no user context (the
 // firmware handles one request at a time), so one instance is active at once
@@ -28,9 +28,9 @@ using ConfigurationServer =
 // instance for its whole lifetime.
 class ConfigurationWeb {
   public:
-    // Registers "/config" (POST) and "/" (GET) on `server`, which must be
-    // stopped, and binds them to `data`. The root route is a catch-all prefix,
-    // so it is registered last.
+    // Registers "/config" (POST), "/config.js" (GET), and "/" (GET) on
+    // `server`, which must be stopped, and binds them to `data`. The root route
+    // is a catch-all prefix, so it is registered last.
     ConfigurationWeb(ConfigurationServer& server,
                      ConfigurationData& data) noexcept;
     ConfigurationWeb(ConfigurationWeb const&) = delete;
@@ -55,6 +55,9 @@ class ConfigurationWeb {
         Context& ctx) noexcept;
     // POST /config — merge, validate, persist the posted fields.
     [[nodiscard]] static espidfcpp::HttpResponse submit_handler(
+        Context& ctx) noexcept;
+    // GET /config.js — the cacheable page script.
+    [[nodiscard]] static espidfcpp::HttpResponse script_handler(
         Context& ctx) noexcept;
 
     static ConfigurationWeb* active_;

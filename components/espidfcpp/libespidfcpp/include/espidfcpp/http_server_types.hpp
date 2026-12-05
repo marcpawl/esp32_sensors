@@ -245,8 +245,13 @@ struct HttpResponse {
     std::string_view content_type = "text/plain";
     // Send headers that stop a browser from caching the body: `Cache-Control:
     // no-store`, `Pragma: no-cache`, and `Expires: 0`. Use it for a page whose
-    // content changes on the device (such as a configuration form).
+    // content changes on the device (such as a configuration form). Takes
+    // precedence over `max_age`.
     bool no_cache = false;
+    // Optional `Cache-Control: max-age=<seconds>` lifetime for a body that only
+    // changes with a firmware update (such as a versioned script URL). Ignored
+    // when `no_cache` is set.
+    std::optional<std::uint32_t> max_age{};
 };
 
 // What a handler is called with: the request and the response buffer it writes

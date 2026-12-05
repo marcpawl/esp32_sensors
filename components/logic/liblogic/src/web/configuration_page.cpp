@@ -231,12 +231,10 @@ constexpr void append_station_section(
     out += "</fieldset>\n";
 }
 
-constexpr void append_document_end(Page& out) noexcept
-{
-    out += R"html(<button type="submit">Save</button>
-</form>
-<script>
-(function () {
+// The page script. Served separately so the form stays small and the browser
+// can cache it; kept here rather than in a generated file so the host tests
+// exercise exactly the bytes the firmware serves.
+constexpr std::string_view kScript = R"js((function () {
   'use strict';
   var form = document.getElementById('config');
   if (!form) { return; }
@@ -282,7 +280,43 @@ constexpr void append_document_end(Page& out) noexcept
     changedForm.submit();
   });
 }());
-</script>
+)js";
+
+// FNV-1a over the script bytes. Any edit changes the version query, so a
+// browser that cached the old URL fetches the new asset immediately.
+constexpr std::uint32_t fnv1a_32(std::string_view text) noexcept
+{
+    std::uint32_t hash = 2166136261U;
+    for (const char c : text) {
+        hash ^= static_cast<std::uint8_t>(c);
+        hash *= 16777619U;
+    }
+    return hash;
+}
+
+constexpr std::uint32_t kScriptVersion = fnv1a_32(kScript);
+
+constexpr void append_hex(Page& out, std::uint32_t value) noexcept
+{
+    char buffer[8];
+    const auto result =
+        std::to_chars(buffer, buffer + sizeof(buffer), value, 16);
+    out.append(buffer, static_cast<std::size_t>(result.ptr - buffer));
+}
+
+constexpr void append_script_url(Page& out) noexcept
+{
+    out += "/config.js?v=";
+    append_hex(out, kScriptVersion);
+}
+
+constexpr void append_document_end(Page& out) noexcept
+{
+    out += R"html(<button type="submit">Save</button>
+</form>
+<script src=")html";
+    append_script_url(out);
+    out += R"html("></script>
 </main>
 </body>
 </html>
@@ -290,6 +324,11 @@ constexpr void append_document_end(Page& out) noexcept
 }
 
 }  // namespace
+
+std::string_view script() noexcept
+{
+    return kScript;
+}
 
 void render_form(ConfigurationData const& data,
                  ConfigurationErrors const& errors, Page& out) noexcept

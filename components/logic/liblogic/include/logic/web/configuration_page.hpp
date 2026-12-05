@@ -13,6 +13,7 @@
 // NOLINTEND
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <string_view>
 
@@ -28,6 +29,16 @@ namespace thermo::logic::configuration_page {
 inline constexpr std::size_t kPageCapacity = 4096;
 
 using Page = thermo::utility::static_string<kPageCapacity>;
+
+// How long a browser may cache the script asset. The form loads it with a
+// version query derived from the script's contents, so a firmware update
+// changes the URL instead of waiting this lifetime out.
+inline constexpr std::uint32_t kScriptMaxAgeSeconds = 300;
+
+// The JavaScript asset served at `/config.js`. It is a string constant rather
+// than a generated file so the host tests and the firmware serve the same
+// bytes, and so the renderer stays allocation-free.
+[[nodiscard]] std::string_view script() noexcept;
 
 // Renders `GET /`: the configuration form, prefilled with `data`. `errors` is
 // empty on a normal load and carries the per-field messages after a rejected

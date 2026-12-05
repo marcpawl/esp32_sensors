@@ -9,6 +9,8 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <string_view>
+
 #include "logic/configuration_data.hpp"
 #include "logic/configuration_validation.hpp"
 #include "logic/web/configuration_page.hpp"
@@ -23,8 +25,9 @@ ConfigurationWeb::ConfigurationWeb(ConfigurationServer& server,
     : data_(data)
 {
     active_ = this;
-    // `/config` first: the root route matches every path.
+    // The root route matches every path, so it is registered last.
     (void)server.register_route("/config", submit_handler);
+    (void)server.register_route("/config.js", script_handler);
     (void)server.register_route("/", form_handler);
 }
 
@@ -58,6 +61,29 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
     return {.status = espidfcpp::HttpStatus::kOk,
             .content_type = "text/html",
             .no_cache = true};
+}
+
+[[nodiscard]] espidfcpp::HttpResponse ConfigurationWeb::script_handler(
+    Context& ctx) noexcept
+{
+    if (active_ == nullptr) {
+        return {.status = espidfcpp::HttpStatus::kServiceUnavailable,
+                .content_type = "text/plain"};
+    }
+    if (ctx.request.method != espidfcpp::HttpMethod::kGet) {
+        return {.status = espidfcpp::HttpStatus::kMethodNotAllowed,
+                .content_type = "text/plain"};
+    }
+    if (ctx.request.uri != "/config.js") {
+        return {.status = espidfcpp::HttpStatus::kNotFound,
+                .content_type = "text/plain"};
+    }
+
+    const std::string_view body = configuration_page::script();
+    ctx.body.append(body.data(), body.size());
+    return {.status = espidfcpp::HttpStatus::kOk,
+            .content_type = "text/javascript",
+            .max_age = configuration_page::kScriptMaxAgeSeconds};
 }
 
 [[nodiscard]] espidfcpp::HttpResponse ConfigurationWeb::submit_handler(

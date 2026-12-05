@@ -116,6 +116,25 @@ HttpResponse uncached(HttpHandlerContext<kBody>& ctx)
             .no_cache = true};
 }
 
+// Answers with a body the browser may cache for five minutes.
+HttpResponse cached(HttpHandlerContext<kBody>& ctx)
+{
+    ctx.body.append("cached");
+    return {.status = HttpStatus::kOk,
+            .content_type = "text/javascript",
+            .max_age = 300};
+}
+
+// Sets both cache policies: no_cache must win over max_age.
+HttpResponse cache_both(HttpHandlerContext<kBody>& ctx)
+{
+    ctx.body.append("both");
+    return {.status = HttpStatus::kOk,
+            .content_type = "text/plain",
+            .no_cache = true,
+            .max_age = 300};
+}
+
 // Fills the response buffer exactly and checks that the non-aborting appends
 // are all-or-nothing: a slice that does not fit is refused whole, and the
 // buffer is never overrun. `body.capacity()` (the buffer handed to handlers) is
@@ -721,6 +740,38 @@ TEST_CASE("http_server: no_cache sends cache-prevention headers",
     TEST_ASSERT_TRUE(has_header(response.headers, "cache-control: no-store"));
     TEST_ASSERT_TRUE(has_header(response.headers, "pragma: no-cache"));
     TEST_ASSERT_TRUE(has_header(response.headers, "expires: 0"));
+}
+
+TEST_CASE("http_server: max_age allows the browser to cache the body",
+          "[http_server]")
+{
+    std::string storage;
+    RawResponse response;
+    const std::uint16_t port = prepare([](Server& srv) {
+        TEST_ASSERT_EQUAL(ESP_OK, srv.register_route("/asset", cached));
+    });
+    round_trip(port, "GET /asset HTTP/1.1\r\nHost: t\r\n\r\n", storage,
+               response);
+    TEST_ASSERT_EQUAL_INT(200, response.status);
+    TEST_ASSERT_TRUE(
+        has_header(response.headers, "cache-control: max-age=300"));
+    TEST_ASSERT_FALSE(has_header(response.headers, "cache-control: no-store"));
+    TEST_ASSERT_FALSE(has_header(response.headers, "pragma: no-cache"));
+}
+
+TEST_CASE("http_server: no_cache wins over max_age", "[http_server]")
+{
+    std::string storage;
+    RawResponse response;
+    const std::uint16_t port = prepare([](Server& srv) {
+        TEST_ASSERT_EQUAL(ESP_OK, srv.register_route("/both", cache_both));
+    });
+    round_trip(port, "GET /both HTTP/1.1\r\nHost: t\r\n\r\n", storage,
+               response);
+    TEST_ASSERT_EQUAL_INT(200, response.status);
+    TEST_ASSERT_TRUE(has_header(response.headers, "cache-control: no-store"));
+    TEST_ASSERT_FALSE(
+        has_header(response.headers, "cache-control: max-age=300"));
 }
 
 TEST_CASE("http_server: a handler can fill its response buffer exactly",
