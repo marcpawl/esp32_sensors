@@ -11,7 +11,7 @@
 # Usage:
 #   scripts/dev.py [pull|image|up|down|submodules|clean|build|\
 #                   flash|monitor|menuconfig|debug|test-linux|test-esp32|\
-#                   self-check|format|format-check|format-check-staged|\
+#                   self-check|ci-skip|format|format-check|format-check-staged|\
 #                   pycodestyle|clang-tidy|install-hooks|shell|ssh|\
 #                   clion-archive|vscode-archive|clion-compdb|\
 #                   clion-manual-test|clion-run-configs]
@@ -77,6 +77,13 @@ from clion_manual_test import (
 
 # Always operate from the repository root, regardless of the caller's cwd.
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+# A change confined to these paths cannot affect the build, the tests, or the
+# static checks, because CI never reads editors or documentation. `ci-skip`
+# reports that so every CI caller shares one definition; keep both tuples next
+# to `ci_irrelevant_only`.
+CI_IGNORED_PREFIXES = (".idea/", ".clion/", ".vscode/")
+CI_IGNORED_SUFFIXES = (".md",)
 
 # Root under which the project is mounted inside the dev container. Paths in
 # arguments addressed to the container (`build /project/components`) are mapped
@@ -1794,6 +1801,60 @@ def git(*args: str) -> subprocess.CompletedProcess:
     )
 
 
+def ci_irrelevant_only(
+    changed: Iterable[str],
+    prefixes: tuple[str, ...] = CI_IGNORED_PREFIXES,
+    suffixes: tuple[str, ...] = CI_IGNORED_SUFFIXES,
+) -> bool:
+    """True when no changed path can affect the build, tests, or checks.
+
+    Markdown and IDE configuration are never read by CI. An empty list is not
+    such a change: with no diff there is nothing to justify skipping, so the
+    caller runs every check. Pure, so the rule is unit-testable.
+    """
+    paths = list(changed)
+    if not paths:
+        return False
+    return all(
+        path.lower().endswith(suffixes) or path.startswith(prefixes)
+        for path in paths
+    )
+
+
+def _commit_exists(sha: str, root: Path = REPO_ROOT) -> bool:
+    """True when `sha` names a commit the repository can resolve."""
+    return subprocess.run(
+        ("git", "cat-file", "-e", f"{sha}^{{commit}}"),
+        cwd=root,
+        capture_output=True,
+        text=True,
+    ).returncode == 0
+
+
+def _changed_files(
+    base: str, head: str, root: Path = REPO_ROOT
+) -> list[str] | None:
+    """Paths changed between two commits, or None when it cannot be told.
+
+    None means "run every CI check": a zero or unknown base (new branch,
+    force-push) must not count as a reason to skip. An empty diff returns an
+    empty list, which `ci_irrelevant_only` also rejects.
+    """
+    if not base or not set(base) - {"0"}:
+        return None
+    if not _commit_exists(base, root):
+        return None
+    result = subprocess.run(
+        ("git", "diff", "--name-only", base, head),
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode != 0:
+        return None
+    return result.stdout.splitlines()
+
+
 def _missing_submodules(markers: dict[str, str] = SUBMODULE_MARKERS,
                         root: Path = REPO_ROOT) -> list[str]:
     """Submodule paths that are not checked out yet. Pure (testable).
@@ -3081,6 +3142,32 @@ def cmd_test_esp32(arguments: list[str] | None = None) -> int:
         "test-esp32", _plural(len(projects), "suite"),
         time.monotonic() - started,
     )
+    return 0
+
+
+def cmd_ci_skip(base: str, head: str) -> int:
+    """Report whether CI can skip the expensive steps for a change.
+
+    Prints one GitHub-output line, `skip_heavy=true` or `skip_heavy=false`,
+    and always exits 0: `false` means the caller runs every check, which is a
+    normal outcome rather than a failure. An undeterminable diff also prints
+    `false`, so a new branch or force-push never skips the checks.
+
+    Host-only: CI calls it on the runner, and it only inspects the git
+    history, so the container hop would add nothing.
+    """
+    if is_in_container():
+        print(
+            "ci-skip: refusing to run inside the dev container.\n"
+            "\n"
+            "Run it on the host:  ./scripts/dev.py ci-skip --base <sha> "
+            "--head <sha>",
+            file=sys.stderr,
+        )
+        return 1
+    changed = _changed_files(base, head)
+    skip = changed is not None and ci_irrelevant_only(changed)
+    print(f"skip_heavy={'true' if skip else 'false'}")
     return 0
 
 
@@ -5523,6 +5610,7 @@ COMMANDS = {
     "test-linux": cmd_test_linux,
     "test-esp32": cmd_test_esp32,
     "self-check": cmd_self_check,
+    "ci-skip": cmd_ci_skip,
     "format": cmd_format,
     "format-check": cmd_format_check,
     "format-check-staged": cmd_format_check_staged,
@@ -5713,6 +5801,20 @@ def _build_parser() -> argparse.ArgumentParser:
     _add_output_flags(subparsers.choices["pycodestyle"])
     _add_output_flags(subparsers.choices["self-check"])
 
+    ci_skip_parser = subparsers.choices["ci-skip"]
+    ci_skip_parser.add_argument(
+        "--base",
+        required=True,
+        metavar="SHA",
+        help="base commit of the change (the CI event's base or before sha)",
+    )
+    ci_skip_parser.add_argument(
+        "--head",
+        required=True,
+        metavar="SHA",
+        help="head commit of the change (the CI event's head or current sha)",
+    )
+
     clean_parser = subparsers.choices["clean"]
     clean_parser.add_argument(
         "directories",
@@ -5823,6 +5925,8 @@ def _dispatch(args: argparse.Namespace) -> int:
         return cmd_format_check_staged(args.directories)
     if args.command == "clean":
         return cmd_clean(args.directories)
+    if args.command == "ci-skip":
+        return cmd_ci_skip(args.base, args.head)
     return args.handler()
 
 

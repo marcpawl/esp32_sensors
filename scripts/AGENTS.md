@@ -27,6 +27,11 @@ Behaviour the help text does not explain:
   port 2222 (`DEV_SSH_PORT` moves it). `up` and `down` are its host-only
   compose counterparts; `clion-archive` and `vscode-archive` are host-only
   too.
+- `ci-skip --base <sha> --head <sha>` is host-only and prints one
+  GitHub-output line, `skip_heavy=true|false`, always exiting 0. `true`
+  means every changed file is Markdown or under `.idea/`, `.clion/`, or
+  `.vscode/`, so CI may skip the build and checks; `false` — including an
+  undeterminable diff (new branch, force-push) — means run everything.
 - `vscode-archive` fills the host cache that `docker-compose.yml`
   bind-mounts as the container's `~/.vscode-server`. It takes the commit
   from the `code` CLI on `PATH`, reuses a tarball in `~/Downloads`, and
