@@ -1078,6 +1078,196 @@ class ShipCommandTests(unittest.TestCase):
             self.assertEqual(dev.cmd_git_ship(dry_run=True), 1)
 
 
+class ShipHandoverTests(unittest.TestCase):
+    """`git ship` reads and validates all three handover files."""
+
+    def _root(self, directory):
+        root = Path(directory)
+        (root / ".git").mkdir()
+        return root
+
+    def _write(self, root, path, text):
+        (root / path).write_text(text, encoding="utf-8")
+
+    def test_valid_texts_are_returned_with_a_stripped_title(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root(directory)
+            self._write(root, dev.SHIP_COMMIT_FILE, "Subject\n\nBody\n")
+            self._write(root, dev.SHIP_PR_TITLE_FILE, "  A title  \n")
+            self._write(root, dev.SHIP_PR_BODY_FILE, "Description\n")
+            self.assertEqual(
+                dev._ship_texts(root),
+                ("Subject\n\nBody\n", "A title", "Description\n"),
+            )
+
+    def test_a_missing_file_stops_before_returning_text(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root(directory)
+            self._write(root, dev.SHIP_COMMIT_FILE, "Subject\n")
+            self._write(root, dev.SHIP_PR_TITLE_FILE, "Title\n")
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertIsNone(dev._ship_texts(root))
+        self.assertIn("pr_body.md", err.getvalue())
+
+    def test_a_long_commit_subject_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root(directory)
+            self._write(root, dev.SHIP_COMMIT_FILE, "a" * 73 + "\n")
+            self._write(root, dev.SHIP_PR_TITLE_FILE, "Title\n")
+            self._write(root, dev.SHIP_PR_BODY_FILE, "Body\n")
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertIsNone(dev._ship_texts(root))
+        self.assertIn("commit subject", err.getvalue())
+
+    def test_a_trailing_period_in_the_pr_title_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root(directory)
+            self._write(root, dev.SHIP_COMMIT_FILE, "Subject\n")
+            self._write(root, dev.SHIP_PR_TITLE_FILE, "Title.\n")
+            self._write(root, dev.SHIP_PR_BODY_FILE, "Body\n")
+            with redirect_stderr(io.StringIO()) as err:
+                self.assertIsNone(dev._ship_texts(root))
+        self.assertIn("period", err.getvalue())
+
+
+class ShipCommitPushTests(unittest.TestCase):
+    """`git ship` stages, commits, and pushes without a PR yet."""
+
+    def _result(self, returncode, stdout="", stderr=""):
+        return subprocess.CompletedProcess(
+            [], returncode, stdout=stdout, stderr=stderr
+        )
+
+    def test_a_clean_index_skips_the_commit(self):
+        with mock.patch.object(
+            dev, "_git_result", return_value=self._result(0)
+        ) as git:
+            self.assertEqual(dev._ship_commit_if_needed(), (True, False))
+        git.assert_called_once_with("diff", "--cached", "--quiet")
+
+    def test_staged_changes_are_committed(self):
+        with mock.patch.object(
+            dev,
+            "_git_result",
+            side_effect=[self._result(1), self._result(0)],
+        ) as git:
+            self.assertEqual(dev._ship_commit_if_needed(), (True, True))
+        self.assertEqual(
+            git.call_args.args,
+            ("commit", "-F", ".git/commit_msg.txt"),
+        )
+
+    def test_a_failed_diff_is_reported(self):
+        with (
+            mock.patch.object(
+                dev,
+                "_git_result",
+                return_value=self._result(2, stderr="bad index\n"),
+            ),
+            redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertEqual(
+                dev._ship_commit_if_needed(), (False, False)
+            )
+        self.assertIn("bad index", err.getvalue())
+
+    def test_a_feature_branch_is_used_as_is(self):
+        with (
+            mock.patch.object(dev, "_current_branch", return_value="topic"),
+            mock.patch.object(dev, "_git_result") as git,
+        ):
+            self.assertEqual(dev._ship_work_branch("Subject"), "topic")
+        git.assert_not_called()
+
+    def test_a_protected_branch_creates_the_devpy_branch(self):
+        with (
+            mock.patch.object(dev, "_current_branch", return_value="v0.1"),
+            mock.patch.object(
+                dev, "_git_result", return_value=self._result(0)
+            ) as git,
+        ):
+            self.assertEqual(
+                dev._ship_work_branch("Add Git Ship"),
+                "devpy/add-git-ship",
+            )
+        git.assert_called_once_with(
+            "switch", "-c", "devpy/add-git-ship"
+        )
+
+    def test_a_detached_head_stops_before_staging(self):
+        with (
+            mock.patch.object(dev, "_current_branch", return_value=None),
+            redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertIsNone(dev._ship_work_branch("Subject"))
+        self.assertIn("detached", err.getvalue())
+
+    def test_push_sets_the_upstream(self):
+        with mock.patch.object(
+            dev, "_git_result", return_value=self._result(0)
+        ) as git:
+            self.assertTrue(dev._ship_push("topic"))
+        git.assert_called_once_with("push", "-u", "origin", "topic")
+
+    def test_push_failure_prints_the_hook_output(self):
+        with (
+            mock.patch.object(
+                dev,
+                "_git_result",
+                return_value=self._result(1, stderr="push blocked\n"),
+            ),
+            redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertFalse(dev._ship_push("topic"))
+        self.assertIn("push blocked", err.getvalue())
+
+    def test_fetch_failure_stops_before_the_branch_point(self):
+        with (
+            mock.patch.object(
+                dev,
+                "_git_result",
+                return_value=self._result(1, stderr="network down\n"),
+            ),
+            redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertFalse(dev._ship_fetch_base())
+        self.assertIn("network down", err.getvalue())
+
+    def test_invalid_texts_stop_before_fetching(self):
+        with (
+            mock.patch.object(dev, "_ship_texts", return_value=None),
+            mock.patch.object(dev, "_ship_fetch_base") as fetch,
+            redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(dev._ship_commit_and_push(), 1)
+        fetch.assert_not_called()
+
+    def test_real_ship_commits_and_pushes(self):
+        with (
+            mock.patch.object(
+                dev,
+                "_ship_texts",
+                return_value=("Subject\n", "Title", "Body"),
+            ),
+            mock.patch.object(dev, "_ship_fetch_base", return_value=True),
+            mock.patch.object(
+                dev, "_ship_work_branch", return_value="topic"
+            ) as branch,
+            mock.patch.object(dev, "_ship_stage", return_value=True) as stage,
+            mock.patch.object(
+                dev, "_ship_commit_if_needed", return_value=(True, True)
+            ),
+            mock.patch.object(dev, "_ship_push", return_value=True) as push,
+            mock.patch.object(dev, "_ship_head_sha", return_value="abc1234"),
+            redirect_stdout(io.StringIO()) as out,
+        ):
+            self.assertEqual(dev._ship_commit_and_push(), 0)
+        branch.assert_called_once_with("Subject")
+        stage.assert_called_once_with()
+        push.assert_called_once_with("topic")
+        self.assertIn("pushed topic (abc1234)", out.getvalue())
+
+
 class BuildShellCommandTests(unittest.TestCase):
     """`_build_shell_command` — the argv `cmd_shell` hands to `run()`."""
 

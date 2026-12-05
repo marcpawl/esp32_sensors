@@ -2382,15 +2382,175 @@ def _host_github_token() -> str | None:
     return result.stdout.strip()
 
 
+def _read_ship_file(
+    path: Path, label: str, root: Path = REPO_ROOT
+) -> str | None:
+    """Read one handover file, explaining a missing or unreadable one."""
+    try:
+        return (root / path).read_text(encoding="utf-8")
+    except FileNotFoundError:
+        print(
+            f"git ship: missing {path.as_posix()} ({label}).",
+            file=sys.stderr,
+        )
+    except OSError as error:
+        print(
+            f"git ship: cannot read {path.as_posix()}: {error}",
+            file=sys.stderr,
+        )
+    return None
+
+
+def _ship_texts(
+    root: Path = REPO_ROOT,
+) -> tuple[str, str, str] | None:
+    """The validated commit message, PR title, and PR body, or None.
+
+    All three are checked before anything is staged, so a malformed title
+    cannot leave a commit behind that still needs a pull request.
+    """
+    commit = _read_ship_file(SHIP_COMMIT_FILE, "commit message", root)
+    title = _read_ship_file(SHIP_PR_TITLE_FILE, "PR title", root)
+    body = _read_ship_file(SHIP_PR_BODY_FILE, "PR body", root)
+    if commit is None or title is None or body is None:
+        return None
+    error = _ship_title_error(
+        _ship_commit_subject(commit), "commit subject"
+    )
+    if error is not None:
+        print(f"git ship: {error}.", file=sys.stderr)
+        return None
+    title = title.strip()
+    error = _ship_title_error(title)
+    if error is not None:
+        print(f"git ship: {error}.", file=sys.stderr)
+        return None
+    return commit, title, body
+
+
+def _ship_fetch_base() -> bool:
+    """Refresh `origin/v0.1`, so the branch point and PR base are current."""
+    result = _git_result("fetch", VERSION_REMOTE, VERSION_BRANCH)
+    if result.returncode == 0:
+        return True
+    print(
+        f"git ship: `git fetch {VERSION_REMOTE} {VERSION_BRANCH}` failed.",
+        file=sys.stderr,
+    )
+    if result.stderr.strip():
+        print(result.stderr.rstrip(), file=sys.stderr)
+    return False
+
+
+def _ship_work_branch(subject: str) -> str | None:
+    """The branch to commit on, creating the devpy branch when protected."""
+    branch = _current_branch()
+    if branch is None:
+        print(
+            "git ship: HEAD is detached; checkout a branch.",
+            file=sys.stderr,
+        )
+        return None
+    if not _is_protected_branch(branch):
+        return branch
+    name = _ship_branch_name(subject)
+    result = _git_result("switch", "-c", name)
+    if result.returncode != 0:
+        print(
+            f"git ship: could not create branch '{name}'.",
+            file=sys.stderr,
+        )
+        if result.stderr.strip():
+            print(result.stderr.rstrip(), file=sys.stderr)
+        return None
+    return name
+
+
+def _ship_stage() -> bool:
+    """Stage every change, including untracked files."""
+    result = _git_result("add", "-A")
+    if result.returncode == 0:
+        return True
+    print("git ship: `git add -A` failed.", file=sys.stderr)
+    if result.stderr.strip():
+        print(result.stderr.rstrip(), file=sys.stderr)
+    return False
+
+
+def _ship_commit_if_needed() -> tuple[bool, bool]:
+    """Commit the index when it has changes. `(ok, committed)`."""
+    result = _git_result("diff", "--cached", "--quiet")
+    if result.returncode == 0:
+        return True, False
+    if result.returncode != 1:
+        print(
+            "git ship: `git diff --cached --quiet` failed.",
+            file=sys.stderr,
+        )
+        if result.stderr.strip():
+            print(result.stderr.rstrip(), file=sys.stderr)
+        return False, False
+    result = _git_result("commit", "-F", SHIP_COMMIT_FILE.as_posix())
+    if result.returncode != 0:
+        print("git ship: `git commit` failed.", file=sys.stderr)
+        material = result.stderr.strip() or result.stdout.strip()
+        if material:
+            print(material, file=sys.stderr)
+        return False, False
+    return True, True
+
+
+def _ship_push(branch: str) -> bool:
+    """Push the branch and set its upstream."""
+    result = _git_result("push", "-u", VERSION_REMOTE, branch)
+    if result.returncode == 0:
+        return True
+    print(
+        f"git ship: `git push -u {VERSION_REMOTE} {branch}` failed.",
+        file=sys.stderr,
+    )
+    material = result.stderr.strip() or result.stdout.strip()
+    if material:
+        print(material, file=sys.stderr)
+    return False
+
+
+def _ship_head_sha() -> str:
+    """The current commit's short SHA, or `?` when it cannot be read."""
+    result = _git_result("rev-parse", "--short", "HEAD")
+    return result.stdout.strip() if result.returncode == 0 else "?"
+
+
+def _ship_commit_and_push() -> int:
+    """Commit the handover message, then push the branch."""
+    texts = _ship_texts()
+    if texts is None:
+        return 1
+    commit_message, _title, _body = texts
+    subject = _ship_commit_subject(commit_message)
+    if not _ship_fetch_base():
+        return 1
+    branch = _ship_work_branch(subject)
+    if branch is None:
+        return 1
+    if not _ship_stage():
+        return 1
+    ok, _committed = _ship_commit_if_needed()
+    if not ok:
+        return 1
+    if not _ship_push(branch):
+        return 1
+    print(
+        f"git ship: pushed {branch} ({_ship_head_sha()}) -> "
+        f"{VERSION_BRANCH}; pull request not updated yet."
+    )
+    return 0
+
+
 def _ship(dry_run: bool) -> int:
     """Run the in-container half of `git ship`."""
     if not dry_run:
-        print(
-            "git ship: the commit/push/pull-request path is not implemented "
-            "yet; use --dry-run.",
-            file=sys.stderr,
-        )
-        return 1
+        return _ship_commit_and_push()
     branch = _current_branch()
     if branch is None:
         print(
