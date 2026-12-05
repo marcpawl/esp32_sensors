@@ -675,6 +675,219 @@ class ClionBuildCommandTests(unittest.TestCase):
         self.assertIn("clion-build: failed at clion-compdb", err.getvalue())
 
 
+class StaleBranchSelectionTests(unittest.TestCase):
+    """Pure selection of branches safe to delete."""
+
+    def test_keeps_only_merged_branches_on_each_side(self):
+        local_only = "1" * 40
+        both = "2" * 40
+        unmerged = "3" * 40
+        remote_only = "4" * 40
+        stale, mismatches = dev._stale_branches(
+            {"local-only": local_only, "both": both, "unmerged": unmerged},
+            {"remote-only": remote_only, "both": both, "unmerged": unmerged},
+            lambda sha: sha in {local_only, both, remote_only},
+        )
+        self.assertEqual(
+            [(branch.name, branch.local, branch.remote) for branch in stale],
+            [
+                ("both", True, True),
+                ("local-only", True, False),
+                ("remote-only", False, True),
+            ],
+        )
+        self.assertEqual(mismatches, [])
+
+    def test_different_tips_are_skipped_before_the_merge_test(self):
+        local_tip = "a" * 40
+        remote_tip = "b" * 40
+        stale, mismatches = dev._stale_branches(
+            {"topic": local_tip},
+            {"topic": remote_tip},
+            lambda _: True,
+        )
+        self.assertEqual(stale, [])
+        self.assertEqual(len(mismatches), 1)
+        self.assertIn("topic", mismatches[0])
+        self.assertIn(local_tip[:12], mismatches[0])
+        self.assertIn(remote_tip[:12], mismatches[0])
+
+    def test_protected_and_current_branches_are_never_selected(self):
+        tip = "c" * 40
+        stale, _ = dev._stale_branches(
+            {"v0.1": tip, "current": tip, "topic": tip},
+            {"v0.1": tip},
+            lambda _: True,
+            protected=("v0.1",),
+            current="current",
+        )
+        self.assertEqual(
+            [(branch.name, branch.local, branch.remote) for branch in stale],
+            [("topic", True, False)],
+        )
+
+    def test_unmerged_branches_are_not_selected(self):
+        stale, _ = dev._stale_branches(
+            {"topic": "d" * 40}, {}, lambda _: False
+        )
+        self.assertEqual(stale, [])
+
+    def test_drift_lines_describe_ahead_behind_and_diverged(self):
+        self.assertEqual(dev._drift_lines(0, 0), [])
+        self.assertIn("ahead of", dev._drift_lines(2, 0)[0])
+        self.assertIn("behind", dev._drift_lines(0, 3)[0])
+        diverged = dev._drift_lines(1, 2)[0]
+        self.assertIn("ahead and", diverged)
+        self.assertIn("behind", diverged)
+
+
+class StaleBranchCommandTests(unittest.TestCase):
+    """`git remove stale branches` guards, lists, confirms, and deletes."""
+
+    def _run(self, *, local, remote, merged=True, answer=True,
+             fetch=True, tips=None):
+        self.deleted_local = []
+        self.deleted_remote = []
+        self.prompts = []
+
+        def delete_local(name):
+            self.deleted_local.append(name)
+            return True
+
+        def delete_remote(name):
+            self.deleted_remote.append(name)
+            return True
+
+        with (
+            mock.patch.object(dev, "_fetch_origin", return_value=fetch),
+            mock.patch.object(
+                dev, "_version_branch_tips",
+                return_value=tips or ("a" * 40, "a" * 40),
+            ),
+            mock.patch.object(dev, "_version_drift",
+                              return_value=["local v0.1 is 1 commit(s) "
+                                            "behind origin/v0.1"]),
+            mock.patch.object(dev, "_branch_tips",
+                              side_effect=[local, remote]),
+            mock.patch.object(dev, "_current_branch", return_value=None),
+            mock.patch.object(dev, "_is_merged", return_value=merged),
+            mock.patch.object(
+                dev, "prompt_yes_no",
+                side_effect=lambda prompt: self.prompts.append(prompt)
+                or answer,
+            ),
+            mock.patch.object(
+                dev, "_delete_local_branch", side_effect=delete_local
+            ),
+            mock.patch.object(
+                dev, "_delete_remote_branch", side_effect=delete_remote
+            ),
+            redirect_stdout(io.StringIO()) as out,
+            redirect_stderr(io.StringIO()) as err,
+        ):
+            rc = dev.cmd_git_remove_stale_branches()
+        return rc, out.getvalue(), err.getvalue()
+
+    def test_deletes_both_sides_after_confirmation(self):
+        rc, _, _ = self._run(
+            local={"topic": "b" * 40},
+            remote={"topic": "b" * 40},
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.deleted_local, ["topic"])
+        self.assertEqual(self.deleted_remote, ["topic"])
+        self.assertEqual(len(self.prompts), 1)
+
+    def test_local_and_remote_only_branches_delete_the_existing_side(self):
+        rc, _, _ = self._run(
+            local={"local-only": "b" * 40},
+            remote={"remote-only": "c" * 40},
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.deleted_local, ["local-only"])
+        self.assertEqual(self.deleted_remote, ["remote-only"])
+
+    def test_no_answer_aborts_without_deleting(self):
+        rc, _, err = self._run(
+            local={"topic": "b" * 40},
+            remote={"topic": "b" * 40},
+            answer=False,
+        )
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.deleted_local, [])
+        self.assertEqual(self.deleted_remote, [])
+        self.assertIn("aborted", err)
+
+    def test_fetch_failure_stops_before_reading_branches(self):
+        rc, _, _ = self._run(local={}, remote={}, fetch=False)
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.prompts, [])
+
+    def test_fetch_failure_reports_the_git_error(self):
+        result = mock.Mock(returncode=1, stderr="network down\n", stdout="")
+        err = io.StringIO()
+        with (
+            mock.patch.object(dev, "_git_result", return_value=result),
+            redirect_stderr(err),
+        ):
+            self.assertFalse(dev._fetch_origin())
+        self.assertIn("fetch", err.getvalue())
+        self.assertIn("network down", err.getvalue())
+
+    def test_mismatched_version_branches_stop_with_an_explanation(self):
+        rc, _, err = self._run(
+            local={"topic": "b" * 40},
+            remote={"topic": "b" * 40},
+            tips=("a" * 40, "d" * 40),
+        )
+        self.assertEqual(rc, 1)
+        self.assertEqual(self.deleted_local, [])
+        self.assertIn("not up to date", err)
+        self.assertIn("1 commit(s) behind", err)
+
+    def test_no_stale_branches_does_not_prompt(self):
+        rc, _, _ = self._run(local={}, remote={})
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.prompts, [])
+
+    def test_tip_mismatches_are_reported_and_not_deleted(self):
+        rc, out, _ = self._run(
+            local={"topic": "b" * 40},
+            remote={"topic": "c" * 40},
+        )
+        self.assertEqual(rc, 0)
+        self.assertEqual(self.deleted_local, [])
+        self.assertEqual(self.deleted_remote, [])
+        self.assertIn("skipping", out)
+
+    def test_deletion_failure_returns_non_zero(self):
+        with (
+            mock.patch.object(dev, "_fetch_origin", return_value=True),
+            mock.patch.object(
+                dev, "_version_branch_tips",
+                return_value=("a" * 40, "a" * 40),
+            ),
+            mock.patch.object(
+                dev, "_branch_tips",
+                side_effect=[
+                    {"topic": "b" * 40},
+                    {"topic": "b" * 40},
+                ],
+            ),
+            mock.patch.object(dev, "_current_branch", return_value=None),
+            mock.patch.object(dev, "_is_merged", return_value=True),
+            mock.patch.object(dev, "prompt_yes_no", return_value=True),
+            mock.patch.object(dev, "_delete_local_branch",
+                              return_value=True),
+            mock.patch.object(dev, "_delete_remote_branch",
+                              return_value=False),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()) as err,
+        ):
+            self.assertEqual(dev.cmd_git_remove_stale_branches(), 1)
+        self.assertIn("deletion(s) failed", err.getvalue())
+
+
 class BuildShellCommandTests(unittest.TestCase):
     """`_build_shell_command` — the argv `cmd_shell` hands to `run()`."""
 
@@ -5086,6 +5299,18 @@ class CommandRegistryTests(unittest.TestCase):
         self.assertIn("clion-build", dev.COMMANDS)
         self.assertIs(dev.COMMANDS["clion-build"], dev.cmd_clion_build)
 
+    def test_git_remove_stale_branches_is_registered(self):
+        self.assertIn("git", dev.COMMANDS)
+        self.assertIs(
+            dev.COMMANDS["git"], dev.cmd_git_remove_stale_branches
+        )
+
+    def test_git_phrase_wires_the_leaf_handler(self):
+        args = dev._build_parser().parse_args(
+            ["git", "remove", "stale", "branches"]
+        )
+        self.assertIs(args.handler, dev.cmd_git_remove_stale_branches)
+
     def test_discovery_finds_every_host_suite_in_layer_order(self):
         # Discovery, not a table, decides which suites exist; the esp_timer
         # host suite used to be built but never run by `test`.
@@ -5125,6 +5350,33 @@ class CommandRegistryTests(unittest.TestCase):
         names = buf.getvalue().split()
         self.assertNotIn("complete", names)
         self.assertIn("self-check", names)
+
+    def _complete(self, *words):
+        old = sys.argv
+        try:
+            sys.argv = ["dev.py", "complete", *words]
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                dev.cmd_complete()
+        finally:
+            sys.argv = old
+        return buf.getvalue().split()
+
+    def test_complete_walks_the_git_phrase(self):
+        self.assertEqual(self._complete("git", ""), ["remove"])
+        self.assertEqual(self._complete("git", "re"), ["remove"])
+        self.assertEqual(
+            self._complete("git", "remove", ""), ["stale"]
+        )
+        self.assertEqual(
+            self._complete("git", "remove", "stale", ""), ["branches"]
+        )
+        self.assertEqual(
+            self._complete("git", "remove", "stale", "br"), ["branches"]
+        )
+
+    def test_complete_stops_at_an_unknown_path(self):
+        self.assertEqual(self._complete("git", "unknown", ""), [])
 
     def test_clean_is_registered(self):
         self.assertIn("clean", dev.COMMANDS)

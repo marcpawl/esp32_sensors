@@ -50,6 +50,13 @@ Behaviour the help text does not explain:
   is not included: `test-linux` only discovers suites under `tests/` and
   `unit-tests/`, while `wifi_hwsim` is an executable, so it would repeat the
   same suites.
+- `git remove stale branches` runs on the host. It fetches and prunes
+  `origin`, then refuses to continue unless local `v0.1` and `origin/v0.1`
+  are identical, explaining whether local is ahead, behind, or diverged.
+  Branches merged into `v0.1` are listed by side (local, origin, or both)
+  and deleted only after a yes/no prompt. A branch whose local and origin
+  tips differ is skipped and explained, because deleting either side could
+  lose commits. `v0.1` and the current branch are never deleted.
 - `debug` resolves the board's USB-Serial/JTAG device from
   `ESP32_DEBUG_PORT` (tty path, `/dev/serial/by-id` name, or USB serial)
   and prints the value it uses. A single plugged-in device is detected
@@ -145,7 +152,9 @@ Add coverage there when changing `dev.py`.
 
 ## Other files
 
-- `dev.py-completion.bash` — bash completion via `dev.py complete <prefix>`.
+- `dev.py-completion.bash` — bash completion via `dev.py complete
+  <words...>`, which also walks nested commands such as
+  `git remove stale branches`.
 - `idf.sh` — establishes the ESP-IDF environment for the root aggregator,
   sourcing `$IDF_PATH/export.sh` when needed.
 - `on_target_driver.py` — the serial loop, port lookup, and flash call shared
