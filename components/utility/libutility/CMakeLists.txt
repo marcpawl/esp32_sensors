@@ -16,6 +16,7 @@ idf_component_register(
 target_sources(${COMPONENT_LIB} PRIVATE
     "include/utility/isr_safe.hpp"
     "include/utility/sequence_lock.hpp"
+    "include/utility/static_slot.hpp"
     "include/utility/static_string.hpp"
     "include/utility/static_vector.hpp"
 )
