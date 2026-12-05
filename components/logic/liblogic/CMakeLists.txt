@@ -26,7 +26,6 @@ idf_component_register(
         "src/web/configuration_page.cpp"
         "src/web/configuration_submission.cpp"
         "src/web/configuration_web.cpp"
-        "src/temp_format.cpp"
         "src/rtc_buffer.cpp"
         "src/self_signed_cert.cpp"
         "src/rom_id.cpp"

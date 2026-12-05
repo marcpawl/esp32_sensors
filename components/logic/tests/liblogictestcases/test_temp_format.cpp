@@ -22,16 +22,20 @@ using thermo::logic::TempText;
 namespace {
 TempText fmt(std::int16_t v)
 {
-    // The diagnostic belongs to format_temp_c_x100()'s snprintf buffer; see
-    // the comment there. Keep it fatal everywhere else.
-    // NOLINTBEGIN
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wanalyzer-use-of-uninitialized-value"
     return format_temp_c_x100(v);
-#pragma GCC diagnostic pop
-    // NOLINTEND
 }
 }  // namespace
+
+// Compile-time proof that the formatter is genuinely usable in a constant
+// expression: a regression to runtime-only formatting fails the build here,
+// not only at run time.
+static_assert(format_temp_c_x100(2400) == "24.0");
+static_assert(format_temp_c_x100(-50) == "-0.5");
+static_assert(format_temp_c_x100(-4) == "0.0");
+static_assert(format_temp_c_x100(9999) == "100.0");
+static_assert(format_temp_c_x100(32767) == "327.7");
+static_assert(format_temp_c_x100(static_cast<std::int16_t>(-32768)) ==
+              "-327.7");
 
 // --- Exact tenths -----------------------------------------------------------
 
