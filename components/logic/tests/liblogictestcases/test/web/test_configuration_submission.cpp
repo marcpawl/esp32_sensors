@@ -11,6 +11,7 @@
 // NOLINTEND
 
 #include <initializer_list>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -69,7 +70,9 @@ bool same_config(ConfigurationData const& lhs, ConfigurationData const& rhs)
     return a.ssid == b.ssid && a.password == b.password &&
            a.channel == b.channel && a.max_connections == b.max_connections &&
            a.visibility == b.visibility && s.ssid == t.ssid &&
-           s.password == t.password;
+           s.password == t.password &&
+           lhs.connectivity_.ntp_host == rhs.connectivity_.ntp_host &&
+           lhs.connectivity_.destination == rhs.connectivity_.destination;
 }
 
 bool has_error(ConfigurationSubmission const& submission,
@@ -155,6 +158,56 @@ TEST_CASE(
     TEST_ASSERT_TRUE(result.candidate.wifi_.station_.ssid.empty());
     TEST_ASSERT_EQUAL_STRING("station12",
                              result.candidate.wifi_.station_.password.c_str());
+}
+
+TEST_CASE("configuration submission: the connectivity targets are replaced",
+          "[configuration_submission]")
+{
+    const auto current = make_current();
+    const auto result = apply_submission(
+        current, request_with({{"ntp_host", "pool.example.org"},
+                               {"dest_url", "https://example.org/upload"}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_TRUE(has_changed(result, ConfigurationField::kNtpHost));
+    TEST_ASSERT_TRUE(has_changed(result, ConfigurationField::kDestination));
+    TEST_ASSERT_EQUAL_STRING("pool.example.org",
+                             result.candidate.connectivity_.ntp_host.c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://example.org/upload",
+        result.candidate.connectivity_.destination.c_str());
+    TEST_ASSERT_EQUAL_STRING(current.wifi_.access_point_.ssid.c_str(),
+                             result.candidate.wifi_.access_point_.ssid.c_str());
+}
+
+TEST_CASE("configuration submission: a non-https destination is rejected",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current(),
+        request_with({{"dest_url", "http://example.org/upload"}}));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kInvalid),
+                          static_cast<int>(result.status));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kDestination));
+    // The invalid value is kept in the candidate so the form re-renders it.
+    TEST_ASSERT_EQUAL_STRING(
+        "http://example.org/upload",
+        result.candidate.connectivity_.destination.c_str());
+}
+
+TEST_CASE(
+    "configuration submission: an oversized destination is rejected without "
+    "aborting",
+    "[configuration_submission]")
+{
+    // One past the destination capacity: the merge must report it instead of
+    // assigning into the `static_string`.
+    const std::string oversized(thermo::logic::kMaxDestinationLength + 1, 'd');
+    const auto result = apply_submission(
+        make_current(), request_with({{"dest_url", oversized.c_str()}}));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kDestination));
+    TEST_ASSERT_EQUAL_STRING(
+        "https://drive.google.com",
+        result.candidate.connectivity_.destination.c_str());
 }
 
 TEST_CASE("configuration submission: changed fields are the posted fields",

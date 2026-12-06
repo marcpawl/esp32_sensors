@@ -82,6 +82,10 @@ TEST_CASE("configuration page: current values are prefilled",
     TEST_ASSERT_TRUE(contains(page, R"(value="OfficeWiFi")"));
     TEST_ASSERT_TRUE(contains(page, R"(name="sta_password")"));
     TEST_ASSERT_TRUE(contains(page, R"(value="station12")"));
+    TEST_ASSERT_TRUE(contains(page, R"(name="ntp_host")"));
+    TEST_ASSERT_TRUE(contains(page, R"(value="time.nrc.ca")"));
+    TEST_ASSERT_TRUE(contains(page, R"(name="dest_url")"));
+    TEST_ASSERT_TRUE(contains(page, R"(value="https://drive.google.com")"));
 }
 
 TEST_CASE("configuration page: the channel limits are rendered",
@@ -92,6 +96,23 @@ TEST_CASE("configuration page: the channel limits are rendered",
     TEST_ASSERT_TRUE(contains(page, R"(min="1" max="13")"));
     TEST_ASSERT_TRUE(contains(page, R"(maxlength="32")"));
     TEST_ASSERT_TRUE(contains(page, R"(minlength="8" maxlength="63")"));
+    TEST_ASSERT_TRUE(contains(page, R"(maxlength="64")"));
+    TEST_ASSERT_TRUE(contains(page, R"(maxlength="1024")"));
+}
+
+TEST_CASE("configuration page: a maximum-length destination fits the page",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    data.connectivity_.destination.clear();
+    for (std::size_t i = 0; i < data.connectivity_.destination.capacity();
+         ++i) {
+        data.connectivity_.destination.push_back(i == 0 ? 'h' : 'd');
+    }
+    Page page;
+    render_form(data, ConfigurationErrors{}, page);
+    TEST_ASSERT_TRUE(contains(page, R"(name="dest_url")"));
+    TEST_ASSERT_TRUE(page.size() < page.capacity());
 }
 
 TEST_CASE("configuration page: the client limit is fixed at one",

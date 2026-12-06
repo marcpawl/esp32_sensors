@@ -15,6 +15,15 @@
 
 namespace thermo::logic {
 
+// Longest NTP host name the form and NVS accept.
+inline constexpr std::size_t kMaxNtpHostLength = 64;
+
+// Longest destination URL. Matches the form field the HTTP server accepts.
+inline constexpr std::size_t kMaxDestinationLength = 1024;
+
+inline constexpr char kDefaultNtpHost[] = "time.nrc.ca";
+inline constexpr char kDefaultDestination[] = "https://drive.google.com";
+
 struct ConfigurationData {
     using AccessPoint = espidfcpp::AccessPointConfig;
     using Station = espidfcpp::StationConfig;
@@ -23,6 +32,14 @@ struct ConfigurationData {
         AccessPoint access_point_;
         Station station_;
     } wifi_;
+
+    // Connectivity targets used by the test button and, later, RUN-mode
+    // uploads and time sync.
+    struct Connectivity {
+        utility::static_string<kMaxNtpHostLength> ntp_host{kDefaultNtpHost};
+        utility::static_string<kMaxDestinationLength> destination{
+            kDefaultDestination};
+    } connectivity_;
 };
 
 // The persisted, editable fields in page order. The config page, the
@@ -35,10 +52,12 @@ enum class ConfigurationField : std::uint8_t {
     kAccessPointVisibility,
     kStationSsid,
     kStationPassword,
+    kNtpHost,
+    kDestination,
 };
 
 // Number of values in `ConfigurationField`.
-inline constexpr std::size_t kConfigurationFieldCount = 6;
+inline constexpr std::size_t kConfigurationFieldCount = 8;
 
 // A set of fields, at most one entry per field.
 using ConfigurationFields =

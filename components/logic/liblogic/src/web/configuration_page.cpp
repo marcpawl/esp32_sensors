@@ -243,6 +243,26 @@ constexpr void append_station_section(
     out += "</fieldset>\n";
 }
 
+constexpr void append_connectivity_section(
+    Page& out, ConfigurationData const& data,
+    ConfigurationErrors const& errors) noexcept
+{
+    const auto& connectivity = data.connectivity_;
+
+    out += R"html(<fieldset>
+<legend>Connectivity</legend>
+<p>Used by the connection test and, later, uploads and time sync.</p>
+)html";
+    append_input_field(out, errors, ConfigurationField::kNtpHost, "ntp_host",
+                       "NTP host", "text", R"(maxlength="64" required)",
+                       view(connectivity.ntp_host));
+    append_input_field(out, errors, ConfigurationField::kDestination,
+                       "dest_url", "Destination URL", "url",
+                       R"(maxlength="1024" required)",
+                       view(connectivity.destination));
+    out += "</fieldset>\n";
+}
+
 // The page script. Served separately so the form stays small and the browser
 // can cache it; kept here rather than in a generated file so the host tests
 // exercise exactly the bytes the firmware serves.
@@ -364,6 +384,7 @@ void render_form(ConfigurationData const& data,
     append_document_start(out);
     append_access_point_section(out, data, errors);
     append_station_section(out, data, errors);
+    append_connectivity_section(out, data, errors);
     append_document_end(out);
 }
 

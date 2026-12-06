@@ -45,8 +45,9 @@ using thermo::utility::static_vector;
 // All capacities are in bytes (form-field capacities in characters).
 
 // Largest request body the server buffers. A larger `Content-Length` is
-// answered with 413 Content Too Large *before* the body is read.
-inline constexpr std::size_t kMaxHttpBodyBytes = 1024;
+// answered with 413 Content Too Large *before* the body is read. A 1024-
+// character URL needs room for its percent-encoding plus the other fields.
+inline constexpr std::size_t kMaxHttpBodyBytes = 4096;
 
 // Largest single form field name retained; a longer name drops the field and
 // sets `fields_truncated` (the request is still dispatched).
@@ -72,8 +73,9 @@ inline constexpr std::size_t kMaxHttpRoutes = 8;
 // overflow path.
 inline constexpr std::size_t kHttpSmallBody = 256;
 
-// Response-body capacity used by the firmware's HTTP server.
-inline constexpr std::size_t kHttpBodyBytes = 4096;
+// Response-body capacity used by the firmware's HTTP server. The page
+// renderer ties its own capacity to this value, so the two cannot drift.
+inline constexpr std::size_t kHttpBodyBytes = 8192;
 
 // Largest normalized URL path (a registered prefix or a request path). Longer
 // requests are answered with 414 URI Too Long.

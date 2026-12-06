@@ -244,6 +244,55 @@ TEST_CASE("configuration validation: a full-length station SSID is accepted",
     TEST_ASSERT_TRUE(validate_configuration(data).ok());
 }
 
+// --- Connectivity targets ----------------------------------------------------
+
+TEST_CASE("configuration validation: an empty or malformed NTP host fails",
+          "[configuration_validation]")
+{
+    auto data = make_valid();
+    data.connectivity_.ntp_host = "";
+    TEST_ASSERT_TRUE(
+        has_error(validate_configuration(data), ConfigurationField::kNtpHost));
+
+    data = make_valid();
+    data.connectivity_.ntp_host = "time nrc ca";
+    TEST_ASSERT_TRUE(
+        has_error(validate_configuration(data), ConfigurationField::kNtpHost));
+
+    data = make_valid();
+    data.connectivity_.ntp_host = "time.nrc.ca:123";
+    TEST_ASSERT_TRUE(
+        has_error(validate_configuration(data), ConfigurationField::kNtpHost));
+
+    data = make_valid();
+    data.connectivity_.ntp_host =
+        repeated<thermo::logic::kMaxNtpHostLength>('n');
+    TEST_ASSERT_TRUE(validate_configuration(data).ok());
+}
+
+TEST_CASE("configuration validation: the destination must be an https URL",
+          "[configuration_validation]")
+{
+    auto data = make_valid();
+    data.connectivity_.destination = "http://drive.google.com";
+    TEST_ASSERT_TRUE(has_error(validate_configuration(data),
+                               ConfigurationField::kDestination));
+
+    data = make_valid();
+    data.connectivity_.destination = "https://";
+    TEST_ASSERT_TRUE(has_error(validate_configuration(data),
+                               ConfigurationField::kDestination));
+
+    data = make_valid();
+    data.connectivity_.destination = "https://drive.google.com/a b";
+    TEST_ASSERT_TRUE(has_error(validate_configuration(data),
+                               ConfigurationField::kDestination));
+
+    data = make_valid();
+    data.connectivity_.destination = "https://drive.google.com/upload";
+    TEST_ASSERT_TRUE(validate_configuration(data).ok());
+}
+
 // --- Multiple failures -------------------------------------------------------
 
 TEST_CASE("configuration validation: every bad field is reported",
