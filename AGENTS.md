@@ -35,8 +35,10 @@ own grouping directory as well as `components/`.
 
 - Open one container shell with `./scripts/dev.py shell` and reuse it:
   each wrapper call otherwise starts and discards a container.
-- Flash and monitor with `./scripts/dev.py flash`; the host `/dev` tree is
-  mounted into the container.
+- Flash and monitor with `./scripts/dev.py flash [DIRECTORY]`; the host
+  `/dev` tree is mounted into the container. The directory selects one
+  built ESP32 application (default: the current directory; from the
+  repository root, name a project such as `mcgowan`).
 - CLion setup and the merged compilation database are in the `clion` skill.
 
 ## Testing

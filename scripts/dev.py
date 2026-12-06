@@ -394,6 +394,20 @@ class Project(NamedTuple):
     target: str
 
 
+class FlashBinary(NamedTuple):
+    """One flashable ESP-IDF build tree found on disk.
+
+    `build_directory` holds the application ELF that `idf.py` links for the
+    project, and `elf` is that binary. The bootloader's own ELF lives in a
+    subdirectory and is never this one.
+    """
+
+    project: Path
+    build_directory: Path
+    target: str
+    elf: Path
+
+
 class DebugPort(NamedTuple):
     """A USB-Serial/JTAG device `debug` can drive.
 
@@ -494,6 +508,12 @@ DISCOVERY_PRUNE_DIRS = frozenset({
     *ANALYZER_BUILD_DIRS,
 })
 DISCOVERY_PRUNE_PREFIXES = ("cmake-build-",)
+
+# Directories `flash` and `monitor` never search for build output: version
+# control and the vendored trees hold no binaries of ours. CLion's build
+# trees are pruned by prefix, as in project discovery. Conventional build
+# directories are *not* pruned here, because finding one is the point.
+FLASH_PRUNE_DIRS = frozenset({".git", *VENDORED_DIRS})
 
 # The CMake `project()` call (its name is the app binary's name) and the
 # target line in `sdkconfig.defaults`.
@@ -650,6 +670,152 @@ def _project_elf(project: Project) -> Path:
     """The ELF `idf.py` links for `project`. Pure."""
     build_dir = TEST_BUILD_DIR if project.target == "linux" else FW_BUILD_DIR
     return project.directory / build_dir / f"{project.name}.elf"
+
+
+def _flash_binary_at(build_directory: Path) -> FlashBinary | None:
+    """The flashable binary a build tree holds, or None. Pure apart from reads.
+
+    ESP-IDF records the project name and target in the tree's
+    `project_description.json`, and links the application as
+    `<project name>.elf` beside it. A `linux` target is a host build, and an
+    analyzer tree never links an application at all, so neither can be
+    flashed. The bootloader's ELF is in `bootloader/`, not at the top level,
+    so it is never mistaken for the application.
+    """
+    if build_directory.name in ANALYZER_BUILD_DIRS:
+        return None
+    description = _read_text(build_directory / "project_description.json")
+    if description is None:
+        return None
+    try:
+        metadata = json.loads(description)
+    except ValueError:
+        return None
+    if not isinstance(metadata, dict):
+        return None
+    name = metadata.get("project_name")
+    target = metadata.get("target")
+    if not isinstance(name, str) or not isinstance(target, str):
+        return None
+    if target == "linux":
+        return None
+    elf = build_directory / f"{name}.elf"
+    if not elf.is_file():
+        return None
+    return FlashBinary(
+        build_directory.parent, build_directory, target, elf
+    )
+
+
+def _flash_binaries_under(directory: Path) -> list[FlashBinary]:
+    """Every flashable binary at or under `directory`, in path order. Pure.
+
+    A build tree is recognized by its `project_description.json` rather than
+    by its name, so a renamed build directory still works. A tree that has
+    one is not descended into: its `bootloader/` and generated sources are
+    parts of the same image, not other applications.
+    """
+    binaries: list[FlashBinary] = []
+    for dirpath, dirnames, _ in os.walk(directory.resolve()):
+        path = Path(dirpath)
+        dirnames[:] = sorted(
+            name
+            for name in dirnames
+            if name not in FLASH_PRUNE_DIRS
+            and not name.startswith(DISCOVERY_PRUNE_PREFIXES)
+        )
+        binary = _flash_binary_at(path)
+        if binary is not None:
+            binaries.append(binary)
+            dirnames[:] = []
+    return binaries
+
+
+def _enclosing_project_root(
+    directory: Path, root: Path = REPO_ROOT
+) -> Path | None:
+    """The ESP-IDF project at or above `directory`, or None. Pure.
+
+    The climb in `_flash_selection` must not leave this project when there is
+    one, so an unbuilt test project reports its own missing build tree
+    instead of falling through to a sibling project's binary.
+    """
+    root = root.resolve()
+    current = directory.resolve()
+    while True:
+        if _project_at(current) is not None:
+            return current
+        if current == root or root not in current.parents:
+            return None
+        current = current.parent
+
+
+def _report_flash_ambiguity(
+    binaries: list[FlashBinary], directory: Path, root: Path
+) -> None:
+    """Report several matches and how to pick one. Pure apart from print."""
+    print(
+        "More than one ESP32 binary was found at or under "
+        f"'{_repo_relative(directory, root)}'; name one project or build "
+        "directory:",
+        file=sys.stderr,
+    )
+    for binary in binaries:
+        print(
+            f"  {_repo_relative(binary.build_directory, root)}",
+            file=sys.stderr,
+        )
+
+
+def _flash_selection(
+    directory: Path, root: Path = REPO_ROOT
+) -> FlashBinary | None:
+    """The one flashable binary `directory` selects, or None.
+
+    The search is recursive at and under `directory`. With no match it climbs
+    to the parent, so a caller in `mcgowan/src` selects the firmware, and
+    stops at the enclosing ESP-IDF project (or at the repository root when
+    the caller is outside a project). The climb prints each step, because
+    the selected binary can be far above the caller. Zero matches and several
+    matches select nothing and are reported. Pure apart from reads and the
+    reports (testable).
+    """
+    root = root.resolve()
+    current = directory.resolve()
+    boundary = _enclosing_project_root(current, root)
+    stop = boundary if boundary is not None else root
+    while True:
+        binaries = _flash_binaries_under(current)
+        if len(binaries) > 1:
+            _report_flash_ambiguity(binaries, current, root)
+            return None
+        if binaries:
+            return binaries[0]
+        if current == stop or current == current.parent:
+            break
+        if boundary is None and root not in current.parents:
+            break
+        parent = current.parent
+        print(
+            f"No ESP32 binary in '{_repo_relative(current, root)}'; "
+            f"using its parent '{_repo_relative(parent, root)}'.",
+            file=sys.stderr,
+        )
+        current = parent
+    if boundary is not None:
+        relative = _repo_relative(boundary, root)
+        print(
+            f"The ESP-IDF project '{relative}' has no ESP32 build tree; "
+            f"run 'scripts/dev.py build {relative}' first.",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            "No ESP32 binary at or under "
+            f"'{_repo_relative(root, root)}'.",
+            file=sys.stderr,
+        )
+    return None
 
 
 def _debug_port_at(entry: Path) -> DebugPort | None:
@@ -3765,24 +3931,83 @@ def cmd_build(arguments: list[str], analyzer: bool = False) -> int:
     return _build_project_directories(projects)
 
 
-def cmd_flash() -> int:
-    """Flash then attach the serial monitor; exit it with Ctrl+]."""
-    change_to_container()
+def _flash_command_selection(directory: str | None) -> FlashBinary | None:
+    """Resolve DIRECTORY and select its one flashable binary, or report.
+
+    DIRECTORY defaults to the caller's working directory. It is resolved
+    before the container hop, so a directory outside the repository is
+    rejected without starting a container. Pure apart from reads and the
+    selection's reports (testable).
+    """
+    directories = _start_directories(
+        [] if directory is None else [directory]
+    )
+    if directories is None:
+        return None
+    return _flash_selection(directories[0])
+
+
+def _enter_flash_command(
+    command: str, directory: str | None
+) -> FlashBinary | None:
+    """Select the binary for `command` and enter the container for it.
+
+    The selection runs first, so an ambiguous or empty directory is reported
+    on the host and no container starts. The chosen build directory then
+    travels as its container path, so re-running the command there cannot
+    select a different tree. Pure apart from the hop (testable).
+    """
+    selected = _flash_command_selection(directory)
+    if selected is None:
+        return None
+    change_to_container([command, _container_path(selected.build_directory)])
+    return selected
+
+
+def cmd_flash(directory: str | None = None) -> int:
+    """Flash and monitor the one ESP32 build tree at or under DIRECTORY.
+
+    DIRECTORY is searched recursively and defaults to the current directory.
+    A directory without a binary climbs to its enclosing ESP-IDF project, so
+    `mcgowan/src` flashes the firmware; several matches are listed instead of
+    guessed, and naming one project or build directory chooses it. A `linux`
+    or analyzer build tree is never flashable. Ctrl+] exits the monitor.
+    """
+    selected = _enter_flash_command("flash", directory)
+    if selected is None:
+        return 1
+    print(f"flash: {_repo_relative(selected.elf)}")
     # Name the port explicitly: the board exposes a USB-JTAG port as well as
     # the console port, and autodetection may pick the wrong one.
     port = _configured_port()
-    rc = run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "flash", "monitor",
-                  port=port))
+    rc = run(_idf(
+        _repo_relative(selected.project),
+        selected.build_directory.name,
+        "flash", "monitor",
+        port=port,
+    ))
     if rc != 0:
         print(_serial_conflict_hint(port), file=sys.stderr)
     return rc
 
 
-def cmd_monitor() -> int:
-    """Attach the serial monitor; exit it with Ctrl+]."""
-    change_to_container()
+def cmd_monitor(directory: str | None = None) -> int:
+    """Attach the monitor to the one ESP32 build tree at or under DIRECTORY.
+
+    DIRECTORY selects the binary exactly as it does for `flash` (see
+    `cmd_flash`); nothing is written to the board. Ctrl+] exits the monitor.
+    """
+    selected = _enter_flash_command("monitor", directory)
+    if selected is None:
+        return 1
+    print(f"monitor: {_repo_relative(selected.elf)}")
     port = _configured_port()
-    rc = run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "monitor", port=port))
+    rc = run(_idf(
+        _repo_relative(selected.project),
+        selected.build_directory.name,
+        "monitor",
+        port=port,
+    ))
     if rc != 0:
         print(_serial_conflict_hint(port), file=sys.stderr)
     return rc
@@ -6894,6 +7119,18 @@ def _build_parser() -> argparse.ArgumentParser:
              "the current directory",
     )
 
+    # `flash` and `monitor` select one built application from a directory,
+    # defaulting to the caller's working directory.
+    for name in ("flash", "monitor"):
+        subparsers.choices[name].add_argument(
+            "directory",
+            nargs="?",
+            metavar="DIRECTORY",
+            help="the one built ESP32 application at or under this directory "
+                 "(searched recursively, then its enclosing project); omit "
+                 "for the current directory",
+        )
+
     # `test-linux` runs the host suites it discovers; `test-esp32` builds and
     # runs the on-target ones. Both take optional directories.
     test_linux_parser = subparsers.choices["test-linux"]
@@ -7059,6 +7296,8 @@ def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "debug":
         return cmd_debug(args.directory, server=args.server,
                          build=args.build, flash=args.flash)
+    if args.command in ("flash", "monitor"):
+        return args.handler(args.directory)
     if args.command == "test-linux":
         return cmd_test_linux(args.directories)
     if args.command == "test-esp32":
