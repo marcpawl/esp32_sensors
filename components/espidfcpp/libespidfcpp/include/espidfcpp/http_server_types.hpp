@@ -179,9 +179,11 @@ struct HttpRequest {
 // served by the ESP-IDF-native server (`https_server.hpp`), not this one.
 enum class HttpStatus : std::uint8_t {
     kOk = 0,                // 200 OK
+    kAccepted,              // 202 Accepted
     kBadRequest,            // 400 Bad Request
     kNotFound,              // 404 Not Found
     kMethodNotAllowed,      // 405 Method Not Allowed
+    kConflict,              // 409 Conflict
     kPayloadTooLarge,       // 413 Content Too Large
     kUriTooLong,            // 414 URI Too Long
     kUnsupportedMediaType,  // 415 Unsupported Media Type
@@ -195,12 +197,16 @@ enum class HttpStatus : std::uint8_t {
     switch (status) {
         case HttpStatus::kOk:
             return 200;
+        case HttpStatus::kAccepted:
+            return 202;
         case HttpStatus::kBadRequest:
             return 400;
         case HttpStatus::kNotFound:
             return 404;
         case HttpStatus::kMethodNotAllowed:
             return 405;
+        case HttpStatus::kConflict:
+            return 409;
         case HttpStatus::kPayloadTooLarge:
             return 413;
         case HttpStatus::kUriTooLong:
@@ -221,12 +227,16 @@ enum class HttpStatus : std::uint8_t {
     switch (status) {
         case HttpStatus::kOk:
             return "OK";
+        case HttpStatus::kAccepted:
+            return "Accepted";
         case HttpStatus::kBadRequest:
             return "Bad Request";
         case HttpStatus::kNotFound:
             return "Not Found";
         case HttpStatus::kMethodNotAllowed:
             return "Method Not Allowed";
+        case HttpStatus::kConflict:
+            return "Conflict";
         case HttpStatus::kPayloadTooLarge:
             return "Content Too Large";
         case HttpStatus::kUriTooLong:

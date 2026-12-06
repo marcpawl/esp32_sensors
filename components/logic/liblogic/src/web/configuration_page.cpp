@@ -260,6 +260,17 @@ constexpr void append_connectivity_section(
                        "dest_url", "Destination URL", "url",
                        R"(maxlength="1024" required)",
                        view(connectivity.destination));
+    out +=
+        R"html(<button type="button" id="test-connectivity">Test connectivity</button>
+<table id="test-results">
+<thead><tr><th>Stage</th><th>Result</th></tr></thead>
+<tbody>
+<tr><th scope="row">Station</th><td id="test-station">not tested</td></tr>
+<tr><th scope="row">NTP</th><td id="test-ntp">not tested</td></tr>
+<tr><th scope="row">Destination</th><td id="test-destination">not tested</td></tr>
+</tbody>
+</table>
+)html";
     out += "</fieldset>\n";
 }
 
@@ -284,6 +295,113 @@ constexpr std::string_view kScript = R"js((function () {
   var revealButtons = document.querySelectorAll('button.reveal');
   for (var r = 0; r < revealButtons.length; ++r) {
     bindReveal(revealButtons[r]);
+  }
+
+  function stateText(state) {
+    if (state === 'success') { return 'success'; }
+    if (state === 'failure') { return 'failure'; }
+    if (state === 'running') { return 'running'; }
+    return 'not tested';
+  }
+
+  function setRow(id, text) {
+    var element = document.getElementById(id);
+    if (element) { element.textContent = text; }
+  }
+
+  function renderTest(data) {
+    var station = data.station || {};
+    var stationText = stateText(station.state);
+    if (station.state === 'success') {
+      stationText += ' - ' + station.ip + ' (' + station.rssi + ' dBm)';
+    } else if (station.state === 'failure') {
+      stationText += ' (reason ' + station.reason + ')';
+    }
+    setRow('test-station', stationText);
+
+    var ntp = data.ntp || {};
+    var ntpText = stateText(ntp.state);
+    if (ntp.state === 'success') { ntpText += ' - epoch ' + ntp.epoch; }
+    setRow('test-ntp', ntpText);
+
+    var destination = data.destination || {};
+    var destinationText = stateText(destination.state);
+    if (destination.state === 'success') {
+      destinationText += ' - HTTP ' + destination.http_status;
+    }
+    setRow('test-destination', destinationText);
+  }
+
+  var testButton = document.getElementById('test-connectivity');
+  if (testButton) {
+    var apSsid = form.elements.namedItem('ap_ssid');
+    var apPassword = form.elements.namedItem('ap_password');
+
+    // The AP carries this page: testing from changed AP settings would cut
+    // the browser off, so require a save and reboot first.
+    function updateTestButton() {
+      var changed = (apSsid && apSsid.value !== apSsid.defaultValue) ||
+                    (apPassword && apPassword.value !== apPassword.defaultValue);
+      testButton.disabled = changed;
+      testButton.title = changed ? 'AP change must be saved first' : '';
+    }
+    if (apSsid) { apSsid.addEventListener('input', updateTestButton); }
+    if (apPassword) { apPassword.addEventListener('input', updateTestButton); }
+    updateTestButton();
+
+    function pollTest() {
+      fetch('/test').then(function (response) {
+        return response.json();
+      }).then(function (data) {
+        renderTest(data);
+        if (data.running) {
+          setTimeout(pollTest, 1000);
+        } else {
+          testButton.disabled = false;
+          updateTestButton();
+        }
+      }).catch(function () {
+        testButton.disabled = false;
+        updateTestButton();
+      });
+    }
+
+    testButton.addEventListener('click', function () {
+      var params = new URLSearchParams();
+      params.set('sta_ssid', form.elements.namedItem('sta_ssid').value);
+      params.set('sta_password',
+                 form.elements.namedItem('sta_password').value);
+      params.set('ntp_host', form.elements.namedItem('ntp_host').value);
+      params.set('dest_url', form.elements.namedItem('dest_url').value);
+
+      setRow('test-station', 'running');
+      setRow('test-ntp', 'not tested');
+      setRow('test-destination', 'not tested');
+      testButton.disabled = true;
+
+      fetch('/test', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: params.toString()
+      }).then(function (response) {
+        if (response.status === 409) {
+          alert('A connectivity test is already running.');
+          testButton.disabled = false;
+          updateTestButton();
+          return;
+        }
+        if (response.status !== 202) {
+          alert('The connectivity test settings are invalid.');
+          testButton.disabled = false;
+          updateTestButton();
+          return;
+        }
+        pollTest();
+      }).catch(function () {
+        testButton.disabled = false;
+        updateTestButton();
+      });
+    });
   }
 
   form.addEventListener('submit', function (event) {

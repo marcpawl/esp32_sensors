@@ -11,8 +11,15 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include "espidfcpp/handle.hpp"
+#include "espidfcpp/http_client.hpp"
 #include "espidfcpp/http_server.hpp"
+#include "espidfcpp/ntp_client.hpp"
+#include "espidfcpp/task.hpp"
+#include "espidfcpp/wifi.hpp"
 #include "logic/configuration_data.hpp"
+#include "logic/connectivity_test.hpp"
+#include "logic/operational_data.hpp"
 #include "logic/web/configuration_page.hpp"
 
 namespace thermo::logic::web {
@@ -20,7 +27,8 @@ namespace thermo::logic::web {
 using ConfigurationServer =
     espidfcpp::HttpServer<configuration_page::kPageCapacity>;
 
-// Serves `GET /`, `POST /config`, and the cacheable `GET /config.js` script.
+// Serves `GET /`, `POST /config`, the cacheable `GET /config.js` script, and
+// the connectivity-test endpoints `POST /test` and `GET /test`.
 //
 // The HTTP server calls plain function pointers with no user context (the
 // firmware handles one request at a time), so one instance is active at once
@@ -28,11 +36,11 @@ using ConfigurationServer =
 // instance for its whole lifetime.
 class ConfigurationWeb {
   public:
-    // Registers "/config" (POST), "/config.js" (GET), and "/" (GET) on
-    // `server`, which must be stopped, and binds them to `data`. The root route
-    // is a catch-all prefix, so it is registered last.
-    ConfigurationWeb(ConfigurationServer& server,
-                     ConfigurationData& data) noexcept;
+    // Registers the routes on `server`, which must be stopped, and binds them
+    // to `data` and `radio`. The root route is a catch-all prefix, so it is
+    // registered last.
+    ConfigurationWeb(ConfigurationServer& server, ConfigurationData& data,
+                     espidfcpp::WifiRadio& radio) noexcept;
     ConfigurationWeb(ConfigurationWeb const&) = delete;
     ConfigurationWeb(ConfigurationWeb&&) = delete;
     ~ConfigurationWeb() noexcept;
@@ -45,6 +53,10 @@ class ConfigurationWeb {
     {
         return reboot_requested_;
     }
+
+    // Stops a running connectivity test. Configure mode calls this before
+    // every reboot so a run cannot outlive its mode.
+    void cancel_test() noexcept { connectivity_test_.cancel(); }
 
   private:
     using Context =
@@ -59,10 +71,23 @@ class ConfigurationWeb {
     // GET /config.js — the cacheable page script.
     [[nodiscard]] static espidfcpp::HttpResponse script_handler(
         Context& ctx) noexcept;
+    // GET /test — the result snapshot; POST /test — start a run.
+    [[nodiscard]] static espidfcpp::HttpResponse test_handler(
+        Context& ctx) noexcept;
+
+    // Chip-only: advances a running test until it finishes.
+    static void test_task_entry(void* arg) noexcept;
 
     static ConfigurationWeb* active_;
 
     ConfigurationData& data_;
+    espidfcpp::NtpClient ntp_client_{};
+    espidfcpp::HttpClient http_client_{};
+    OperationalDataLock operational_data_{};
+    ConnectivityTest<espidfcpp::WifiRadio, espidfcpp::NtpClient,
+                     espidfcpp::HttpClient>
+        connectivity_test_;
+    espidfcpp::UniqueTaskHandle test_task_{};
     bool reboot_requested_ = false;
 };
 

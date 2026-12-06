@@ -23,6 +23,7 @@ idf_component_register(
         "src/application.cpp"
         "src/configuration_data.cpp"
         "src/configuration_validation.cpp"
+        "src/connectivity_test.cpp"
         "src/web/configuration_page.cpp"
         "src/web/configuration_submission.cpp"
         "src/web/configuration_web.cpp"
@@ -60,6 +61,7 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/board.hpp"
     "include/logic/configuration_data.hpp"
     "include/logic/configuration_validation.hpp"
+    "include/logic/connectivity_test.hpp"
     "include/logic/interrupt_handle.hpp"
     "include/logic/led_manager.hpp"
     "include/logic/led_task.hpp"
@@ -79,3 +81,10 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/web/configuration_web.hpp"
     "include/logic/wifi_configuration.hpp"
 )
+
+# GCC's analyzer cannot model the writer task in `SequenceLock::read()` and
+# reports its wait loop as infinite once the connectivity test instantiates it
+# in this file. Disable that one category here; it stays fatal elsewhere.
+set_source_files_properties(
+    "src/web/configuration_web.cpp"
+    PROPERTIES COMPILE_OPTIONS "-Wno-analyzer-infinite-loop")

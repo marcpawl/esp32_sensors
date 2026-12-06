@@ -86,6 +86,32 @@ TEST_CASE("configuration page: current values are prefilled",
     TEST_ASSERT_TRUE(contains(page, R"(value="time.nrc.ca")"));
     TEST_ASSERT_TRUE(contains(page, R"(name="dest_url")"));
     TEST_ASSERT_TRUE(contains(page, R"(value="https://drive.google.com")"));
+    // The test button and its result rows follow the destination field.
+    TEST_ASSERT_TRUE(contains(page, R"(id="test-connectivity")"));
+    TEST_ASSERT_TRUE(contains(page, R"(id="test-station")"));
+    TEST_ASSERT_TRUE(contains(page, R"(id="test-ntp")"));
+    TEST_ASSERT_TRUE(contains(page, R"(id="test-destination")"));
+    TEST_ASSERT_TRUE(contains(page, "Test connectivity"));
+    const auto dest_pos = view(page).find(R"(name="dest_url")");
+    const auto button_pos = view(page).find(R"(id="test-connectivity")");
+    TEST_ASSERT_TRUE(dest_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(button_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(dest_pos < button_pos);
+}
+
+TEST_CASE("configuration page: the test button talks to /test",
+          "[configuration_page]")
+{
+    const std::string_view js = script();
+    TEST_ASSERT_TRUE(js.find("test-connectivity") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("'/test'") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("URLSearchParams") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("AP change must be saved first") !=
+                     std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("data.running") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("test-station") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("test-ntp") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("test-destination") != std::string_view::npos);
 }
 
 TEST_CASE("configuration page: the channel limits are rendered",

@@ -99,8 +99,10 @@ void Application::initialize_state() noexcept
     ESP_LOGI(kTag, "SoftAP ready %s",
              configuration_data_.wifi_.access_point_.ssid.c_str());
 
-    // Registers `/config` and `/`; the object must outlive the server.
-    web::ConfigurationWeb configuration_web(http_server_, configuration_data_);
+    // Registers the page, config, script, and connectivity-test routes; the
+    // object must outlive the server.
+    web::ConfigurationWeb configuration_web(http_server_, configuration_data_,
+                                            wifi_radio_);
 
     http_server_.set_port(8080);
     const esp_err_t server_error = http_server_.start();
@@ -123,6 +125,7 @@ void Application::initialize_state() noexcept
         if (configuration_web.reboot_requested()) {
             // reboot() waits before restarting, so the response is delivered.
             ESP_LOGI(kTag, "Configuration saved; rebooting");
+            configuration_web.cancel_test();
             wifi_radio_.disarm_ap_monitor();
             logic::reboot();
         }
@@ -132,6 +135,7 @@ void Application::initialize_state() noexcept
         update_mode();
         if (mode_ != Mode::kConfigure) {
             ESP_LOGI(kTag, "Mode changed; rebooting");
+            configuration_web.cancel_test();
             wifi_radio_.disarm_ap_monitor();
             logic::reboot();
         }

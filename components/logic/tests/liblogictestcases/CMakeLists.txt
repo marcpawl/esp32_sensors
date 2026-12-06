@@ -18,6 +18,7 @@ set(test_srcs
     "test/web/test_configuration_page.cpp"
     "test/web/test_configuration_submission.cpp"
     "test_configuration_validation.cpp"
+    "test_connectivity_test.cpp"
     "test_rom_id.cpp"
     "test_rtc_buffer.cpp"
     "test_mode_selection.cpp"
