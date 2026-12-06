@@ -41,14 +41,15 @@ and the CI action accept it.
 
 RESTORE is not a hardware reset. It is an active-high GPIO input with the
 internal pull-down enabled, wired to 3V3 while pressed, so the firmware
-can time how long it is held. The planned behaviour (`BACKLOG.md`) is:
-
-> In Configure mode, a restart with RESTORE held for 10 seconds clears
-> NVS to its defaults and reboots the board.
+can time how long it is held. In Configure mode, a restart with RESTORE
+held for 10 seconds (including the 500 ms boot debounce) erases the
+whole NVS partition and reboots the board to its defaults. The LEDs
+show the reset indication while the hold is active, and the erase runs
+only when the button is released after the 10 s mark; a release before
+then cancels it for that boot.
 
 That lets a user recover a board whose access point can no longer be
-reached. It is not implemented yet; the diagram only provides the
-wiring.
+reached.
 
 ## Build the project
 

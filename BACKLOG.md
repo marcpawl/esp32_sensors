@@ -1,15 +1,6 @@
 # Agents do not execute this, until instructed by a HUMAN.
 
 
-Factory restore from the RESTORE button
-
-In Configure mode, a restart with the RESTORE button (GPIO 15,
-active-low) held for 10 seconds should clear NVS to defaults and reboot
-the board. It lets a user recover a board whose access point can no
-longer be reached. Not implemented; the Wokwi diagram already wires the
-button.
-
-
 SoftSwitch should be in its own library
 
 Add test for espidfcpp::Switch

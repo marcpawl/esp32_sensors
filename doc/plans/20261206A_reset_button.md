@@ -321,20 +321,20 @@ exactly once.
 
 ### Bucket 6 — Specification, Wokwi behaviour, backlog, and on-target check
 
-- [ ] Add the GPIO 15 row to `doc/Specification.md` §2.4:
+- [x] Add the GPIO 15 row to `doc/Specification.md` §2.4:
   factory-reset button, active-high, internal pull-down.
-- [ ] Add the factory-restore gesture to §3.2 as a new numbered step:
+- [x] Add the factory-restore gesture to §3.2 as a new numbered step:
   continuous hold from Configure-mode entry, `LedState::kConfig_reset`
   while the hold is active, armed after 10 s minus the 500 ms boot
   debounce (9.5 s inside Configure mode), erase and reboot on release,
   cancelled by an earlier release.
-- [ ] Add a note to §5.2 that the gesture erases the whole NVS partition,
+- [x] Add a note to §5.2 that the gesture erases the whole NVS partition,
   not only the `thermo_cfg` namespace.
-- [ ] Update `wokwi/Wokwi.md`: the "planned behaviour" blockquote
+- [x] Update `wokwi/Wokwi.md`: the "planned behaviour" blockquote
   becomes the implemented behaviour, and the text states the
   release-to-confirm rule and the LED indication. Bucket 2 already
   updates the wiring row and prose paragraph.
-- [ ] Remove the completed "Factory restore from the RESTORE button" entry
+- [x] Remove the completed "Factory restore from the RESTORE button" entry
   from `BACKLOG.md`.
 - [ ] Build and flash `mcgowan`, then verify on target:
   - first change a persistent setting through the web page (for example
