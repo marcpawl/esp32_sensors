@@ -349,6 +349,20 @@ extern "C" esp_err_t esp_wifi_init(const wifi_init_config_t* config)
     return ESP_OK;
 }
 
+// The backend keeps its interface configuration in ephemeral scratch files
+// rather than NVS, so the requested storage type is accepted but has no
+// effect. The wrapper still requires a successful call before it starts the
+// driver, and the real driver rejects it before `esp_wifi_init()`.
+extern "C" esp_err_t esp_wifi_set_storage(wifi_storage_t storage)
+{
+    (void)storage;
+    auto& state = thermo::hwsim::detail::mutable_state();
+    if (state.initialized == thermo::hwsim::Active::inactive) {
+        return ESP_ERR_WIFI_NOT_INIT;
+    }
+    return ESP_OK;
+}
+
 extern "C" esp_err_t esp_wifi_deinit(void)
 {
     auto& state = thermo::hwsim::detail::mutable_state();
