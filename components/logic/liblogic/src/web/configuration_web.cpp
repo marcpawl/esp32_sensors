@@ -26,6 +26,11 @@ namespace {
 
 constexpr char kTag[] = "configuration_web";
 
+// The connectivity task runs esp_http_client, whose TLS handshake needs several
+// kilobytes; 4 KB overflowed. The task sleeps between steps, so the larger
+// stack costs nothing while idle.
+constexpr std::uint32_t kTestTaskStackBytes = 10 * 1024;
+
 }  // namespace
 
 ConfigurationWeb* ConfigurationWeb::active_ = nullptr;
@@ -51,8 +56,8 @@ ConfigurationWeb::ConfigurationWeb(ConfigurationServer& server,
     // explicit clock, so no task is created there.
     TaskHandle_t handle = nullptr;
     BaseType_t const created =
-        xTaskCreate(&ConfigurationWeb::test_task_entry, "conn_test", 4096, this,
-                    tskIDLE_PRIORITY + 4, &handle);
+        xTaskCreate(&ConfigurationWeb::test_task_entry, "conn_test",
+                    kTestTaskStackBytes, this, tskIDLE_PRIORITY + 4, &handle);
     if (created != pdPASS) {
         ESP_LOGE(kTag, "connectivity test task creation failed");
         abort();

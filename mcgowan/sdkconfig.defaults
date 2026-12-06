@@ -59,6 +59,10 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 
 # --- FreeRTOS ---
 CONFIG_FREERTOS_HZ=100
+# The application object (configuration, radio, HTTP server) lives on the main
+# task stack, and the configuration now includes a 1 KB destination URL. The
+# ESP-IDF default of 3584 bytes overflowed during startup.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
 # --- Partition table ---
 # A single factory app plus NVS; no OTA in this revision.

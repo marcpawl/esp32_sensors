@@ -105,6 +105,10 @@ void Application::initialize_state() noexcept
                                             wifi_radio_);
 
     http_server_.set_port(8080);
+    // The config page renders into a static response buffer, but the POST
+    // handler holds a full `ConfigurationData` candidate on the HTTP task
+    // stack; the ESP-IDF default 4 KB is too tight for it.
+    http_server_.set_stack_size(8192);
     const esp_err_t server_error = http_server_.start();
     if (server_error != ESP_OK) {
         ESP_LOGE(kTag, "Failed to start HTTP server");
