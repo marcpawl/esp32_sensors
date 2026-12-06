@@ -16,6 +16,7 @@
 #include <expected>
 #include <optional>
 
+#include "espidfcpp/handle.hpp"
 #include "espidfcpp/wifi_types.hpp"
 
 namespace thermo::espidfcpp {
@@ -137,6 +138,20 @@ class WifiRadio {
     void handle_ip_event_for_test(std::uint8_t a, std::uint8_t b,
                                   std::uint8_t c, std::uint8_t d) noexcept;
 
+    // Test-only: run one reconnect step at `now_ms` and return the deadline
+    // the policy is waiting for. The chip drives the same step from a task
+    // using the monotonic clock; the host suites call it directly so they
+    // never sleep.
+    void service_station_retry_for_test(std::uint32_t now_ms) noexcept;
+    [[nodiscard]] std::uint32_t station_retry_deadline_ms_for_test()
+        const noexcept;
+
+    // Number of reconnect attempts issued since the last got-IP, and the delay
+    // before the next one.
+    [[nodiscard]] std::uint32_t station_retry_attempts() const noexcept;
+    [[nodiscard]] std::chrono::milliseconds station_retry_delay()
+        const noexcept;
+
     // The station's current link state, IPv4 address, RSSI, and last
     // disconnect reason. Safe to call from any task.
     [[nodiscard]] StationSnapshot station_snapshot() const noexcept;
@@ -164,6 +179,16 @@ class WifiRadio {
                            void* data) noexcept;
     // Records a successful DHCP result for the current driver epoch.
     void station_got_ip(std::uint32_t packed_ip) noexcept;
+    // Arms the backoff for an unexpected disconnect, keeping any progression
+    // already in flight.
+    void schedule_station_retry(std::uint32_t now_ms) noexcept;
+    // Cancels a pending retry (got-IP or an explicit station transition).
+    void clear_station_retry() noexcept;
+    // One backoff step: connects when `now_ms` reaches the deadline.
+    void service_station_retry(std::uint32_t now_ms) noexcept;
+    [[nodiscard]] static std::uint32_t monotonic_ms() noexcept;
+    static void retry_task_entry(void* arg) noexcept;
+    [[noreturn]] void retry_run() noexcept;
     // `base` is `esp_event_base_t` (a `const char*`); spelling it directly
     // avoids making every consumer of this public header include esp_event.h.
     static void wifi_event_handler(void* arg, const char* base,
@@ -189,6 +214,14 @@ class WifiRadio {
     std::atomic<std::uint32_t> station_connected_epoch_{0};
     std::atomic<std::uint32_t> station_ip_{0};
     std::atomic<std::uint8_t> station_disconnect_reason_{0};
+    // Reconnect backoff. `0` attempts and delay mean "nothing pending"; the
+    // deadline is a monotonic millisecond count and wraps safely with the
+    // unsigned comparison in `service_station_retry()`.
+    std::atomic<bool> station_retry_pending_{false};
+    std::atomic<std::uint32_t> station_retry_attempts_{0};
+    std::atomic<std::uint32_t> station_retry_delay_ms_{0};
+    std::atomic<std::uint32_t> station_retry_deadline_ms_{0};
+    espidfcpp::UniqueTaskHandle retry_task_{};
     bool event_handler_registered_{false};
 };
 

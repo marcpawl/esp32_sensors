@@ -28,6 +28,13 @@ namespace {
 
 constexpr const char* kTag = "wifi";
 
+// Reconnect backoff: start at one second and double until the cap. The retry
+// task wakes at most once per poll slice, so a deadline is serviced promptly
+// without a timer per attempt.
+constexpr std::uint32_t kInitialStationRetryMs = 1000;
+constexpr std::uint32_t kMaxStationRetryMs = 30'000;
+constexpr std::uint32_t kStationRetryPollMs = 1000;
+
 // The vocabulary buffers must hold the driver's fields (plus the NUL for the
 // SSID), or the copies below would truncate.
 static_assert(AccessPointConfig{}.ssid.capacity() >=
@@ -136,6 +143,8 @@ void destroy_default_netif(esp_netif_t*& netif) noexcept
 
 WifiRadio::~WifiRadio() noexcept
 {
+    // Delete the retry task before the driver it touches is torn down.
+    retry_task_.reset();
     // An intentional teardown must never look like a dead AP.
     disarm_ap_monitor();
     if (event_handler_registered_) {
@@ -240,6 +249,22 @@ void WifiRadio::init() noexcept
             }
             event_handler_registered_ = true;
         }
+#if !defined(CONFIG_IDF_TARGET_LINUX)
+        // The host suites drive `service_station_retry()` with an explicit
+        // clock instead of running a task, so their assertions are
+        // deterministic and never sleep.
+        if (retry_task_ == nullptr) {
+            TaskHandle_t handle = nullptr;
+            BaseType_t const created =
+                xTaskCreate(&WifiRadio::retry_task_entry, "wifi_retry", 3072,
+                            this, tskIDLE_PRIORITY + 4, &handle);
+            if (created != pdPASS) {
+                ESP_LOGE(kTag, "station retry task creation failed");
+                abort();
+            }
+            retry_task_.reset(handle);
+        }
+#endif
         initialized_ = InterfaceState::active;
     }
 }
@@ -311,6 +336,7 @@ void WifiRadio::handle_wifi_event(char const* base, std::int32_t event_id,
         }
         station_status_.store(StationStatus::down, std::memory_order_release);
         station_disconnect_reason_.store(reason, std::memory_order_release);
+        schedule_station_retry(monotonic_ms());
     }
 }
 
@@ -326,6 +352,7 @@ void WifiRadio::station_got_ip(std::uint32_t packed_ip) noexcept
     station_disconnect_reason_.store(0, std::memory_order_release);
     station_connected_epoch_.store(epoch, std::memory_order_release);
     station_status_.store(StationStatus::connected, std::memory_order_release);
+    clear_station_retry();
 }
 
 StationSnapshot WifiRadio::station_snapshot() const noexcept
@@ -378,6 +405,125 @@ void WifiRadio::handle_ip_event_for_test(std::uint8_t a, std::uint8_t b,
     ip_event_got_ip_t got_ip{};
     got_ip.ip_info.ip.addr = ESP_IP4TOADDR(a, b, c, d);
     handle_wifi_event(IP_EVENT, IP_EVENT_STA_GOT_IP, &got_ip);
+}
+
+std::uint32_t WifiRadio::monotonic_ms() noexcept
+{
+    return static_cast<std::uint32_t>(
+        std::chrono::duration_cast<std::chrono::milliseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count());
+}
+
+void WifiRadio::schedule_station_retry(std::uint32_t now_ms) noexcept
+{
+    if (station_enabled_ != InterfaceState::active) {
+        return;
+    }
+    // A failed reconnect attempt already advanced the delay; a fresh dropout
+    // starts again from the first interval.
+    if (!station_retry_pending_.load(std::memory_order_acquire)) {
+        station_retry_attempts_.store(0, std::memory_order_release);
+        station_retry_delay_ms_.store(kInitialStationRetryMs,
+                                      std::memory_order_release);
+    }
+    std::uint32_t const delay =
+        station_retry_delay_ms_.load(std::memory_order_acquire);
+    station_retry_deadline_ms_.store(now_ms + delay, std::memory_order_release);
+    station_retry_pending_.store(true, std::memory_order_release);
+    if (retry_task_ != nullptr) {
+        xTaskNotifyGive(retry_task_.get());
+    }
+}
+
+void WifiRadio::clear_station_retry() noexcept
+{
+    station_retry_pending_.store(false, std::memory_order_release);
+    station_retry_attempts_.store(0, std::memory_order_release);
+    station_retry_delay_ms_.store(0, std::memory_order_release);
+    station_retry_deadline_ms_.store(0, std::memory_order_release);
+}
+
+void WifiRadio::service_station_retry(std::uint32_t now_ms) noexcept
+{
+    if (!station_retry_pending_.load(std::memory_order_acquire)) {
+        return;
+    }
+    if (station_enabled_ != InterfaceState::active) {
+        clear_station_retry();
+        return;
+    }
+    if (station_status_.load(std::memory_order_acquire) ==
+        StationStatus::connected) {
+        clear_station_retry();
+        return;
+    }
+    std::uint32_t const deadline =
+        station_retry_deadline_ms_.load(std::memory_order_acquire);
+    // Unsigned subtraction makes the comparison correct across the 32-bit
+    // monotonic wrap.
+    if (static_cast<std::int32_t>(now_ms - deadline) < 0) {
+        return;
+    }
+
+    esp_err_t const err = esp_wifi_connect();
+    if (err != ESP_OK) {
+        ESP_LOGW(kTag, "station reconnect attempt failed: %s",
+                 esp_err_to_name(err));
+    }
+    std::uint32_t const delay =
+        station_retry_delay_ms_.load(std::memory_order_acquire);
+    station_retry_attempts_.fetch_add(1, std::memory_order_acq_rel);
+    station_retry_deadline_ms_.store(now_ms + delay, std::memory_order_release);
+    std::uint32_t next_delay = delay * 2U;
+    if (next_delay < delay || next_delay > kMaxStationRetryMs) {
+        next_delay = kMaxStationRetryMs;
+    }
+    station_retry_delay_ms_.store(next_delay, std::memory_order_release);
+    station_status_.store(StationStatus::connecting, std::memory_order_release);
+}
+
+void WifiRadio::service_station_retry_for_test(std::uint32_t now_ms) noexcept
+{
+    service_station_retry(now_ms);
+}
+
+std::uint32_t WifiRadio::station_retry_deadline_ms_for_test() const noexcept
+{
+    return station_retry_deadline_ms_.load(std::memory_order_acquire);
+}
+
+std::uint32_t WifiRadio::station_retry_attempts() const noexcept
+{
+    return station_retry_attempts_.load(std::memory_order_acquire);
+}
+
+std::chrono::milliseconds WifiRadio::station_retry_delay() const noexcept
+{
+    return std::chrono::milliseconds{
+        station_retry_delay_ms_.load(std::memory_order_acquire)};
+}
+
+void WifiRadio::retry_task_entry(void* arg) noexcept
+{
+    static_cast<WifiRadio*>(arg)->retry_run();
+}
+
+[[noreturn]] void WifiRadio::retry_run() noexcept
+{
+    for (;;) {
+        std::uint32_t const now = monotonic_ms();
+        service_station_retry(now);
+        std::uint32_t wait_ms = kStationRetryPollMs;
+        if (station_retry_pending_.load(std::memory_order_acquire)) {
+            std::uint32_t const deadline =
+                station_retry_deadline_ms_.load(std::memory_order_acquire);
+            std::uint32_t const remaining = deadline - now;
+            wait_ms = remaining < kStationRetryPollMs ? remaining
+                                                      : kStationRetryPollMs;
+        }
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait_ms));
+    }
 }
 
 void WifiRadio::disarm_ap_monitor() noexcept
@@ -541,6 +687,7 @@ esp_err_t WifiRadio::start_station(StationConfig const& config) noexcept
     }
     station_disconnect_reason_.store(0, std::memory_order_release);
     station_status_.store(StationStatus::connecting, std::memory_order_release);
+    clear_station_retry();
     ESP_LOGI(kTag, "station connecting to '%s'", config.ssid.data());
     return ESP_OK;
 }
@@ -578,6 +725,7 @@ esp_err_t WifiRadio::reconfigure_station(StationConfig const& config) noexcept
 
     // The driver is already running in APSTA, so only the station config and
     // its connection change; the AP is left untouched.
+    clear_station_retry();
     wifi_config_t wifi_config;
     make_station_config(config, wifi_config);
     esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
@@ -620,6 +768,7 @@ esp_err_t WifiRadio::stop_station() noexcept
             std::abort();
         }
         station_enabled_ = InterfaceState::inactive;
+        clear_station_retry();
         err = apply_interfaces(std::nullopt, std::nullopt,
                                ap_enabled_ == InterfaceState::active);
         if (err != ESP_OK) {

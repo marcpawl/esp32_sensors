@@ -562,6 +562,123 @@ TEST_CASE("espidfcpp WifiRadio: a deliberate leave is not a dropout",
     TEST_ASSERT_EQUAL_UINT8(0, snapshot.disconnect_reason);
 }
 
+TEST_CASE("espidfcpp WifiRadio: station reconnect backs off",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    auto const connects_after_start = thermo::wifi_stub::state().connect_calls;
+
+    radio.handle_wifi_event_for_test(WIFI_EVENT_STA_DISCONNECTED, 15);
+    TEST_ASSERT_EQUAL_UINT32(0, radio.station_retry_attempts());
+    TEST_ASSERT_EQUAL_INT(
+        1000, static_cast<int>(radio.station_retry_delay().count()));
+    std::uint32_t const first_deadline =
+        radio.station_retry_deadline_ms_for_test();
+
+    radio.service_station_retry_for_test(first_deadline - 1);
+    TEST_ASSERT_EQUAL_UINT32(connects_after_start,
+                             thermo::wifi_stub::state().connect_calls);
+    TEST_ASSERT_EQUAL_UINT32(0, radio.station_retry_attempts());
+
+    radio.service_station_retry_for_test(first_deadline);
+    TEST_ASSERT_EQUAL_UINT32(connects_after_start + 1,
+                             thermo::wifi_stub::state().connect_calls);
+    TEST_ASSERT_EQUAL_UINT32(1, radio.station_retry_attempts());
+    TEST_ASSERT_EQUAL_INT(
+        2000, static_cast<int>(radio.station_retry_delay().count()));
+    std::uint32_t const second_deadline =
+        radio.station_retry_deadline_ms_for_test();
+    TEST_ASSERT_EQUAL_UINT32(first_deadline + 1000, second_deadline);
+
+    radio.service_station_retry_for_test(second_deadline);
+    TEST_ASSERT_EQUAL_UINT32(2, radio.station_retry_attempts());
+    TEST_ASSERT_EQUAL_INT(
+        4000, static_cast<int>(radio.station_retry_delay().count()));
+}
+
+TEST_CASE("espidfcpp WifiRadio: station reconnect delay caps",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    radio.handle_wifi_event_for_test(WIFI_EVENT_STA_DISCONNECTED, 15);
+
+    for (int step = 0; step < 8; ++step) {
+        radio.service_station_retry_for_test(
+            radio.station_retry_deadline_ms_for_test());
+    }
+    TEST_ASSERT_EQUAL_UINT32(8, radio.station_retry_attempts());
+    TEST_ASSERT_EQUAL_INT(
+        30'000, static_cast<int>(radio.station_retry_delay().count()));
+}
+
+TEST_CASE("espidfcpp WifiRadio: got-IP resets the reconnect backoff",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    radio.handle_wifi_event_for_test(WIFI_EVENT_STA_DISCONNECTED, 15);
+    radio.service_station_retry_for_test(
+        radio.station_retry_deadline_ms_for_test());
+    TEST_ASSERT_EQUAL_UINT32(1, radio.station_retry_attempts());
+
+    thermo::wifi_stub::deliver_station_got_ip(192, 168, 1, 50);
+    radio.handle_ip_event_for_test(192, 168, 1, 50);
+    TEST_ASSERT_EQUAL_UINT32(0, radio.station_retry_attempts());
+    TEST_ASSERT_EQUAL_INT(
+        0, static_cast<int>(radio.station_retry_delay().count()));
+
+    // The next dropout starts from the first interval again.
+    radio.handle_wifi_event_for_test(WIFI_EVENT_STA_DISCONNECTED, 15);
+    TEST_ASSERT_EQUAL_INT(
+        1000, static_cast<int>(radio.station_retry_delay().count()));
+}
+
+TEST_CASE("espidfcpp WifiRadio: an explicit start cancels the backoff",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    radio.handle_wifi_event_for_test(WIFI_EVENT_STA_DISCONNECTED, 15);
+    std::uint32_t const deadline = radio.station_retry_deadline_ms_for_test();
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    auto const connects = thermo::wifi_stub::state().connect_calls;
+    radio.service_station_retry_for_test(deadline);
+    TEST_ASSERT_EQUAL_UINT32(connects,
+                             thermo::wifi_stub::state().connect_calls);
+    TEST_ASSERT_EQUAL_UINT32(0, radio.station_retry_attempts());
+}
+
+TEST_CASE("espidfcpp WifiRadio: a deliberate leave arms no backoff",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    thermo::wifi_stub::deliver_station_got_ip(192, 168, 1, 51);
+    radio.handle_ip_event_for_test(192, 168, 1, 51);
+
+    radio.handle_wifi_event_for_test(WIFI_EVENT_STA_DISCONNECTED,
+                                     WIFI_REASON_ASSOC_LEAVE);
+    TEST_ASSERT_EQUAL_UINT32(0, radio.station_retry_attempts());
+    TEST_ASSERT_EQUAL_UINT32(0, radio.station_retry_deadline_ms_for_test());
+    auto const connects = thermo::wifi_stub::state().connect_calls;
+    radio.service_station_retry_for_test(0);
+    TEST_ASSERT_EQUAL_UINT32(connects,
+                             thermo::wifi_stub::state().connect_calls);
+}
+
 TEST_CASE("espidfcpp WifiRadio: destruction without init touches no driver",
           "[espidfcpp_wifi]")
 {
