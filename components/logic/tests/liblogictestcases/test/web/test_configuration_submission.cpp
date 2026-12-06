@@ -54,7 +54,7 @@ HttpRequest request_with(
     for (const auto& [name, value] : fields) {
         HttpField field;
         field.name.assign(name);
-        field.value.assign(value);
+        field.value = value;
         request.fields.push_back(field);
     }
     return request;

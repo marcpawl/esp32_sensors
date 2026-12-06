@@ -93,6 +93,16 @@ HttpResponse fields(HttpHandlerContext<kBody>& ctx)
     return {.status = HttpStatus::kOk, .content_type = "text/plain"};
 }
 
+// Reports the length of field "x" and the truncation flag, without echoing a
+// value that would not fit the small response buffer.
+HttpResponse long_value(HttpHandlerContext<kBody>& ctx)
+{
+    const auto x = ctx.request.find_field("x");
+    ctx.body.append(x && x->size() == 1000 ? "len=1000" : "len=bad");
+    ctx.body.append(ctx.request.fields_truncated ? " t=1" : " t=0");
+    return {.status = HttpStatus::kOk, .content_type = "text/plain"};
+}
+
 // Always answers with a server-side failure and no body: the server must send
 // the status text as the body instead of an empty response.
 HttpResponse unavailable(HttpHandlerContext<kBody>&)
@@ -591,6 +601,25 @@ TEST_CASE("http_server: POST form fields are decoded", "[http_server]")
                              std::string(response.body).c_str());
 }
 
+TEST_CASE("http_server: a value longer than the old field cap is kept",
+          "[http_server]")
+{
+    std::string storage;
+    RawResponse response;
+    const std::uint16_t port = prepare([](Server& srv) {
+        TEST_ASSERT_EQUAL(ESP_OK, srv.register_route("/p", long_value));
+    });
+    const std::string body = "x=" + std::string(1000, 'v');
+    const std::string request =
+        "POST /p HTTP/1.1\r\nHost: t\r\n"
+        "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " +
+        std::to_string(body.size()) + "\r\n\r\n" + body;
+    round_trip(port, request, storage, response);
+    TEST_ASSERT_EQUAL_INT(200, response.status);
+    TEST_ASSERT_EQUAL_STRING("len=1000 t=0",
+                             std::string(response.body).c_str());
+}
+
 TEST_CASE("http_server: POST content type ignores parameters and case",
           "[http_server]")
 {
@@ -693,7 +722,7 @@ TEST_CASE("http_server: too many fields are reported, not fatal",
                              std::string(response.body).c_str());
 }
 
-TEST_CASE("http_server: an over-long field value is dropped, not fatal",
+TEST_CASE("http_server: an over-long field name is dropped, not fatal",
           "[http_server]")
 {
     std::string storage;
@@ -702,8 +731,8 @@ TEST_CASE("http_server: an over-long field value is dropped, not fatal",
         TEST_ASSERT_EQUAL(ESP_OK, srv.register_route("/f", echo));
     });
     round_trip(port,
-               "GET /f?x=" + std::string(kMaxHttpFieldValue + 1, 'v') +
-                   "&y=1 HTTP/1.1\r\nHost: t\r\n\r\n",
+               "GET /f?" + std::string(kMaxHttpFieldName + 1, 'n') +
+                   "=v&y=1 HTTP/1.1\r\nHost: t\r\n\r\n",
                storage, response);
     TEST_ASSERT_EQUAL_INT(200, response.status);
     TEST_ASSERT_EQUAL_STRING("GET /f n=1 t=1 b=",

@@ -48,10 +48,18 @@ using thermo::utility::static_vector;
 // answered with 413 Content Too Large *before* the body is read.
 inline constexpr std::size_t kMaxHttpBodyBytes = 1024;
 
-// Largest single form field name / value retained; longer fields are dropped
-// (the request is still dispatched — see `HttpRequest::fields_truncated`).
+// Largest single form field name retained; a longer name drops the field and
+// sets `fields_truncated` (the request is still dispatched).
 inline constexpr std::size_t kMaxHttpFieldName = 32;
-inline constexpr std::size_t kMaxHttpFieldValue = 128;
+
+// Largest total decoded form-value bytes retained per request. Values borrow
+// from this arena instead of each reserving the largest possible value, so one
+// long field (a destination URL) does not cost every field. It is at least the
+// body capacity, and URL decoding never expands, so a body that fits always
+// decodes into it.
+inline constexpr std::size_t kMaxHttpFormBytes = 4096;
+static_assert(kMaxHttpFormBytes >= kMaxHttpBodyBytes,
+              "the form arena must hold any accepted request body");
 
 // Largest number of form fields retained per request.
 inline constexpr std::size_t kMaxHttpFormFields = 16;
@@ -96,18 +104,15 @@ enum class HttpMethod : std::uint8_t {
 
 // One submitted name/value pair, both URL-decoded (`%XX`, and `+` as space).
 using HttpFieldName = static_string<kMaxHttpFieldName>;
-using HttpFieldValue = static_string<kMaxHttpFieldValue>;
 
 struct HttpField {
     HttpFieldName name;
-    HttpFieldValue value;
+    // Borrowed from the server's per-request form arena; valid only for the
+    // duration of the handler call, like `HttpRequest::body`.
+    std::string_view value{};
 
-    // Compares both halves by content.
-    //
-    // Defaulting works because `static_string` compares by content rather than
-    // by capacity, so two fields are equal exactly when their names and values
-    // are. (Before `static_string` had comparison operators this `= default`
-    // was implicitly *deleted*, and comparing two fields did not compile.)
+    // Compares both halves by content: the name through `static_string`, the
+    // value through `string_view`.
     [[nodiscard]] friend bool operator==(HttpField const&,
                                          HttpField const&) noexcept = default;
 };
@@ -136,12 +141,12 @@ struct HttpRequest {
     // application/x-www-form-urlencoded body for POST.
     //
     // Duplicates are kept in submission order (`find_field()` returns the
-    // first). At most `kMaxHttpFormFields` fields are retained, and a field
-    // whose name or value is longer than `kMaxHttpFieldName` /
-    // `kMaxHttpFieldValue` is dropped; either way `fields_truncated` is set and
-    // the request is still dispatched. A malformed POST body (an invalid `%`
-    // escape, or a Content-Type other than a form) is rejected before the
-    // handler runs (400 / 415).
+    // first). At most `kMaxHttpFormFields` fields are retained; a field is
+    // dropped when its name exceeds `kMaxHttpFieldName` or the decoded values
+    // exceed the request's `kMaxHttpFormBytes` arena. Either way
+    // `fields_truncated` is set and the request is still dispatched. A
+    // malformed POST body (an invalid `%` escape, or a Content-Type other than
+    // a form) is rejected before the handler runs (400 / 415).
     HttpFields fields{};
 
     // A submitted field was dropped (too many fields, or a name/value that did
@@ -159,8 +164,7 @@ struct HttpRequest {
         for (const HttpField& field : fields) {
             if (std::string_view(field.name.c_str(), field.name.size()) ==
                 name) {
-                return std::string_view(field.value.c_str(),
-                                        field.value.size());
+                return field.value;
             }
         }
         return std::nullopt;

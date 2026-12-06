@@ -20,6 +20,7 @@
 #include <array>
 #include <charconv>
 #include <optional>
+#include <span>
 #include <string_view>
 
 #include <cassert>
@@ -169,57 +170,61 @@ void make_status_line(static_string<kMaxStatusLine>& out,
 }
 
 enum class DecodeResult : std::uint8_t {
-    kDecoded,    // `out` holds the decoded text.
-    kTooLong,    // The text does not fit in `out`.
+    kDecoded,    // `text` holds the decoded characters.
+    kTooLong,    // The text does not fit the destination buffer.
     kMalformed,  // A '%' escape is truncated or not hexadecimal.
+};
+
+struct DecodedText {
+    std::string_view text{};
+    DecodeResult result = DecodeResult::kDecoded;
 };
 
 // Decodes one `application/x-www-form-urlencoded` component ("a+b%21" ->
 // "a b!") into `out`. With `plus_as_space == false` (query strings), '+' is
-// kept literally. Never aborts: failures are reported through the result.
-template<std::size_t FieldCapacity>
-[[nodiscard]] DecodeResult url_decode(
-    std::string_view in, bool plus_as_space,
-    static_string<FieldCapacity>& out) noexcept
+// kept literally. Never aborts and never writes past `capacity`: failures are
+// reported through the result.
+[[nodiscard]] DecodedText url_decode(std::string_view in, bool plus_as_space,
+                                     char* out, std::size_t capacity) noexcept
 {
-    out.clear();
     // A component can never decode to more characters than it has bytes.
-    if (in.size() > FieldCapacity) {
-        return DecodeResult::kTooLong;
+    if (in.size() > capacity) {
+        return {{}, DecodeResult::kTooLong};
     }
+    std::size_t length = 0;
     for (std::size_t i = 0; i < in.size(); ++i) {
         const char c = in[i];
         if (c == '%') {
             if (i + 2 >= in.size()) {
-                out.clear();
-                return DecodeResult::kMalformed;  // Truncated escape.
+                return {{}, DecodeResult::kMalformed};  // Truncated escape.
             }
             const int hi = hex_digit(in[i + 1]);
             const int lo = hex_digit(in[i + 2]);
             if (hi < 0 || lo < 0) {
-                out.clear();
-                return DecodeResult::kMalformed;
+                return {{}, DecodeResult::kMalformed};
             }
-            out.push_back(static_cast<char>((hi << 4) | lo));
+            out[length++] = static_cast<char>((hi << 4) | lo);
             i += 2;
         } else {
-            out.push_back(c == '+' && plus_as_space ? ' ' : c);
+            out[length++] = c == '+' && plus_as_space ? ' ' : c;
         }
     }
-    return DecodeResult::kDecoded;
+    return {std::string_view(out, length), DecodeResult::kDecoded};
 }
 
-// Parses "name=value&name=value..." into `fields`.
+// Parses "name=value&name=value..." into `fields`, storing the decoded values
+// in `arena`.
 //
 // * A pair without '=' is skipped (malformed, but not fatal).
-// * A field larger than its storage, and every field past `kMaxHttpFormFields`,
-//   is dropped and sets `truncated`; the request is still dispatched with the
-//   fields that did fit.
+// * A field whose name is too long, or whose value does not fit the remaining
+//   arena, and every field past `kMaxHttpFormFields`, is dropped and sets
+//   `truncated`; the request is still dispatched with the fields that fit.
 // * Any malformed '%' escape makes the whole form invalid (returns false).
 [[nodiscard]] bool parse_form(std::string_view data, bool plus_as_space,
-                              HttpFields& fields, bool& truncated) noexcept
+                              HttpFields& fields, bool& truncated,
+                              std::span<char> arena) noexcept
 {
-    HttpField field{};
+    std::size_t used = 0;
     std::size_t pos = 0;
     while (pos < data.size()) {
         std::size_t end = data.find('&', pos);
@@ -242,20 +247,35 @@ template<std::size_t FieldCapacity>
             continue;
         }
 
-        const DecodeResult name_result =
-            url_decode(pair.substr(0, eq), plus_as_space, field.name);
-        const DecodeResult value_result =
-            url_decode(pair.substr(eq + 1), plus_as_space, field.value);
-        if (name_result == DecodeResult::kMalformed ||
-            value_result == DecodeResult::kMalformed) {
+        char name_buffer[kMaxHttpFieldName + 1];
+        const DecodedText name = url_decode(pair.substr(0, eq), plus_as_space,
+                                            name_buffer, kMaxHttpFieldName);
+        if (name.result == DecodeResult::kMalformed) {
             return false;
         }
-        if (name_result == DecodeResult::kTooLong ||
-            value_result == DecodeResult::kTooLong) {
+        if (name.result == DecodeResult::kTooLong) {
             truncated = true;
             continue;
         }
+        // `static_string::assign()` takes a NUL-terminated string, and the
+        // decoded name fits by the check above.
+        name_buffer[name.text.size()] = '\0';
+        const DecodedText value =
+            url_decode(pair.substr(eq + 1), plus_as_space, arena.data() + used,
+                       arena.size() - used);
+        if (value.result == DecodeResult::kMalformed) {
+            return false;
+        }
+        if (value.result == DecodeResult::kTooLong) {
+            truncated = true;
+            continue;
+        }
+
+        HttpField field;
+        field.name.assign(name_buffer);
+        field.value = value.text;
         fields.push_back(field);
+        used += value.text.size();
     }
     return true;
 }
@@ -576,8 +596,8 @@ esp_err_t HttpServer<BodyCapacity>::serve(httpd_req_t* req) noexcept
             const std::string_view query(
                 question + 1,
                 static_cast<std::size_t>(query_end - (question + 1)));
-            if (!parse_form(query, /*plus_as_space=*/false, fields,
-                            truncated)) {
+            if (!parse_form(query, /*plus_as_space=*/false, fields, truncated,
+                            ctx.form)) {
                 return send_error(req, HttpStatus::kBadRequest);
             }
         }
@@ -601,7 +621,7 @@ esp_err_t HttpServer<BodyCapacity>::serve(httpd_req_t* req) noexcept
             }
         }
         if (!parse_form(std::string_view(body_data, received),
-                        /*plus_as_space=*/true, fields, truncated)) {
+                        /*plus_as_space=*/true, fields, truncated, ctx.form)) {
             return send_error(req, HttpStatus::kBadRequest);
         }
     }

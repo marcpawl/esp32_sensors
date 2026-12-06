@@ -193,35 +193,35 @@ TEST_CASE("http_server_types: a default request is a GET with no fields",
     TEST_ASSERT_FALSE(request.fields_truncated);
 }
 
-TEST_CASE("http_server_types: fields are fixed-capacity", "[http_server_types]")
+TEST_CASE("http_server_types: fields share one decoded arena",
+          "[http_server_types]")
 {
     HttpField field{"name", "value"};
     TEST_ASSERT_EQUAL_UINT(kMaxHttpFieldName, field.name.capacity());
-    TEST_ASSERT_EQUAL_UINT(kMaxHttpFieldValue, field.value.capacity());
     TEST_ASSERT_EQUAL_UINT(kMaxHttpFormFields, HttpFields::capacity());
+    // The arena covers any accepted body, so a long value never costs the
+    // other fields their storage.
+    static_assert(kMaxHttpFormBytes >= kMaxHttpBodyBytes);
 }
 
 TEST_CASE("http_server_types: HttpField compares by content",
           "[http_server_types]")
 {
-    // `operator==` is `= default`, which is only meaningful because
-    // `static_string` compares by content: three different buffers holding the
-    // same text must compare equal, and one differing character must not.
-    // (Braced arguments are avoided: the commas inside them would split the
-    // Unity macro's arguments.)
+    // The name compares through `static_string`, the value through
+    // `string_view`; both compare content, not buffers.
     const HttpField expected_name{"a", "1"};
     TEST_ASSERT_TRUE(HttpField("a", "1") == expected_name);
     TEST_ASSERT_FALSE(HttpField("b", "1") == expected_name);
     TEST_ASSERT_FALSE(HttpField("a", "2") == expected_name);
     TEST_ASSERT_FALSE(expected_name == HttpField("a", "2"));
 
-    // A content comparison, not a buffer comparison: the same text appended in
-    // pieces compares equal to one built from literals.
+    // The same text built from pieces compares equal to one built from
+    // literals.
+    char value_buffer[] = "value";
     HttpField built;
     TEST_ASSERT_TRUE(built.name.try_append("na", 2));
     TEST_ASSERT_TRUE(built.name.try_append("me", 2));
-    TEST_ASSERT_TRUE(built.value.try_append("val", 3));
-    TEST_ASSERT_TRUE(built.value.try_append("ue", 2));
+    built.value = std::string_view(value_buffer, 5);
     const HttpField reference{"name", "value"};
     TEST_ASSERT_TRUE(built == reference);
 }

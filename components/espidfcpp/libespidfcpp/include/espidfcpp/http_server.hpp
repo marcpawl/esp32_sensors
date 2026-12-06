@@ -171,13 +171,14 @@ class HttpServer {
     using ContentType = static_string<64>;
 
     // Everything one request needs: the normalized path, the decoded request
-    // (including its field vector), the raw body buffer, and the response
-    // buffer. The slot claims it once in start() and reuses it for every
-    // request (the server handles one request at a time), so request handling
-    // never allocates.
+    // (including its field vector), the raw body buffer, the arena the decoded
+    // field values point into, and the response buffer. The slot claims it once
+    // in start() and reuses it for every request (the server handles one
+    // request at a time), so request handling never allocates.
     struct RequestContext {
         std::array<char, kMaxHttpUrl> path{};
         std::array<std::byte, kMaxHttpBodyBytes> body{};
+        std::array<char, kMaxHttpFormBytes> form{};
         HttpRequest request{};
         static_string<BodyCapacity> response{};
         httpd_req_t* req = nullptr;
