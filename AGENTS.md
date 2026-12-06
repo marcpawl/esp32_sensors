@@ -40,6 +40,8 @@ own grouping directory as well as `components/`.
   built ESP32 application (default: the current directory; from the
   repository root, name a project such as `mcgowan`).
 - CLion setup and the merged compilation database are in the `clion` skill.
+- Plans live in `doc/plans/` and completed plans move to `doc/plans/archive/`;
+  the `interview` skill defines their naming, contents, and upkeep.
 
 ## Testing
 
