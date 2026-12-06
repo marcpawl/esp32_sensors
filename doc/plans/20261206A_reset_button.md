@@ -252,29 +252,29 @@ compiles with the new driver call.
 
 ### Bucket 5 — Integrate the gesture into Configure mode
 
-- [ ] In `components/logic/liblogic/src/application.cpp`, include
+- [x] In `components/logic/liblogic/src/application.cpp`, include
   `logic/reset_gesture.hpp` and `espidfcpp/nvs.hpp` normally, and
   `nvs_flash.h` behind the repository's diagnostic pragmas.
-- [ ] Extract the existing 500 ms debounce into a named
+- [x] Extract the existing 500 ms debounce into a named
   `constexpr std::chrono::milliseconds kBootDebounceDelay{500}` used by
   `initialize_state()`, and add
   `constexpr std::chrono::milliseconds kResetHoldTime =
   std::chrono::seconds{10} - kBootDebounceDelay` (9.5 s).
-- [ ] At the top of `Application::configure_state()`, record the start
+- [x] At the top of `Application::configure_state()`, record the start
   time, construct a `ResetGesture{kResetHoldTime}`, and call
   `start(board_.reset_button().read() == SwitchState::kOn, start)`.
-- [ ] Replace the existing unconditional
+- [x] Replace the existing unconditional
   `led_task_.set_state(LedState::kConfig)` at the top of
   `configure_state()` with a gesture-aware expression: `kConfig_reset`
   while `active()`, otherwise `kConfig`. There is no later `kConfig`
   assignment to replace.
-- [ ] At the end of `initialize_state()`, after `update_mode()`, if
+- [x] At the end of `initialize_state()`, after `update_mode()`, if
   `mode_ == Mode::kConfigure` and
   `board_.reset_button().read() == SwitchState::kOn`, set
   `LedState::kConfig_reset`, so the reset indication covers the tail of
   the boot debounce as well as the rest of the hold. `configure_state()`
   re-asserts it from the gesture.
-- [ ] Call `update()` at the setup checkpoints before the loop (after
+- [x] Call `update()` at the setup checkpoints before the loop (after
   `wait_until_ap_ready()` and after `http_server_.start()`) as well as
   in the loop, so a release during setup is observed before the 9.5 s
   deadline. The first checkpoint can never return `kReset`, because no
@@ -286,11 +286,11 @@ compiles with the new driver call.
   Use
   `std::chrono::duration_cast<std::chrono::milliseconds>(
   std::chrono::steady_clock::now().time_since_epoch())` for timestamps.
-- [ ] In the existing 200 ms loop, sample the button and call `update()`
+- [x] In the existing 200 ms loop, sample the button and call `update()`
   first. If it returns `kReset`, run the reset sequence below;
   otherwise set the LED state from `active()` and then run the existing
   `reboot_requested()` and mode-change checks unchanged.
-- [ ] On `kReset`, run this sequence and abort on any failure:
+- [x] On `kReset`, run this sequence and abort on any failure:
   1. set `kConfig_reset` and log the request;
   2. `configuration_web.cancel_test()`;
   3. `http_server_.stop()`; abort unless it returns `ESP_OK`;
@@ -299,7 +299,7 @@ compiles with the new driver call.
   6. `espidfcpp::Nvs<espidfcpp::NvsMode::ReadWrite>::deinit_nvs_flash()`;
   7. `nvs_flash_erase()`;
   8. `logic::reboot()`.
-- [ ] Do not change Run mode, Off mode, or the normal save/reboot path.
+- [x] Do not change Run mode, Off mode, or the normal save/reboot path.
 
 The timer starts at `configure_state()` entry, as agreed, but the
 required hold inside Configure mode is 9.5 s because the 500 ms boot
@@ -378,3 +378,14 @@ Then flash and run the on-target check for Bucket 6.
 - **Resolution:** the call sits immediately after a successful
   `esp_wifi_init()` and before the driver starts or is configured; the
   Bucket 4 text and the ordering assertion are corrected.
+
+### Bucket 5 — LED refresh at the setup checkpoints
+
+- **What changed:** the implementation also sets the LED from
+  `active()` after each setup checkpoint, not only at entry and in the
+  loop.
+- **Why:** a release during the AP wait is observed at the checkpoint;
+  without the refresh the LED would stay `kConfig_reset` until the first
+  loop iteration.
+- **Resolution:** the checkpoint refreshes are added. They do not change
+  the reset decision, only how quickly the indication reflects a cancel.
