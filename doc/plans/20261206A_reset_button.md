@@ -168,9 +168,9 @@ active-high wiring.
 
 ### Bucket 3 — Pure hold gesture state machine
 
-- [ ] Add a header-only, ESP-IDF-free
+- [x] Add a header-only, ESP-IDF-free
   `components/logic/liblogic/include/logic/reset_gesture.hpp`.
-- [ ] Provide `enum class ResetGestureAction : std::uint8_t { kNone,
+- [x] Provide `enum class ResetGestureAction : std::uint8_t { kNone,
   kReset }` and a `ResetGesture` class with this behaviour:
   - The required hold duration is injected through the constructor
     (no hard-coded 10 s), so the application can pass 9.5 s while the
@@ -193,9 +193,9 @@ active-high wiring.
     once and moves to a terminal done state.
   - `active()` is true while counting or armed; `armed()` is true only
     while armed.
-- [ ] List the header in the `target_sources` header set in
+- [x] List the header in the `target_sources` header set in
   `components/logic/liblogic/CMakeLists.txt`.
-- [ ] Add `components/logic/tests/liblogictestcases/test_reset_gesture.cpp`
+- [x] Add `components/logic/tests/liblogictestcases/test_reset_gesture.cpp`
   and include it in `test_srcs` in that test project's `CMakeLists.txt`.
 
 Host tests must cover:
