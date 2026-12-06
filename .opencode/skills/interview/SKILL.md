@@ -75,8 +75,9 @@ Example: `20261206A_config_sensors.md`.
 - The ordered buckets as checkboxes, each with its definition of done.
 - An empty `## Deviations` section at the end.
 
-If the plan is revised before implementation — after a critique, for
-example — record what changed and why under `## Deviations`.
+A critique revises the plan itself. Edit the plan in place before
+implementation starts; `## Deviations` is only for drift once the buckets
+are being implemented.
 
 ## 5. Work one bucket at a time
 
@@ -95,16 +96,16 @@ Do not continue from one bucket to the next without the user's go-ahead.
 
 ### Deviations
 
-The plan is the agreement. When the work no longer matches it, append an
-entry to `## Deviations` with:
+The plan is the agreement. Once implementation has started, append an entry
+to `## Deviations` whenever the work or the plan moves away from it, with:
 
 - the bucket;
 - what changed;
 - why it changed;
 - how it was resolved.
 
-Any edit to the buckets counts — adding, removing, reordering, or rewording
-one — not only work that diverges while it is executed.
+Any edit to the buckets during implementation counts — adding, removing,
+reordering, or rewording one — not only work that diverges as it runs.
 
 Commit plan edits with the bucket that caused them, so the drift is tracked
 next to the code change.
