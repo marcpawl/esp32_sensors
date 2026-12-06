@@ -38,6 +38,8 @@ own grouping directory as well as `components/`.
 - Flash and monitor with `./scripts/dev.py flash`; the host `/dev` tree is
   mounted into the container.
 - CLion setup and the merged compilation database are in the `clion` skill.
+- Plans live in `doc/plans/` and completed plans move to `doc/plans/archive/`;
+  the `interview` skill defines their naming, contents, and upkeep.
 
 ## Testing
 
