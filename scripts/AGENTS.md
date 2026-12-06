@@ -83,9 +83,15 @@ Behaviour the help text does not explain:
   `finally` so no process is left holding the USB device. A session whose
   gdb port 3333 is already listening is refused before the USB device is
   touched, and a failed flash prints `_serial_conflict_hint()`.
-- `flash`, `monitor`, and `menuconfig` pass `ESP32_PORT` to `idf.py` as
-  `-p`. With both board USB ports plugged in, autodetection can select the
-  USB-JTAG port and fail to flash.
+- `flash` and `monitor` take an optional directory and search it
+  recursively for one built ESP32 application, defaulting to the caller's
+  working directory. With none there, the search climbs to the enclosing
+  ESP-IDF project and stops, so an unbuilt project never selects a
+  sibling's binary. Several matches are listed and the command exits 1;
+  `linux` and analyzer build trees never count, and the chosen ELF is
+  printed. Both pass `ESP32_PORT` to `idf.py` as `-p`, as does
+  `menuconfig`: with both board USB ports plugged in, autodetection can
+  select the USB-JTAG port and fail to flash.
 - `build`, `test-linux`, `test-esp32`, and `clang-tidy` fetch missing
   submodules first.
 - `build` and the test commands take directories only. `format`,
