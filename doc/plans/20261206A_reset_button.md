@@ -226,25 +226,26 @@ the suite still builds for the chip target.
 
 ### Bucket 4 — Keep Wi-Fi credentials in RAM only
 
-- [ ] In `components/espidfcpp/libespidfcpp/src/wifi.cpp`, call
-  `esp_wifi_set_storage(WIFI_STORAGE_RAM)` before `esp_wifi_init()` in
-  `WifiRadio::init()`. Log and abort on failure, matching the existing
-  init-error policy. Call it on every `init()` that reaches
-  `esp_wifi_init()` (including after a `deinit`), not only on the first
-  process initialisation, and confirm on the chip that the driver
-  accepts the repeated call; the host stub cannot prove that.
-- [ ] Mirror `wifi_storage_t` and its `WIFI_STORAGE_FLASH` /
+- [x] In `components/espidfcpp/libespidfcpp/src/wifi.cpp`, call
+  `esp_wifi_set_storage(WIFI_STORAGE_RAM)` after `esp_wifi_init()` and
+  before the driver is started or configured in `WifiRadio::init()`. Log
+  and abort on failure, matching the existing init-error policy. Call it
+  on every `init()` that reaches `esp_wifi_init()` (including after a
+  `deinit`), not only on the first process initialisation, and confirm
+  on the chip that the driver accepts the repeated call; the host stub
+  cannot prove that.
+- [x] Mirror `wifi_storage_t` and its `WIFI_STORAGE_FLASH` /
   `WIFI_STORAGE_RAM` values in the host fake in
   `components/hal/hal_stub/include/esp_wifi.h`, and declare
   `esp_wifi_set_storage` there.
-- [ ] Record `set_storage_calls`, the last requested `wifi_storage_t`,
+- [x] Record `set_storage_calls`, the last requested `wifi_storage_t`,
   `set_storage_order`, and `init_order` in `thermo::wifi_stub::State` in
   `components/hal/hal_stub/include/hal_stub/esp_wifi_stub.hpp`, implement
   the call in `components/hal/hal_stub/wifi_driver_stub.cpp`, and reset
   them in the stub's `reset()`.
-- [ ] Extend the Wi-Fi wrapper cases in `src/test_wifi.cpp` that already
+- [x] Extend the Wi-Fi wrapper cases in `src/test_wifi.cpp` that already
   drive `WifiRadio::init()` to assert storage is requested with
-  `WIFI_STORAGE_RAM` and that `set_storage_order < init_order`.
+  `WIFI_STORAGE_RAM` and that `init_order < set_storage_order`.
 
 **Definition of done:** the host Wi-Fi tests pass and the chip build
 compiles with the new driver call.
@@ -365,3 +366,15 @@ each commit. The focused commands are:
 Then flash and run the on-target check for Bucket 6.
 
 ## Deviations
+
+### Bucket 4 — `esp_wifi_set_storage()` ordering
+
+- **What changed:** the plan called `esp_wifi_set_storage()` before
+  `esp_wifi_init()`; the implementation calls it after, and the test
+  asserts `init_order < set_storage_order`.
+- **Why:** ESP-IDF documents `ESP_ERR_WIFI_NOT_INIT` for that call and
+  its own examples call it after `esp_wifi_init()`. The host fake would
+  accept either order, so the plan's order would only fail on the chip.
+- **Resolution:** the call sits immediately after a successful
+  `esp_wifi_init()` and before the driver starts or is configured; the
+  Bucket 4 text and the ordering assertion are corrected.

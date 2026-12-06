@@ -21,6 +21,7 @@ enum class DriverState : std::uint8_t { stopped = 0, started };
 struct State {
     std::uint32_t init_calls{};
     std::uint32_t deinit_calls{};
+    std::uint32_t set_storage_calls{};
     std::uint32_t set_mode_calls{};
     std::uint32_t start_calls{};
     std::uint32_t stop_calls{};
@@ -50,8 +51,11 @@ struct State {
     std::uint32_t start_order{};
     std::uint32_t set_ap_config_order{};
     std::uint32_t set_station_config_order{};
+    std::uint32_t set_storage_order{};
+    std::uint32_t init_order{};
 
     wifi_mode_t mode = WIFI_MODE_NULL;
+    wifi_storage_t storage = WIFI_STORAGE_FLASH;
     wifi_ap_config_t ap_config{};
     wifi_sta_config_t station_config{};
     esp_netif_ip_info_t ap_ip_info{};

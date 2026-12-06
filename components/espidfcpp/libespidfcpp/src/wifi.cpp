@@ -230,6 +230,15 @@ void WifiRadio::init() noexcept
             ESP_LOGE(kTag, "esp_wifi_init failed: %s", esp_err_to_name(err));
             abort();
         }
+        // Keep the credentials in RAM so the driver never writes a second
+        // copy to NVS; a factory erase must remove every stored copy. The
+        // driver requires this after esp_wifi_init().
+        err = esp_wifi_set_storage(WIFI_STORAGE_RAM);
+        if (err != ESP_OK) {
+            ESP_LOGE(kTag, "esp_wifi_set_storage failed: %s",
+                     esp_err_to_name(err));
+            abort();
+        }
         if (!event_handler_registered_) {
             err = esp_event_handler_register(WIFI_EVENT, ESP_EVENT_ANY_ID,
                                              &WifiRadio::wifi_event_handler,
