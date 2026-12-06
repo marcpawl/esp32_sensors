@@ -17,14 +17,16 @@
 #include "espidfcpp/switch.hpp"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "hal/pin_map.hpp"
 #include "unity.h"
 
 namespace {
 
-constexpr gpio_num_t kTestGpio = GPIO_NUM_5;
-// A second spare, output-capable pin, independent of the first and of the
-// board's assigned pins (1, 2, 4, 16, 17, 25, 34).
-constexpr gpio_num_t kTestGpio2 = GPIO_NUM_18;
+// The unit-test pins are named once in the shared pin map.
+constexpr gpio_num_t kTestGpio =
+    static_cast<gpio_num_t>(thermo::pins::test::kSoftSwitch1.as_int());
+constexpr gpio_num_t kTestGpio2 =
+    static_cast<gpio_num_t>(thermo::pins::test::kSoftSwitch2.as_int());
 constexpr TickType_t kSwitchIsrWaitTicks = pdMS_TO_TICKS(1000);
 constexpr TickType_t kNoSwitchIsrWaitTicks = pdMS_TO_TICKS(200);
 

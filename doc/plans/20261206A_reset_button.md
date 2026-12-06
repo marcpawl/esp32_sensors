@@ -91,14 +91,14 @@ cannot include `logic/pin_map.hpp` (layer 4), but they can include the
 shared `hal_common` map (`hal/pin_map.hpp`, layer 1), so the test pins
 belong there.
 
-- [ ] Add a clearly separated test-only group to
+- [x] Add a clearly separated test-only group to
   `components/hal/hal_common/include/hal/pin_map.hpp`:
   - `kSoftSwitch1{5}` and `kSoftSwitch2{18}`;
   - `kSoftLed1{6}` and `kSoftLed2{7}`.
   Put them in `thermo::pins::test`. Document them as spare,
   output-capable pins used only by the unit tests and never connected on
   physical or Wokwi hardware.
-- [ ] Do not add a converting constructor to `espidfcpp::Gpio`. It is a
+- [x] Do not add a converting constructor to `espidfcpp::Gpio`. It is a
   production strong type, and teaching it about `hal::Gpio` for a test
   would let two same-named pin types interconvert. Convert once at the
   test boundary instead:
@@ -108,9 +108,9 @@ belong there.
   ```
   `hal/pin_map.hpp` is reachable because `libespidfcpp` publicly requires
   `hal_common`.
-- [ ] Do not add the test pins to `BoardPins`, `wokwi/diagram.json`, or
+- [x] Do not add the test pins to `BoardPins`, `wokwi/diagram.json`, or
   the physical wiring documentation; they are a unit-test resource only.
-- [ ] Replace the hard-coded pins in the GPIO wrapper cases with the new
+- [x] Replace the hard-coded pins in the GPIO wrapper cases with the new
   constants:
   - `src/test_switch.cpp` uses
     `thermo::pins::test::kSoftSwitch1/2` instead of 5 and 18;
@@ -118,7 +118,7 @@ belong there.
     6 and 7;
   - `src/test_interrupt_handle.cpp` uses the switch pins for its two ISR
     sources, so it cannot drift from them.
-- [ ] Keep a `gpio_num_t` local only where the ESP-IDF API needs one, and
+- [x] Keep a `gpio_num_t` local only where the ESP-IDF API needs one, and
   derive it from the shared map with `as_int()` (the `hal::Gpio` type)
   rather than repeating the number. Where a case needs an
   `espidfcpp::Gpio` for the wrapper under test, build it from the same

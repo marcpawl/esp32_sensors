@@ -1,13 +1,14 @@
 // On-target tests for `espidfcpp::InterruptHandle`.
 //
-// These cases run only on the ESP32-S3. They install the real GPIO ISR
-// service, register a real handler, drive a GPIO from software, and wait on a
-// FreeRTOS semaphore. No HAL stub or fake driver is involved: the point is to
-// prove that `InterruptHandle`'s `gpio_isr_handler_remove()` call really
+// These cases run on both the ESP32-S3 and the host. They install the GPIO ISR
+// service, register a handler, drive a GPIO from software, and wait on a
+// FreeRTOS semaphore. On the chip the real driver is used; on `linux`
+// `hal_stub` supplies the mirrored API and a software ISR model. The point is
+// to prove that `InterruptHandle`'s `gpio_isr_handler_remove()` call really
 // unregisters the handler.
 //
-// GPIO 5 is a spare, output-capable pin. The board's assigned pins (1, 2, 4,
-// 16, 17, 25, 34) are all in use, and 5 avoids the strapping and USB pins.
+// The pins are the spare, output-capable ones named in the shared test pin
+// map, so they stay clear of the board's assigned pins.
 
 #include <cstdint>
 #include <optional>
@@ -18,14 +19,16 @@
 #include "espidfcpp/interrupt_handle.hpp"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
+#include "hal/pin_map.hpp"
 #include "unity.h"
 
 namespace {
 
-constexpr gpio_num_t kTestGpio = GPIO_NUM_5;
-// A second spare, output-capable pin, independent of the first and of the
-// board's assigned pins (1, 2, 4, 16, 17, 25, 34), for the independence case.
-constexpr gpio_num_t kTestGpio2 = GPIO_NUM_18;
+// The unit-test pins are named once in the shared pin map.
+constexpr gpio_num_t kTestGpio =
+    static_cast<gpio_num_t>(thermo::pins::test::kSoftSwitch1.as_int());
+constexpr gpio_num_t kTestGpio2 =
+    static_cast<gpio_num_t>(thermo::pins::test::kSoftSwitch2.as_int());
 constexpr TickType_t kIsrWaitTicks = pdMS_TO_TICKS(1000);
 constexpr TickType_t kNoIsrWaitTicks = pdMS_TO_TICKS(200);
 
