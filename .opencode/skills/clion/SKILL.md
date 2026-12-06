@@ -156,7 +156,7 @@ project to discover, and intentionally has no configuration.
 | `*_build` CMake configurations (four) | CMake | Build one subproject via its root aggregate target; see the verified-reality note above for why they do not index sources |
 | Build firmware (container) | `scripts/dev.py build` | builds every subproject |
 | `Build <component> component` (five) | `scripts/dev.py build components/<name>` | builds every project under one component; no config for header-only `sml` |
-| Flash & monitor (container) | `scripts/dev.py flash` | `idf.py -C mcgowan -B mcgowan/build_esp32s3 -p $ESP32_PORT flash monitor` (default `/dev/ttyUSB0`) |
+| Flash & monitor (container) | `scripts/dev.py flash mcgowan` | `idf.py -C mcgowan -B mcgowan/build_esp32s3 -p $ESP32_PORT flash monitor` (default `/dev/ttyUSB0`) |
 | Host unit tests (container) | `scripts/dev.py test-linux` | runs every discovered host test suite in platform-layer order, or those in/under a directory argument |
 | clang-format check (container) | `scripts/dev.py format-check` | `clang-format --dry-run --Werror` |
 | menuconfig (container) | `scripts/dev.py menuconfig` | Kconfig UI |
