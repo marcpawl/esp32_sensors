@@ -3912,6 +3912,172 @@ class ProjectDiscoveryTests(unittest.TestCase):
         self.assertEqual(selected, [self.root / "components" / "a"])
 
 
+class FlashSelectionTests(unittest.TestCase):
+    """`flash` and `monitor` select one built application from a tree."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+
+    def _project(self, relative, name, target="esp32s3"):
+        directory = self.root / relative
+        directory.mkdir(parents=True)
+        (directory / "CMakeLists.txt").write_text(
+            ProjectDiscoveryTests.PROJECT_CMAKE.replace("NAME", name)
+        )
+        if target is not None:
+            (directory / "sdkconfig.defaults").write_text(
+                f'CONFIG_IDF_TARGET="{target}"\n'
+            )
+        return directory
+
+    def _build_tree(
+        self,
+        relative,
+        name,
+        build=dev.FW_BUILD_DIR,
+        target="esp32s3",
+        elf=True,
+        metadata=True,
+    ):
+        project = self._project(relative, name, target)
+        build_dir = project / build
+        build_dir.mkdir(parents=True)
+        if metadata:
+            (build_dir / "project_description.json").write_text(
+                json.dumps({"project_name": name, "target": target})
+            )
+        if elf:
+            (build_dir / f"{name}.elf").write_text("")
+        return build_dir
+
+    def test_one_build_tree_is_selected_with_its_binary(self):
+        build = self._build_tree("mcgowan", "mcgowan")
+        selected = dev._flash_selection(self.root, root=self.root)
+        self.assertEqual(selected.project, self.root / "mcgowan")
+        self.assertEqual(selected.build_directory, build)
+        self.assertEqual(selected.target, "esp32s3")
+        self.assertEqual(selected.elf, build / "mcgowan.elf")
+
+    def test_a_build_tree_is_recognized_by_metadata_not_its_name(self):
+        build = self._build_tree("mcgowan", "mcgowan", build="out")
+        self.assertEqual(
+            dev._flash_selection(self.root, root=self.root).build_directory,
+            build,
+        )
+
+    def test_a_linux_build_is_not_flashable(self):
+        self._build_tree(
+            "unit-tests/unit-tests-linux", "unit-tests-linux", target="linux"
+        )
+        with redirect_stderr(io.StringIO()):
+            self.assertIsNone(dev._flash_selection(self.root, root=self.root))
+
+    def test_an_analyzer_tree_is_ignored(self):
+        project = self._project("mcgowan", "mcgowan")
+        analyzer = project / dev.FW_ANALYZER_BUILD_DIR
+        analyzer.mkdir()
+        (analyzer / "project_description.json").write_text(
+            json.dumps({"project_name": "mcgowan", "target": "esp32s3"})
+        )
+        # The analyzer never links this, but even a stray ELF must not make
+        # the tree flashable.
+        (analyzer / "mcgowan.elf").write_text("")
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertIsNone(dev._flash_selection(analyzer, root=self.root))
+        self.assertIn("has no ESP32 build tree", err.getvalue())
+        self.assertIn("mcgowan", err.getvalue())
+
+    def test_a_build_tree_without_its_app_elf_is_ignored(self):
+        self._build_tree("mcgowan", "mcgowan", elf=False)
+        with redirect_stderr(io.StringIO()):
+            self.assertIsNone(dev._flash_selection(self.root, root=self.root))
+
+    def test_the_bootloader_elf_is_not_an_application(self):
+        build = self._build_tree("mcgowan", "mcgowan", elf=False)
+        (build / "bootloader").mkdir()
+        (build / "bootloader" / "bootloader.elf").write_text("")
+        with redirect_stderr(io.StringIO()):
+            self.assertIsNone(dev._flash_selection(self.root, root=self.root))
+
+    def test_a_malformed_project_description_is_ignored(self):
+        build = self._build_tree("mcgowan", "mcgowan")
+        (build / "project_description.json").write_text("{not json")
+        with redirect_stderr(io.StringIO()):
+            self.assertIsNone(dev._flash_selection(self.root, root=self.root))
+
+    def test_an_ancestor_finds_a_build_tree_below_it(self):
+        build = self._build_tree(
+            "components/hal/tests/board", "board"
+        )
+        selected = dev._flash_selection(
+            self.root / "components", root=self.root
+        )
+        self.assertEqual(selected.build_directory, build)
+
+    def test_a_subdirectory_climbs_to_its_projects_build(self):
+        build = self._build_tree("mcgowan", "mcgowan")
+        (self.root / "mcgowan" / "src").mkdir()
+        err = io.StringIO()
+        with redirect_stderr(err):
+            selected = dev._flash_selection(
+                self.root / "mcgowan" / "src", root=self.root
+            )
+        self.assertEqual(selected.build_directory, build)
+        self.assertIn("using its parent", err.getvalue())
+
+    def test_an_unbuilt_project_does_not_fall_through_to_a_sibling(self):
+        unbuilt = self._project(
+            "unit-tests/unit-tests-esp32", "unit-tests-esp32"
+        )
+        (unbuilt / "main").mkdir()
+        self._build_tree("mcgowan", "mcgowan")
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertIsNone(
+                dev._flash_selection(unbuilt / "main", root=self.root)
+            )
+        self.assertIn("has no ESP32 build tree", err.getvalue())
+        self.assertIn("unit-tests/unit-tests-esp32", err.getvalue())
+
+    def test_several_build_trees_are_listed_and_none_is_selected(self):
+        first = self._build_tree("mcgowan", "mcgowan")
+        second = self._build_tree(
+            "unit-tests/unit-tests-esp32", "unit-tests-esp32"
+        )
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertIsNone(
+                dev._flash_selection(self.root, root=self.root)
+            )
+        message = err.getvalue()
+        self.assertIn("More than one", message)
+        self.assertIn(dev._repo_relative(first, root=self.root), message)
+        self.assertIn(dev._repo_relative(second, root=self.root), message)
+
+    def test_no_build_tree_anywhere_is_an_error(self):
+        err = io.StringIO()
+        with redirect_stderr(err):
+            self.assertIsNone(
+                dev._flash_selection(self.root, root=self.root)
+            )
+        self.assertIn("No ESP32 binary", err.getvalue())
+
+    def test_vendored_and_clion_build_trees_are_not_searched(self):
+        for relative in (
+            "third_party/sml",
+            "cmake-build-debug",
+            ".git/checkout",
+        ):
+            self._build_tree(relative, "hidden")
+        with redirect_stderr(io.StringIO()):
+            self.assertIsNone(
+                dev._flash_selection(self.root, root=self.root)
+            )
+
+
 class OutsideRepositoryTests(unittest.TestCase):
     """A directory outside the repository is always rejected.
 
