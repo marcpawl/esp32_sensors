@@ -55,7 +55,9 @@ class ConfigurationWeb {
     }
 
     // Stops a running connectivity test. Configure mode calls this before
-    // every reboot so a run cannot outlive its mode.
+    // every reboot so the test task does not keep driving the radio and
+    // probes during reboot()'s two-second settle delay. The reset itself
+    // clears every result; nothing survives it.
     void cancel_test() noexcept { connectivity_test_.cancel(); }
 
   private:
