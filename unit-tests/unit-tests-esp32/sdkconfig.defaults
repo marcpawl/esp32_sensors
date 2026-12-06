@@ -6,11 +6,11 @@ CONFIG_IDF_TARGET_ESP32S3=y
 CONFIG_LOG_DEFAULT_LEVEL_WARN=y
 
 # The consolidated cases run on the main task and some build large fixed-capacity
-# values on the stack (`HttpRequest` is ~3.4 kB, the configuration `Page` is
-# ~4.1 kB). The ESP-IDF default of 3584 B is smaller than one `HttpRequest`, so
-# the suite overflows once a case touches the canary. Raise it with headroom for
-# the runner and the nested temporaries.
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
+# values on the stack. A configuration `Page` is 8 KiB (`kHttpBodyBytes`), and
+# the visibility case keeps two alive at once: its -O0 frame is about 19 KiB.
+# The previous 16 KiB overflowed silently and the canary only failed during a
+# later case. 32 KiB covers that frame plus the runner and nested temporaries.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=32768
 
 # `gpio_install_isr_service()` registers the GPIO ISR with
 # `esp_ipc_call_blocking()`, so `esp_intr_alloc()` runs on the IPC task. This
