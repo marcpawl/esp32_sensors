@@ -15,8 +15,8 @@ namespace thermo::logic {
 class Board {
   public:
     Board() noexcept
-        : switch_config_(espidfcpp::Gpio{GPIO_NUM_1}),
-          switch_run_(espidfcpp::Gpio{GPIO_NUM_2})
+        : switch_config_(logic::pins::kSwitchConfig),
+          switch_run_(logic::pins::kSwitchRun)
     {
         (void)gpio_install_isr_service(0);
     }
@@ -49,6 +49,14 @@ class Board {
         return switch_run_;
     }
 
+    // The factory-reset button (active-high, internal pull-down).
+    [[nodiscard]] Switch& reset_button() noexcept { return reset_button_; }
+
+    [[nodiscard]] Switch const& reset_button() const noexcept
+    {
+        return reset_button_;
+    }
+
     [[nodiscard]] Led const& led_red() const noexcept { return led_red_; }
 
     [[nodiscard]] Led& led_red() noexcept { return led_red_; }
@@ -60,6 +68,7 @@ class Board {
   protected:
     Switch switch_config_;
     Switch switch_run_;
+    Switch reset_button_{logic::pins::kResetButton};
     Led led_red_{logic::pins::kLedRed};
     Led led_green_{logic::pins::kLedGreen};
 };

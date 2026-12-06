@@ -131,31 +131,31 @@ pass.
 
 ### Bucket 2 — Pin map, board accessor, and Wokwi wiring
 
-- [ ] Add `kResetButton{GPIO_NUM_15}` to
+- [x] Add `kResetButton{GPIO_NUM_15}` to
   `components/logic/liblogic/include/logic/pin_map.hpp`, documented as the
   factory-reset input (active-high, internal pull-down).
-- [ ] Add `kResetButton{15}` to
+- [x] Add `kResetButton{15}` to
   `components/hal/hal_common/include/hal/pin_map.hpp` so the hardware pin
   map stays complete. That map uses `hal::Gpio`, which takes an `int`.
-- [ ] In `components/logic/liblogic/include/logic/board.hpp`, add a
+- [x] In `components/logic/liblogic/include/logic/board.hpp`, add a
   `Switch reset_button_{logic::pins::kResetButton};` member with mutable
   and const `reset_button()` accessors. Declare it after `switch_run_` so
   the in-class initializer matches the constructor's initializer-list
   order. While editing the constructor, replace the hard-coded
   `GPIO_NUM_1` / `GPIO_NUM_2` with `logic::pins::kSwitchConfig` /
   `logic::pins::kSwitchRun`.
-- [ ] Rewire `wokwi/diagram.json` so `sw_restore:2.l` connects to
+- [x] Rewire `wokwi/diagram.json` so `sw_restore:2.l` connects to
   `esp:3V3.1`. The left-hand junctions `j_red`, `j_green`, and `j_gnd`
   are the LED-return (GND) bus, not 3V3, so do not reuse them. Remove
   the now-unused `j_restore` junction and its connections.
-- [ ] Update the RESTORE row and wiring paragraph in `wokwi/Wokwi.md` to
+- [x] Update the RESTORE row and wiring paragraph in `wokwi/Wokwi.md` to
   active-high and internal pull-down.
-- [ ] Fix the stale `espidfcpp::Switch` class comment in
+- [x] Fix the stale `espidfcpp::Switch` class comment in
   `components/espidfcpp/libespidfcpp/include/espidfcpp/switch.hpp` that
   says the switch is "wired (with a pull-up)"; the implementation
   enables a pull-down and both the mode-sense and reset inputs are
   active-high.
-- [ ] Add a host case (for example in `test_led_runner.cpp`, which
+- [x] Add a host case (for example in `test_led_runner.cpp`, which
   already builds a `logic::Board`) that drives `board.reset_button()`
   through `espidfcpp::SoftSwitch` and asserts `read()` follows the pin,
   so a wrong pin or a missing accessor cannot pass on compilation alone.

@@ -21,6 +21,7 @@
 #include <type_traits>
 
 #include "espidfcpp/softled.hpp"
+#include "espidfcpp/softswitch.hpp"
 #include "logic/board.hpp"
 #include "logic/led_task.hpp"
 
@@ -50,6 +51,23 @@ TEST_CASE("led runner: binds a concrete board", "[led_runner]")
     static_assert(!std::is_move_constructible_v<LedTask>);
     static_assert(!std::is_default_constructible_v<LedTask>);
     TEST_PASS();
+}
+
+// --- The reset button follows its assigned pin ------------------------------
+
+TEST_CASE("board: reset button follows its pin", "[led_runner]")
+{
+    using thermo::espidfcpp::SoftSwitch;
+    using thermo::espidfcpp::SwitchState;
+
+    Board board;
+    SoftSwitch reset{board.reset_button()};
+
+    reset.set(SwitchState::kOn);
+    TEST_ASSERT_TRUE(board.reset_button().read() == SwitchState::kOn);
+
+    reset.set(SwitchState::kOff);
+    TEST_ASSERT_TRUE(board.reset_button().read() == SwitchState::kOff);
 }
 
 // --- Construction borrows the board without driving its LEDs ----------------
