@@ -21,6 +21,7 @@ set(test_srcs
     "test_rom_id.cpp"
     "test_rtc_buffer.cpp"
     "test_mode_selection.cpp"
+    "test_operational_data.cpp"
 )
 
 if(IDF_TARGET STREQUAL "linux")

@@ -66,6 +66,7 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/limits.hpp"
     "include/logic/mode.hpp"
     "include/logic/mode_selection.hpp"
+    "include/logic/operational_data.hpp"
     "include/logic/payload.hpp"
     "include/logic/pin_map.hpp"
     "include/logic/reboot.hpp"
