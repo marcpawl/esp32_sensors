@@ -4,6 +4,7 @@
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #include "esp_log.h"
+#include "nvs_flash.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
 
@@ -12,13 +13,34 @@
 
 #include <cstdlib>
 
+#include "espidfcpp/nvs.hpp"
 #include "espidfcpp/task.hpp"
 #include "logic/mode_selection.hpp"
 #include "logic/reboot.hpp"
+#include "logic/reset_gesture.hpp"
 #include "logic/web/configuration_web.hpp"
 #include "logic/wifi_configuration.hpp"
 
 namespace thermo::logic {
+namespace {
+
+// The boot debounce is also the head start on the user-visible reset hold.
+constexpr std::chrono::milliseconds kBootDebounceDelay{500};
+constexpr std::chrono::milliseconds kResetHoldTime =
+    std::chrono::seconds{10} - kBootDebounceDelay;
+
+std::chrono::milliseconds steady_clock_milliseconds() noexcept
+{
+    return std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::steady_clock::now().time_since_epoch());
+}
+
+bool reset_button_pressed(Board& board) noexcept
+{
+    return board.reset_button().read() == espidfcpp::SwitchState::kOn;
+}
+
+}  // namespace
 
 Application::Application(Board& board) noexcept
     : board_(board), led_task_(board)
@@ -35,9 +57,6 @@ void Application::update_mode() noexcept
 
 void Application::initialize_state() noexcept
 {
-    // Minimum abount of time to delay to allow switches to debounce.
-    std::chrono::milliseconds debounce_delay{500};
-
     auto before = std::chrono::steady_clock::now();
 
     led_task_.set_state(LedState::kBoot);
@@ -48,21 +67,31 @@ void Application::initialize_state() noexcept
 
     auto after = std::chrono::steady_clock::now();
     auto duration = after - before;
-    if (duration < debounce_delay) {
+    if (duration < kBootDebounceDelay) {
         std::chrono::milliseconds more_delay =
             std::chrono::duration_cast<std::chrono::milliseconds>(
-                debounce_delay - duration);
+                kBootDebounceDelay - duration);
         espidfcpp::vTaskDelay(more_delay);
     }
 
     update_mode();
+
+    // Start the reset indication before Configure mode takes over, so the
+    // tail of the boot debounce is visible too.
+    if (mode_ == Mode::kConfigure && reset_button_pressed(board_)) {
+        led_task_.set_state(LedState::kConfig_reset);
+    }
 }
 
 [[noreturn]] void Application::configure_state() noexcept
 {
     ESP_LOGI(kTag, "Configure_state");
 
-    led_task_.set_state(LedState::kConfig);
+    ResetGesture reset_gesture{kResetHoldTime};
+    reset_gesture.start(reset_button_pressed(board_),
+                        steady_clock_milliseconds());
+    led_task_.set_state(reset_gesture.active() ? LedState::kConfig_reset
+                                               : LedState::kConfig);
 
     // The station interface is enabled up front, even without credentials, so
     // the driver already runs as APSTA and a later credential test can change
@@ -99,10 +128,58 @@ void Application::initialize_state() noexcept
     ESP_LOGI(kTag, "SoftAP ready %s",
              configuration_data_.wifi_.access_point_.ssid.c_str());
 
+    // The AP wait can hide a release, and this checkpoint cannot have armed
+    // yet; it only cancels or arms, so the LED reflects the current hold.
+    (void)reset_gesture.update(reset_button_pressed(board_),
+                               steady_clock_milliseconds());
+    led_task_.set_state(reset_gesture.active() ? LedState::kConfig_reset
+                                               : LedState::kConfig);
+
     // Registers the page, config, script, and connectivity-test routes; the
     // object must outlive the server.
     web::ConfigurationWeb configuration_web(http_server_, configuration_data_,
                                             wifi_radio_);
+
+    // Shared by the post-start checkpoint and the loop: the gesture acted
+    // only after the page and server exist, so tear them down before the
+    // erase.
+    auto reset_to_factory_defaults = [&]() {
+        ESP_LOGW(kTag, "Reset gesture complete; erasing NVS");
+        led_task_.set_state(LedState::kConfig_reset);
+
+        configuration_web.cancel_test();
+
+        esp_err_t reset_error = http_server_.stop();
+        if (reset_error != ESP_OK) {
+            ESP_LOGE(kTag, "HTTP server stop failed: %s",
+                     esp_err_to_name(reset_error));
+            abort();
+        }
+
+        wifi_radio_.disarm_ap_monitor();
+        reset_error = wifi_radio_.stop_station();
+        if (reset_error != ESP_OK) {
+            ESP_LOGE(kTag, "Station stop failed: %s",
+                     esp_err_to_name(reset_error));
+            abort();
+        }
+        reset_error = wifi_radio_.stop_ap();
+        if (reset_error != ESP_OK) {
+            ESP_LOGE(kTag, "AP stop failed: %s", esp_err_to_name(reset_error));
+            abort();
+        }
+
+        espidfcpp::Nvs<espidfcpp::NvsMode::ReadWrite>::deinit_nvs_flash();
+
+        reset_error = nvs_flash_erase();
+        if (reset_error != ESP_OK) {
+            ESP_LOGE(kTag, "NVS erase failed: %s",
+                     esp_err_to_name(reset_error));
+            abort();
+        }
+
+        logic::reboot();
+    };
 
     http_server_.set_port(8080);
     // The config page renders into a static response buffer, but the POST
@@ -116,6 +193,16 @@ void Application::initialize_state() noexcept
         logic::reboot();
     }
 
+    // The page and server now exist, so a reset armed before or during the
+    // start can run its teardown here.
+    if (reset_gesture.update(reset_button_pressed(board_),
+                             steady_clock_milliseconds()) ==
+        ResetGestureAction::kReset) {
+        reset_to_factory_defaults();
+    }
+    led_task_.set_state(reset_gesture.active() ? LedState::kConfig_reset
+                                               : LedState::kConfig);
+
     auto const host_name = wifi_radio_.ap_ip_address();
     if (host_name) {
         ESP_LOGI(kTag, "Configuration page at http://%s:8080/",
@@ -126,6 +213,14 @@ void Application::initialize_state() noexcept
     }
 
     for (;;) {
+        if (reset_gesture.update(reset_button_pressed(board_),
+                                 steady_clock_milliseconds()) ==
+            ResetGestureAction::kReset) {
+            reset_to_factory_defaults();
+        }
+        led_task_.set_state(reset_gesture.active() ? LedState::kConfig_reset
+                                                   : LedState::kConfig);
+
         if (configuration_web.reboot_requested()) {
             // reboot() waits before restarting, so the response is delivered.
             ESP_LOGI(kTag, "Configuration saved; rebooting");

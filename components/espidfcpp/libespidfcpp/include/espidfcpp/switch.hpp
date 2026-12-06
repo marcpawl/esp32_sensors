@@ -38,7 +38,7 @@ enum class SwitchState : std::uint8_t {
 // unregisters the callback, so nothing is invoked on a state change.
 using SwitchCallback = std::move_only_function<void() noexcept>;
 
-// Reads a switch wired (with a pull-up) to a GPIO.
+// Reads an active-high switch (internal pull-down) on a GPIO.
 class Switch {
   public:
     // `gpio` is the input pin.

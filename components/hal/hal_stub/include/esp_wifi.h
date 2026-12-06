@@ -50,6 +50,12 @@ typedef enum {
     WIFI_AUTH_MAX,
 } wifi_auth_mode_t;
 
+typedef enum {
+    WIFI_STORAGE_FLASH = 0,
+    WIFI_STORAGE_RAM,
+    WIFI_STORAGE_MAX,
+} wifi_storage_t;
+
 // The subset of `wifi_event_t` the wrapper handles. The real enum has more
 // members; the stub keeps only the ones that drive readiness.
 typedef enum {
@@ -100,6 +106,7 @@ typedef struct {
 #define WIFI_INIT_CONFIG_DEFAULT() {0}
 
 esp_err_t esp_wifi_init(const wifi_init_config_t* config);
+esp_err_t esp_wifi_set_storage(wifi_storage_t storage);
 esp_err_t esp_wifi_deinit(void);
 esp_err_t esp_wifi_stop(void);
 esp_err_t esp_wifi_set_mode(wifi_mode_t mode);

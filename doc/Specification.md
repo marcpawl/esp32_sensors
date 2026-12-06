@@ -255,6 +255,7 @@ Solar → Charge controller (TBD) → Battery → Switch → Regulator → ESP32
 | GPIO 17 | Green LED |
 | GPIO 1 | Mode sense: Configure |
 | GPIO 2 | Mode sense: Run |
+| GPIO 15 | Factory-restore button (active-high, internal pull-down) |
 | GPIO 34 | Battery voltage ADC (via divider) |
 | GPIO 25 (optional) | Divider gate (P-MOSFET control) |
 
@@ -297,6 +298,13 @@ No power to ESP32. Battery continues charging.
 3. **HTTPS server** on port 443.
 4. Config page at `/`. A **Test connectivity** button checks the entered
    station, NTP host, and destination without saving them.
+5. **Factory restore:** a continuous hold of the RESTORE button (GPIO 15)
+   from Configure-mode entry shows `LedState::kConfig_reset`. After 10 s
+   in total, including the 500 ms boot debounce, the gesture arms;
+   releasing it erases the whole NVS partition and reboots to the
+   built-in defaults. A release before it arms cancels the gesture for
+   that boot, and a press that begins after Configure mode is running is
+   ignored.
 
 ### 3.3 Switch Right — RUN MODE
 
@@ -563,6 +571,10 @@ Namespace: `thermo_cfg`
 | `saved_time` | u32 | `0` (Unix epoch UTC) |
 | `cert_pem` | blob | self-signed |
 | `map_<ROMID>` | string | friendly name |
+
+> **Factory restore:** the Configure-mode reset gesture erases the whole
+> NVS partition with `nvs_flash_erase()`, not only the `thermo_cfg`
+> namespace, then reboots. The next boot recreates the defaults.
 
 ### 5.3 Save Handler — NTP Sync and `saved_time`
 

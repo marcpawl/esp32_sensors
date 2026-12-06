@@ -18,6 +18,7 @@
 #include "espidfcpp/gpio.hpp"
 #include "espidfcpp/led.hpp"
 #include "espidfcpp/softled.hpp"
+#include "hal/pin_map.hpp"
 #include "unity.h"
 
 namespace {
@@ -27,12 +28,15 @@ using thermo::espidfcpp::Led;
 using thermo::espidfcpp::LedState;
 using thermo::espidfcpp::SoftLed;
 
-// Spare output-capable pins, clear of the board's assignments (1, 2, 4, 16,
-// 17, 25, 34), of the switch/interrupt cases' pins (5, 18), and of the ESP32-S3
-// native USB pins (19, 20). Driving 19/20 as GPIO drops the USB-Serial/JTAG
-// link, which is the console these tests run over.
-constexpr Gpio kFirstPin{GPIO_NUM_6};
-constexpr Gpio kSecondPin{GPIO_NUM_7};
+// The unit-test pins are named once in the shared pin map. They are spare,
+// output-capable pins that are never part of the physical wiring, so driving
+// them cannot disturb the board or the USB-Serial/JTAG console.
+constexpr gpio_num_t kFirstPinNumber =
+    static_cast<gpio_num_t>(thermo::pins::test::kSoftLed1.as_int());
+constexpr gpio_num_t kSecondPinNumber =
+    static_cast<gpio_num_t>(thermo::pins::test::kSoftLed2.as_int());
+constexpr Gpio kFirstPin{kFirstPinNumber};
+constexpr Gpio kSecondPin{kSecondPinNumber};
 
 void expect_level(Gpio gpio, std::uint32_t expected) noexcept
 {

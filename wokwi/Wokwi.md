@@ -17,7 +17,7 @@ upload flow below is still useful when checking a change interactively.
 | Part | Pin | Function |
 | --- | --- | --- |
 | MODE switch | GPIO 1 / GPIO 2 | Common to 3V3; left = CONFIG, right = RUN |
-| RESTORE button | GPIO 15 | Active-low input; internal pull-up |
+| RESTORE button | GPIO 15 | Active-high input; internal pull-down |
 | Red LED | GPIO 16 | 220 Ohm series resistor to GND |
 | Green LED | GPIO 17 | 220 Ohm series resistor to GND |
 
@@ -34,21 +34,22 @@ The reference hardware uses one DPDT ON-OFF-ON switch. Wokwi's
 the inactive pin reads LOW. The physical center position cuts power;
 the simulated switch has no Off position.
 
-The LED and RESTORE grounds share a vertical bus on the left, joined
-with `wokwi-junction` parts and returned once to `GND.1`. `wokwi-cli
-lint` currently reports `wokwi-junction` as an unknown part type; the
-simulator and the CI action accept it.
+The LED returns share a vertical bus on the left, joined with
+`wokwi-junction` parts and returned once to `GND.1`. `wokwi-cli lint`
+currently reports `wokwi-junction` as an unknown part type; the simulator
+and the CI action accept it.
 
-RESTORE is not a hardware reset. It is an active-low GPIO input with the
-internal pull-up enabled, so the firmware can time how long it is held.
-The planned behaviour (`BACKLOG.md`) is:
-
-> In Configure mode, a restart with RESTORE held for 10 seconds clears
-> NVS to its defaults and reboots the board.
+RESTORE is not a hardware reset. It is an active-high GPIO input with the
+internal pull-down enabled, wired to 3V3 while pressed, so the firmware
+can time how long it is held. In Configure mode, a restart with RESTORE
+held for 10 seconds (including the 500 ms boot debounce) erases the
+whole NVS partition and reboots the board to its defaults. The LEDs
+show the reset indication while the hold is active, and the erase runs
+only when the button is released after the 10 s mark; a release before
+then cancels it for that boot.
 
 That lets a user recover a board whose access point can no longer be
-reached. It is not implemented yet; the diagram only provides the
-wiring.
+reached.
 
 ## Build the project
 

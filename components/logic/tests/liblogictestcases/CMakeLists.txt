@@ -23,6 +23,7 @@ set(test_srcs
     "test_rtc_buffer.cpp"
     "test_mode_selection.cpp"
     "test_operational_data.cpp"
+    "test_reset_gesture.cpp"
 )
 
 if(IDF_TARGET STREQUAL "linux")

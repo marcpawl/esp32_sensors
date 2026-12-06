@@ -97,8 +97,17 @@ TEST_CASE("espidfcpp WifiRadio: init installs the driver", "[espidfcpp_wifi]")
     TEST_ASSERT_EQUAL_UINT32(
         1, thermo::wifi_stub::state().create_station_netif_calls);
 
+    // Credentials stay in RAM. The driver requires the storage request after
+    // init, so init must come first and still precede the request.
+    auto const& state = thermo::wifi_stub::state();
+    TEST_ASSERT_EQUAL_UINT32(1, state.set_storage_calls);
+    TEST_ASSERT_TRUE(state.storage == WIFI_STORAGE_RAM);
+    TEST_ASSERT_LESS_THAN_UINT32(state.set_storage_order, state.init_order);
+
     radio.init();
-    TEST_ASSERT_EQUAL_UINT32(1, thermo::wifi_stub::state().init_calls);
+    TEST_ASSERT_EQUAL_UINT32(1, state.init_calls);
+    // A repeated init does not reinstall the driver, so it must not ask again.
+    TEST_ASSERT_EQUAL_UINT32(1, state.set_storage_calls);
 }
 
 TEST_CASE("espidfcpp WifiRadio: init configures the AP subnet",

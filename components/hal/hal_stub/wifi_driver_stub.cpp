@@ -208,10 +208,20 @@ extern "C" esp_err_t esp_wifi_init(const wifi_init_config_t* config)
     (void)config;
     auto& state = thermo::wifi_stub::mutable_state();
     ++state.init_calls;
+    state.init_order = ++state.order;
     if (state.init_fails) {
         return ESP_FAIL;
     }
     state.initialized = true;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_wifi_set_storage(wifi_storage_t storage)
+{
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.set_storage_calls;
+    state.set_storage_order = ++state.order;
+    state.storage = storage;
     return ESP_OK;
 }
 
