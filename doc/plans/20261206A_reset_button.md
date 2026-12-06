@@ -30,9 +30,13 @@ The active firmware path is:
 
 There is no reset button in the active board abstraction today. The
 Wokwi project already has a `RESTORE` button on GPIO 15, but it is wired
-active-low to GND with an internal pull-up. This plan changes it to
-active-high to 3V3 with an internal pull-down, matching
-`espidfcpp::Switch`, and implements the firmware behaviour.
+active-low to the GND bus. That does not match `espidfcpp::Switch`,
+which reads active-high and enables an internal pull-down, so the
+existing combination could never report a press. This plan rewires the
+button active-high to the 3V3 net, matching `espidfcpp::Switch`, and
+implements the firmware behaviour. `wokwi/Wokwi.md` currently documents
+the button as active-low with an internal pull-up; that text is updated
+too.
 
 Decisions agreed during the interview:
 
@@ -44,8 +48,10 @@ Decisions agreed during the interview:
   entry to `Application::configure_state()`, after the existing 500 ms
   debounce in `initialize_state()`.
 - **Hold continuity:** the button must be down continuously from
-  Configure-mode entry. Releasing before the threshold cancels the
-  gesture permanently for this boot; a later press does nothing.
+  Configure-mode entry. A release before the gesture has armed cancels it
+  permanently for this boot; a later press does nothing. The gesture arms
+  only when a pressed sample is seen at or after the deadline, so a
+  release the poller never observed as a completed hold never resets.
 - **Threshold:** the wait inside `configure_state()` is 10 s minus the
   500 ms boot debounce, so the deadline is 9.5 s after Configure-mode
   entry and the user-visible hold is 10 s or more. At that deadline the
@@ -82,11 +88,16 @@ belong there.
   Put them in `thermo::pins::test`. Document them as spare,
   output-capable pins used only by the unit tests and never connected on
   physical or Wokwi hardware.
-- [ ] Add a `constexpr explicit Gpio(hal::Gpio gpio)` constructor to
-  `components/espidfcpp/libespidfcpp/include/espidfcpp/gpio.hpp`, with
-  `#include "hal/gpio.hpp"`, converting with
-  `static_cast<gpio_num_t>(gpio.as_int())`. `hal_common` is already a
-  public requirement of `libespidfcpp`.
+- [ ] Do not add a converting constructor to `espidfcpp::Gpio`. It is a
+  production strong type, and teaching it about `hal::Gpio` for a test
+  would let two same-named pin types interconvert. Convert once at the
+  test boundary instead:
+  ```cpp
+  constexpr gpio_num_t kTestGpio =
+      static_cast<gpio_num_t>(thermo::pins::test::kSoftSwitch1.as_int());
+  ```
+  `hal/pin_map.hpp` is reachable because `libespidfcpp` publicly requires
+  `hal_common`.
 - [ ] Do not add the test pins to `BoardPins`, `wokwi/diagram.json`, or
   the physical wiring documentation; they are a unit-test resource only.
 - [ ] Replace the hard-coded pins in the GPIO wrapper cases with the new
@@ -98,7 +109,10 @@ belong there.
   - `src/test_interrupt_handle.cpp` uses the switch pins for its two ISR
     sources, so it cannot drift from them.
 - [ ] Keep a `gpio_num_t` local only where the ESP-IDF API needs one, and
-  derive it with `as_gpio_num_t()` rather than repeating the number.
+  derive it from the shared map with `as_int()` (the `hal::Gpio` type)
+  rather than repeating the number. Where a case needs an
+  `espidfcpp::Gpio` for the wrapper under test, build it from the same
+  local, not from a second literal.
 
 **Definition of done:** all four test pins are named once in the shared
 pin map and marked test-only, every GPIO wrapper case refers to that map,
@@ -115,25 +129,39 @@ pass.
   map stays complete. That map uses `hal::Gpio`, which takes an `int`.
 - [ ] In `components/logic/liblogic/include/logic/board.hpp`, add a
   `Switch reset_button_{logic::pins::kResetButton};` member with mutable
-  and const `reset_button()` accessors. While editing the constructor,
-  replace the hard-coded `GPIO_NUM_1` / `GPIO_NUM_2` with
-  `logic::pins::kSwitchConfig` / `logic::pins::kSwitchRun`.
-- [ ] Rewire `wokwi/diagram.json` so `sw_restore` connects to 3V3 instead
-  of the GND bus, and remove the now-unused `j_restore` junction and its
-  connections.
+  and const `reset_button()` accessors. Declare it after `switch_run_` so
+  the in-class initializer matches the constructor's initializer-list
+  order. While editing the constructor, replace the hard-coded
+  `GPIO_NUM_1` / `GPIO_NUM_2` with `logic::pins::kSwitchConfig` /
+  `logic::pins::kSwitchRun`.
+- [ ] Rewire `wokwi/diagram.json` so `sw_restore:2.l` connects to
+  `esp:3V3.1`. The left-hand junctions `j_red`, `j_green`, and `j_gnd`
+  are the LED-return (GND) bus, not 3V3, so do not reuse them. Remove
+  the now-unused `j_restore` junction and its connections.
 - [ ] Update the RESTORE row and wiring paragraph in `wokwi/Wokwi.md` to
   active-high and internal pull-down.
+- [ ] Fix the stale `espidfcpp::Switch` class comment in
+  `components/espidfcpp/libespidfcpp/include/espidfcpp/switch.hpp` that
+  says the switch is "wired (with a pull-up)"; the implementation
+  enables a pull-down and both the mode-sense and reset inputs are
+  active-high.
+- [ ] Add a host case (for example in `test_led_runner.cpp`, which
+  already builds a `logic::Board`) that drives `board.reset_button()`
+  through `espidfcpp::SoftSwitch` and asserts `read()` follows the pin,
+  so a wrong pin or a missing accessor cannot pass on compilation alone.
 
 **Definition of done:** the host test build and the chip build both
-compile with the new board member, the Wokwi diagram has no wire to GND
-from `sw_restore`, and `wokwi/Wokwi.md` describes the active-high wiring.
+compile with the new board member, the new host case proves
+`board.reset_button()` follows its pin, the Wokwi diagram has no wire
+from `sw_restore` to the GND bus, and `wokwi/Wokwi.md` describes the
+active-high wiring.
 
 ### Bucket 3 — Pure hold gesture state machine
 
 - [ ] Add a header-only, ESP-IDF-free
   `components/logic/liblogic/include/logic/reset_gesture.hpp`.
-- [ ] Provide `ResetGestureAction { kNone, kReset }` and a
-  `ResetGesture` class with this behaviour:
+- [ ] Provide `enum class ResetGestureAction : std::uint8_t { kNone,
+  kReset }` and a `ResetGesture` class with this behaviour:
   - The required hold duration is injected through the constructor
     (no hard-coded 10 s), so the application can pass 9.5 s while the
     tests can use any value.
@@ -142,12 +170,14 @@ from `sw_restore`, and `wokwi/Wokwi.md` describes the active-high wiring.
   - `start(pressed, now)` enters `kCounting` only when `pressed` is true;
     otherwise it enters a terminal cancelled state.
   - `update(pressed, now)` in `kCounting` cancels permanently when the
-    button is released before the hold duration.
-  - `update(pressed, now)` in `kCounting` moves to `kArmed` when
-    `now - start >= hold duration`.
-  - In the same `update()` call that reaches the threshold, a released
-    button still arms and triggers, so a poll that lands after the hold
-    has ended is not lost.
+    button is released, regardless of when that sample arrives.
+  - `update(pressed, now)` in `kCounting` moves to `kArmed` only when
+    the sample is pressed and `now - start >= hold duration`.
+  - A released sample at or after the deadline, with no earlier armed
+    transition, cancels instead of triggering. This is deliberate
+    fail-closed behaviour: the button is polled, and a destructive
+    reset must never be inferred from a hold the class did not observe
+    at or after the deadline.
   - In `kArmed`, any further `update()` with the button still pressed
     returns `kNone`; the first released update returns `kReset` exactly
     once and moves to a terminal done state.
@@ -164,13 +194,22 @@ Host tests must cover:
 - pressed at entry and released just before the hold duration: cancels
   and never resets, even after a later full-duration hold;
 - pressed continuously and still held at the deadline: no action;
-- pressed continuously, then released after the deadline: exactly one
-  `kReset`, then no further actions;
+- pressed continuously, with a pressed sample at the deadline, then
+  released after it: exactly one `kReset`, then no further actions;
 - first update arrives after the deadline with the button already
-  released: resets once;
+  released: cancels and never resets;
+- first update arrives after the deadline with the button still pressed:
+  arms, and a later release resets once;
 - `active()` and `armed()` match each phase;
-- the application's 9.5 s / 10 s split is covered by a case that holds
-  for 9.5 s from Configure-mode entry and expects the reset.
+- a case constructs `ResetGesture{9.5s}`, supplies a pressed sample at
+  9.5 s and a release after it, and expects the reset, pinning the
+  10 s − 500 ms split at the integration boundary.
+
+Polling cannot tell a release-and-repress between two samples. The class
+therefore never infers a hold it did not observe at or after the
+deadline. The 200 ms loop and the setup checkpoints keep the unobserved
+window small; a release just before the deadline may require the user to
+hold slightly longer, which matches "10 s or more".
 
 **Definition of done:** the new host cases pass on the `linux` target and
 the suite still builds for the chip target.
@@ -180,7 +219,10 @@ the suite still builds for the chip target.
 - [ ] In `components/espidfcpp/libespidfcpp/src/wifi.cpp`, call
   `esp_wifi_set_storage(WIFI_STORAGE_RAM)` before `esp_wifi_init()` in
   `WifiRadio::init()`. Log and abort on failure, matching the existing
-  init-error policy.
+  init-error policy. Call it on every `init()` that reaches
+  `esp_wifi_init()` (including after a `deinit`), not only on the first
+  process initialisation, and confirm on the chip that the driver
+  accepts the repeated call; the host stub cannot prove that.
 - [ ] Mirror `wifi_storage_t` and its `WIFI_STORAGE_FLASH` /
   `WIFI_STORAGE_RAM` values in the host fake in
   `components/hal/hal_stub/include/esp_wifi.h`, and declare
@@ -190,9 +232,9 @@ the suite still builds for the chip target.
   `components/hal/hal_stub/include/hal_stub/esp_wifi_stub.hpp`, implement
   the call in `components/hal/hal_stub/wifi_driver_stub.cpp`, and reset
   them in the stub's `reset()`.
-- [ ] Extend the Wi-Fi wrapper test that already drives `WifiRadio::init()`
-  to assert storage is requested with `WIFI_STORAGE_RAM` and that
-  `set_storage_order < init_order`.
+- [ ] Extend the Wi-Fi wrapper cases in `src/test_wifi.cpp` that already
+  drive `WifiRadio::init()` to assert storage is requested with
+  `WIFI_STORAGE_RAM` and that `set_storage_order < init_order`.
 
 **Definition of done:** the host Wi-Fi tests pass and the chip build
 compiles with the new driver call.
@@ -200,8 +242,8 @@ compiles with the new driver call.
 ### Bucket 5 — Integrate the gesture into Configure mode
 
 - [ ] In `components/logic/liblogic/src/application.cpp`, include
-  `logic/reset_gesture.hpp`, `espidfcpp/nvs.hpp`, and `nvs_flash.h`
-  behind the repository's diagnostic pragmas.
+  `logic/reset_gesture.hpp` and `espidfcpp/nvs.hpp` normally, and
+  `nvs_flash.h` behind the repository's diagnostic pragmas.
 - [ ] Extract the existing 500 ms debounce into a named
   `constexpr std::chrono::milliseconds kBootDebounceDelay{500}` used by
   `initialize_state()`, and add
@@ -210,15 +252,27 @@ compiles with the new driver call.
 - [ ] At the top of `Application::configure_state()`, record the start
   time, construct a `ResetGesture{kResetHoldTime}`, and call
   `start(board_.reset_button().read() == SwitchState::kOn, start)`.
-- [ ] Set the LED state from the gesture immediately at
-  `configure_state()` entry, and replace the unconditional
-  `led_task_.set_state(LedState::kConfig)` after server start with the
-  same gesture-aware expression, so `kConfig_reset` covers the whole
-  hold instead of starting only when the server is ready.
+- [ ] Replace the existing unconditional
+  `led_task_.set_state(LedState::kConfig)` at the top of
+  `configure_state()` with a gesture-aware expression: `kConfig_reset`
+  while `active()`, otherwise `kConfig`. There is no later `kConfig`
+  assignment to replace.
+- [ ] At the end of `initialize_state()`, after `update_mode()`, if
+  `mode_ == Mode::kConfigure` and
+  `board_.reset_button().read() == SwitchState::kOn`, set
+  `LedState::kConfig_reset`, so the reset indication covers the tail of
+  the boot debounce as well as the rest of the hold. `configure_state()`
+  re-asserts it from the gesture.
 - [ ] Call `update()` at the setup checkpoints before the loop (after
   `wait_until_ap_ready()` and after `http_server_.start()`) as well as
   in the loop, so a release during setup is observed before the 9.5 s
-  deadline. Use
+  deadline. The first checkpoint can never return `kReset`, because no
+  earlier sample could have armed the gesture; it at most arms, cancels,
+  or stays counting. The reset sequence therefore runs only from the
+  post-`http_server_.start()` checkpoint or the loop, where
+  `configuration_web` and the running server exist.
+  Handle a `kReset` result at that checkpoint exactly as in the loop.
+  Use
   `std::chrono::duration_cast<std::chrono::milliseconds>(
   std::chrono::steady_clock::now().time_since_epoch())` for timestamps.
 - [ ] In the existing 200 ms loop, sample the button and call `update()`
@@ -228,7 +282,7 @@ compiles with the new driver call.
 - [ ] On `kReset`, run this sequence and abort on any failure:
   1. set `kConfig_reset` and log the request;
   2. `configuration_web.cancel_test()`;
-  3. `http_server_.stop()`;
+  3. `http_server_.stop()`; abort unless it returns `ESP_OK`;
   4. `wifi_radio_.disarm_ap_monitor()`;
   5. `wifi_radio_.stop_station()` and then `wifi_radio_.stop_ap()`;
   6. `espidfcpp::Nvs<espidfcpp::NvsMode::ReadWrite>::deinit_nvs_flash()`;
@@ -239,39 +293,52 @@ compiles with the new driver call.
 The timer starts at `configure_state()` entry, as agreed, but the
 required hold inside Configure mode is 9.5 s because the 500 ms boot
 debounce already counts toward the user-visible 10 s. The setup steps
-before the loop are short and are also sampled, so an early release
-during setup is still detected as a release. No `nvs_flash_init()`
-follows the erase: `logic::reboot()` restarts immediately, and the next
-boot's `init_nvs_flash_once()` re-initialises NVS.
+are sampled at the checkpoints, but `wait_until_ap_ready()` alone may
+block for up to 5 s, so the first post-start sample can be late. The
+fail-closed gesture rule is what keeps that safe: a late sample that
+sees the button released cancels, so a short press can never become a
+reset. Once setup is complete, the 200 ms loop keeps the sampling window
+small. No `nvs_flash_init()` follows the erase: `logic::reboot()`
+restarts immediately, and the next boot's `init_nvs_flash_once()`
+re-initialises NVS.
 
 **Definition of done:** the firmware builds for both host and chip, a
-short press in Configure mode leaves settings and the LED unchanged, and
-a hold of 10 s or more from boot followed by release reaches the
-erase-and-reboot sequence exactly once.
+short press at boot in Configure mode leaves settings unchanged and
+returns the LED to `kConfig` after release, and a hold of more than 10 s
+from boot followed by release reaches the erase-and-reboot sequence
+exactly once.
 
 ### Bucket 6 — Specification, Wokwi behaviour, backlog, and on-target check
 
 - [ ] Add the GPIO 15 row to `doc/Specification.md` §2.4:
   factory-reset button, active-high, internal pull-down.
 - [ ] Add the factory-restore gesture to §3.2 as a new numbered step:
-  continuous hold from Configure-mode entry, armed after 10 s minus the
-  500 ms boot debounce (9.5 s inside Configure mode), erase and reboot on
-  release, cancelled by an earlier release.
+  continuous hold from Configure-mode entry, `LedState::kConfig_reset`
+  while the hold is active, armed after 10 s minus the 500 ms boot
+  debounce (9.5 s inside Configure mode), erase and reboot on release,
+  cancelled by an earlier release.
 - [ ] Add a note to §5.2 that the gesture erases the whole NVS partition,
   not only the `thermo_cfg` namespace.
-- [ ] Update `wokwi/Wokwi.md` from "planned, not implemented" to the
-  implemented behaviour, including the release-to-confirm rule.
+- [ ] Update `wokwi/Wokwi.md`: the "planned behaviour" blockquote
+  becomes the implemented behaviour, and the text states the
+  release-to-confirm rule and the LED indication. Bucket 2 already
+  updates the wiring row and prose paragraph.
 - [ ] Remove the completed "Factory restore from the RESTORE button" entry
   from `BACKLOG.md`.
 - [ ] Build and flash `mcgowan`, then verify on target:
-  - mode switch in CONFIG, hold RESTORE for more than 10 s and release:
-    NVS is wiped and the board reboots with built-in defaults;
-  - short press: no reset;
-  - press started after Configure mode is already running: no reset;
+  - first change a persistent setting through the web page (for example
+    `dev_name`) so the wipe is observable;
+  - mode switch in CONFIG, restart the board with RESTORE already held,
+    keep holding for more than 10 s, then release: the board reboots
+    with the changed setting back at its built-in default;
+  - hold RESTORE from boot for a few seconds and release: no reset and
+    the changed setting survives;
+  - press RESTORE only after Configure mode is already running and hold:
+    no reset;
   - normal Configure-mode save and connectivity test still work.
 
 **Definition of done:** the specification and Wokwi guide match the
-implemented behaviour, the backlog entry is gone, and the four on-target
+implemented behaviour, the backlog entry is gone, and the five on-target
 checks are reported in the bucket summary.
 
 ## Verification
