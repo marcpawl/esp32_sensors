@@ -16,6 +16,7 @@
 #include <string_view>
 
 #include "logic/temp_format.hpp"  // format_temp_c_x100, kTempNull
+#include "utility/to_string.hpp"
 
 namespace thermo::logic::payload {
 namespace {
@@ -66,20 +67,6 @@ constexpr void append_json_string(Payload& out, std::string_view s) noexcept
     out.push_back('"');
 }
 
-// Appends `value` in decimal without a temporary string.
-constexpr void append_u32(Payload& out, std::uint32_t value) noexcept
-{
-    char digits[10]{};
-    std::size_t count = 0;
-    do {
-        digits[count++] = static_cast<char>('0' + (value % 10));
-        value /= 10;
-    } while (value != 0);
-    while (count > 0) {
-        out.push_back(digits[--count]);
-    }
-}
-
 // Appends a temperature x100 as a §9.3 one-decimal JSON number, or `null`.
 constexpr void append_temp(Payload& out, std::int16_t temp_c_x100) noexcept
 {
@@ -104,7 +91,7 @@ constexpr void append_temp(Payload& out, std::int16_t temp_c_x100) noexcept
     out += "{\"device\":";
     append_json_string(out, device.c_str());
     out += ",\"unit\":\"C\",\"batt_unit\":\"mV\",\"batch_size\":";
-    append_u32(out, static_cast<std::uint32_t>(samples.size()));
+    utility::append_uint(out, static_cast<std::uint32_t>(samples.size()));
     out += ",\"samples\":[";
 
     for (std::size_t i = 0; i < samples.size(); ++i) {
@@ -113,9 +100,9 @@ constexpr void append_temp(Payload& out, std::int16_t temp_c_x100) noexcept
             out.push_back(',');
         }
         out += "{\"age_s\":";
-        append_u32(out, sample.age_s);
+        utility::append_uint(out, sample.age_s);
         out += ",\"batt_mv\":";
-        append_u32(out, sample.batt_mv);
+        utility::append_uint(out, sample.batt_mv);
 
         // §9.1: keys are the friendly names from the mapping. A sensor with no
         // configured name is emitted with a synthesized key rather than
@@ -126,7 +113,7 @@ constexpr void append_temp(Payload& out, std::int16_t temp_c_x100) noexcept
                 append_json_string(out, names[s].c_str());
             } else {
                 out += "\"sensor";
-                append_u32(out, static_cast<std::uint32_t>(s + 1));
+                utility::append_uint(out, static_cast<std::uint32_t>(s + 1));
                 out.push_back('"');
             }
             out.push_back(':');

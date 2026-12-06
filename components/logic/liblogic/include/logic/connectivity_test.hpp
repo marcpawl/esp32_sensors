@@ -25,6 +25,7 @@
 #include "logic/configuration_validation.hpp"
 #include "logic/operational_data.hpp"
 #include "utility/static_string.hpp"
+#include "utility/to_string.hpp"
 
 namespace thermo::logic {
 
@@ -55,25 +56,6 @@ template<std::size_t Capacity>
 void write_operational_json(OperationalData const& data,
                             utility::static_string<Capacity>& out) noexcept
 {
-    auto append_uint = [&out](std::uint32_t value) noexcept {
-        char buffer[10];
-        std::size_t length = 0;
-        do {
-            buffer[length++] = static_cast<char>('0' + value % 10U);
-            value /= 10U;
-        } while (value != 0);
-        while (length > 0) {
-            out.push_back(buffer[--length]);
-        }
-    };
-    auto append_int = [&append_uint](auto& sink, std::int32_t value) noexcept {
-        if (value < 0) {
-            sink.push_back('-');
-            append_uint(static_cast<std::uint32_t>(-value));
-        } else {
-            append_uint(static_cast<std::uint32_t>(value));
-        }
-    };
     auto append_state = [&out](TestState state) noexcept {
         switch (state) {
             case TestState::untested:
@@ -92,7 +74,7 @@ void write_operational_json(OperationalData const& data,
     };
 
     out += R"json({"run":)json";
-    append_uint(data.run);
+    utility::append_uint(out, data.run);
     out += R"json(,"running":)json";
     out += data.phase == TestPhase::running ? "true" : "false";
 
@@ -101,21 +83,21 @@ void write_operational_json(OperationalData const& data,
     out += R"json(","ip":")json";
     out += data.station.ip.c_str();
     out += R"json(","rssi":)json";
-    append_int(out, data.station.received_signal_strength_indicator);
+    utility::append_int(out, data.station.received_signal_strength_indicator);
     out += R"json(,"reason":)json";
-    append_uint(data.station.disconnect_reason);
+    utility::append_uint(out, data.station.disconnect_reason);
     out += '}';
 
     out += R"json(,"ntp":{"state":")json";
     append_state(data.ntp.state);
     out += R"json(","epoch":)json";
-    append_uint(data.ntp.epoch);
+    utility::append_uint(out, data.ntp.epoch);
     out += '}';
 
     out += R"json(,"destination":{"state":")json";
     append_state(data.destination.state);
     out += R"json(","http_status":)json";
-    append_uint(data.destination.http_status);
+    utility::append_uint(out, data.destination.http_status);
     out += "}}";
 }
 

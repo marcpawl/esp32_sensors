@@ -20,6 +20,7 @@
 #include <cstdint>
 
 #include "utility/static_string.hpp"
+#include "utility/to_string.hpp"
 
 namespace thermo::logic {
 
@@ -73,17 +74,7 @@ using TempText = utility::static_string<8>;
         out.push_back('-');
     }
 
-    char digits[3]{};
-    std::size_t count = 0;
-    int rest = whole;
-    do {
-        digits[count++] = static_cast<char>('0' + rest % 10);
-        rest /= 10;
-    } while (rest != 0);
-    while (count > 0) {
-        out.push_back(digits[--count]);
-    }
-
+    utility::append_uint(out, static_cast<unsigned>(whole));
     out.push_back('.');
     out.push_back(static_cast<char>('0' + frac));
     return out;

@@ -16,6 +16,7 @@
 #include <cstdint>
 
 #include "utility/static_string.hpp"
+#include "utility/to_string.hpp"
 
 namespace thermo::espidfcpp {
 
@@ -34,7 +35,7 @@ using Ipv4AddressText = utility::static_string<kMaxIpv4TextLength>;
 // The octets are explicit because `esp_ip4_addr_t::addr` stores them in memory
 // order: extracting them from a 32-bit value with shifts would be wrong on a
 // little-endian target. `constexpr`, so callers can format at compile time, and
-// written without a buffer or `snprintf`.
+// built from the shared decimal helper rather than a local digit loop.
 [[nodiscard]] constexpr Ipv4AddressText format_ipv4_address(
     std::uint8_t a, std::uint8_t b, std::uint8_t c, std::uint8_t d) noexcept
 {
@@ -44,23 +45,7 @@ using Ipv4AddressText = utility::static_string<kMaxIpv4TextLength>;
         if (i != 0) {
             out.push_back('.');
         }
-        std::uint8_t value = octets[i];
-        if (value == 0) {
-            out.push_back('0');
-            continue;
-        }
-        // An octet is at most 255, so three digit slots suffice. The count
-        // bound is explicit so the analyzer can see the write is in range.
-        char digits[3]{};
-        std::size_t count = 0;
-        while (value != 0 && count < 3) {
-            digits[count] = static_cast<char>('0' + value % 10);
-            ++count;
-            value = static_cast<std::uint8_t>(value / 10);
-        }
-        while (count > 0) {
-            out.push_back(digits[--count]);
-        }
+        utility::append_uint(out, octets[i]);
     }
     return out;
 }

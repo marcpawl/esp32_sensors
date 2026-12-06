@@ -10,13 +10,13 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
-#include <charconv>
 #include <string_view>
 
 #include <cstddef>
 #include <cstdint>
 
 #include "espidfcpp/wifi_types.hpp"
+#include "utility/to_string.hpp"
 
 namespace thermo::logic::configuration_page {
 namespace {
@@ -54,13 +54,6 @@ constexpr void append_escaped(Page& out, std::string_view text) noexcept
                 break;
         }
     }
-}
-
-constexpr void append_uint(Page& out, std::uint8_t value) noexcept
-{
-    char buffer[4];
-    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
-    out.append(buffer, static_cast<std::size_t>(result.ptr - buffer));
 }
 
 [[nodiscard]] constexpr std::string_view error_for(
@@ -164,11 +157,11 @@ constexpr void append_channel_field(Page& out,
 {
     out += R"html(<label for="ap_channel">Channel</label>
 <input id="ap_channel" name="ap_channel" type="number" min=")html";
-    append_uint(out, kMinWifiChannel);
+    utility::append_uint(out, kMinWifiChannel);
     out += R"html(" max=")html";
-    append_uint(out, kMaxWifiChannel);
+    utility::append_uint(out, kMaxWifiChannel);
     out += R"html(" required value=")html";
-    append_uint(out, channel);
+    utility::append_uint(out, channel);
     out += R"html(">
 )html";
     append_field_error(out, errors, ConfigurationField::kAccessPointChannel);
@@ -462,18 +455,10 @@ constexpr std::uint32_t fnv1a_32(std::string_view text) noexcept
 
 constexpr std::uint32_t kScriptVersion = fnv1a_32(kScript);
 
-constexpr void append_hex(Page& out, std::uint32_t value) noexcept
-{
-    char buffer[8];
-    const auto result =
-        std::to_chars(buffer, buffer + sizeof(buffer), value, 16);
-    out.append(buffer, static_cast<std::size_t>(result.ptr - buffer));
-}
-
 constexpr void append_script_url(Page& out) noexcept
 {
     out += "/config.js?v=";
-    append_hex(out, kScriptVersion);
+    utility::append_hex(out, kScriptVersion);
 }
 
 constexpr void append_document_end(Page& out) noexcept

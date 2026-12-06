@@ -18,7 +18,6 @@
 // NOLINTEND
 
 #include <array>
-#include <charconv>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -29,6 +28,7 @@
 #include <cstring>
 
 #include "espidfcpp/http_server.hpp"
+#include "utility/to_string.hpp"
 
 namespace thermo::espidfcpp {
 namespace {
@@ -64,16 +64,7 @@ void make_status_line(static_string<kMaxStatusLine>& out,
                       HttpStatus status) noexcept
 {
     out.clear();
-    int code = to_code(status);
-    char digits[8];
-    std::size_t count = 0;
-    do {
-        digits[count++] = static_cast<char>('0' + code % 10);
-        code /= 10;
-    } while (code > 0);
-    while (count > 0) {
-        out.push_back(digits[--count]);
-    }
+    utility::append_uint(out, static_cast<unsigned>(to_code(status)));
     out.push_back(' ');
     out.append(to_reason(status));
 }
@@ -113,11 +104,7 @@ void make_status_line(static_string<kMaxStatusLine>& out,
         httpd_resp_set_hdr(req, "Expires", "0");
     } else if (max_age.has_value()) {
         cache_control.append("max-age=");
-        char digits[10];
-        const auto result =
-            std::to_chars(digits, digits + sizeof(digits), *max_age);
-        cache_control.append(digits,
-                             static_cast<std::size_t>(result.ptr - digits));
+        utility::append_uint(cache_control, *max_age);
         httpd_resp_set_hdr(req, "Cache-Control", cache_control.c_str());
     }
 
