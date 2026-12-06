@@ -86,6 +86,11 @@ void write_operational_json(OperationalData const& data,
     utility::append_int(out, data.station.received_signal_strength_indicator);
     out += R"json(,"reason":)json";
     utility::append_uint(out, data.station.disconnect_reason);
+    out += R"json(,"reason_text":")json";
+    std::string_view const reason_text =
+        station_reason_text(data.station.disconnect_reason);
+    out.append(reason_text.data(), reason_text.size());
+    out += '"';
     out += '}';
 
     out += R"json(,"ntp":{"state":")json";

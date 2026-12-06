@@ -110,6 +110,7 @@ TEST_CASE("configuration page: the test button talks to /test",
                      std::string_view::npos);
     TEST_ASSERT_TRUE(js.find("data.running") != std::string_view::npos);
     TEST_ASSERT_TRUE(js.find("test-station") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("reason_text") != std::string_view::npos);
     TEST_ASSERT_TRUE(js.find("test-ntp") != std::string_view::npos);
     TEST_ASSERT_TRUE(js.find("test-destination") != std::string_view::npos);
 }

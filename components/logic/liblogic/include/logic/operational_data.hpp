@@ -12,6 +12,7 @@
 // NOLINTEND
 
 #include <cstdint>
+#include <string_view>
 #include <type_traits>
 
 #include "espidfcpp/wifi_types.hpp"
@@ -46,6 +47,35 @@ struct DestinationTestResult {
     TestState state = TestState::untested;
     std::uint16_t http_status = 0;
 };
+
+// Human-readable text for the ESP-IDF `WIFI_REASON_*` code the station
+// reported. The numeric code stays in the JSON as well for support.
+[[nodiscard]] constexpr std::string_view station_reason_text(
+    std::uint8_t reason) noexcept
+{
+    switch (reason) {
+        case 0:
+            return {};  // No disconnect.
+        case 8:
+            return "disconnected by request";
+        case 15:
+            return "WPA handshake timed out";
+        case 200:
+            return "beacon timeout";
+        case 201:
+            return "AP not found";
+        case 202:
+            return "authentication failed (check the password)";
+        case 203:
+            return "association failed";
+        case 204:
+            return "WPA handshake timed out";
+        case 205:
+            return "connection failed";
+        default:
+            return "WiFi error";
+    }
+}
 
 // One run's results. A new run resets every stage in the same write that
 // bumps `run`, so a reader never sees results from two runs.

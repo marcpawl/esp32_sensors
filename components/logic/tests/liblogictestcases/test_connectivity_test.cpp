@@ -380,8 +380,18 @@ TEST_CASE("connectivity test: the JSON snapshot carries every stage",
     write_operational_json(data, json);
     TEST_ASSERT_EQUAL_STRING(
         R"({"run":3,"running":false,"station":{"state":"success",)"
-        R"("ip":"192.168.1.20","rssi":-57,"reason":0},)"
+        R"("ip":"192.168.1.20","rssi":-57,"reason":0,"reason_text":""},)"
         R"("ntp":{"state":"success","epoch":1780000000},)"
         R"("destination":{"state":"failure","http_status":0}})",
         json.c_str());
+}
+
+TEST_CASE("connectivity test: station reasons have readable text",
+          "[connectivity]")
+{
+    TEST_ASSERT_TRUE(thermo::logic::station_reason_text(201) == "AP not found");
+    TEST_ASSERT_TRUE(thermo::logic::station_reason_text(0).empty());
+    TEST_ASSERT_TRUE(thermo::logic::station_reason_text(202) ==
+                     "authentication failed (check the password)");
+    TEST_ASSERT_TRUE(thermo::logic::station_reason_text(99) == "WiFi error");
 }

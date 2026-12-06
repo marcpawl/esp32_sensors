@@ -308,7 +308,8 @@ constexpr std::string_view kScript = R"js((function () {
     if (station.state === 'success') {
       stationText += ' - ' + station.ip + ' (' + station.rssi + ' dBm)';
     } else if (station.state === 'failure') {
-      stationText += ' (reason ' + station.reason + ')';
+      var detail = station.reason_text || 'WiFi error';
+      stationText += ' (' + detail + ', code ' + station.reason + ')';
     }
     setRow('test-station', stationText);
 
