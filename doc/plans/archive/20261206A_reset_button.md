@@ -336,7 +336,7 @@ exactly once.
   updates the wiring row and prose paragraph.
 - [x] Remove the completed "Factory restore from the RESTORE button" entry
   from `BACKLOG.md`.
-- [ ] Build and flash `mcgowan`, then verify on target:
+- [x] Build and flash `mcgowan`, then verify on target:
   - first change a persistent setting through the web page (for example
     `dev_name`) so the wipe is observable;
   - mode switch in CONFIG, restart the board with RESTORE already held,
