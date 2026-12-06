@@ -183,34 +183,43 @@ TEST_CASE(
     "configuration submission: every defined field is accepted at its maximum",
     "[configuration_submission]")
 {
-    const std::string ap_ssid(32, 'a');
-    const std::string ap_password(63, 'p');
-    const std::string sta_ssid(32, 's');
-    const std::string sta_password(63, 't');
-    const std::string ntp_host(64, 'n');
-    const std::string destination = "https://" + std::string(1016, 'd');
+    const auto current = make_current();
+    const std::string ap_ssid(current.wifi_.access_point_.ssid.capacity(), 'a');
+    const std::string ap_password(thermo::espidfcpp::kMaxPasswordLength, 'p');
+    const std::string sta_ssid(current.wifi_.station_.ssid.capacity(), 's');
+    const std::string sta_password(thermo::espidfcpp::kMaxPasswordLength, 't');
+    const std::string ntp_host(current.connectivity_.ntp_host.capacity(), 'n');
+    constexpr std::string_view kScheme = "https://";
+    const std::string destination =
+        std::string(kScheme) +
+        std::string(
+            current.connectivity_.destination.capacity() - kScheme.size(), 'd');
 
     const auto result = apply_submission(
-        make_current(), request_with({{"ap_ssid", ap_ssid.c_str()},
-                                      {"ap_password", ap_password.c_str()},
-                                      {"ap_channel", "13"},
-                                      {"ap_visibility", "hidden"},
-                                      {"sta_ssid", sta_ssid.c_str()},
-                                      {"sta_password", sta_password.c_str()},
-                                      {"ntp_host", ntp_host.c_str()},
-                                      {"dest_url", destination.c_str()}}));
+        current, request_with({{"ap_ssid", ap_ssid.c_str()},
+                               {"ap_password", ap_password.c_str()},
+                               {"ap_channel", "13"},
+                               {"ap_visibility", "hidden"},
+                               {"sta_ssid", sta_ssid.c_str()},
+                               {"sta_password", sta_password.c_str()},
+                               {"ntp_host", ntp_host.c_str()},
+                               {"dest_url", destination.c_str()}}));
     TEST_ASSERT_TRUE(result.ok());
-    TEST_ASSERT_EQUAL_UINT(32,
+    TEST_ASSERT_EQUAL_UINT(current.wifi_.access_point_.ssid.capacity(),
                            result.candidate.wifi_.access_point_.ssid.size());
     TEST_ASSERT_EQUAL_UINT(
-        63, result.candidate.wifi_.access_point_.password.size());
+        thermo::espidfcpp::kMaxPasswordLength,
+        result.candidate.wifi_.access_point_.password.size());
     TEST_ASSERT_EQUAL_UINT8(13, result.candidate.wifi_.access_point_.channel);
     TEST_ASSERT_TRUE(result.candidate.wifi_.access_point_.visibility ==
                      SsidVisibility::hidden);
-    TEST_ASSERT_EQUAL_UINT(32, result.candidate.wifi_.station_.ssid.size());
-    TEST_ASSERT_EQUAL_UINT(63, result.candidate.wifi_.station_.password.size());
-    TEST_ASSERT_EQUAL_UINT(64, result.candidate.connectivity_.ntp_host.size());
-    TEST_ASSERT_EQUAL_UINT(thermo::logic::kMaxDestinationLength,
+    TEST_ASSERT_EQUAL_UINT(current.wifi_.station_.ssid.capacity(),
+                           result.candidate.wifi_.station_.ssid.size());
+    TEST_ASSERT_EQUAL_UINT(thermo::espidfcpp::kMaxPasswordLength,
+                           result.candidate.wifi_.station_.password.size());
+    TEST_ASSERT_EQUAL_UINT(current.connectivity_.ntp_host.capacity(),
+                           result.candidate.connectivity_.ntp_host.size());
+    TEST_ASSERT_EQUAL_UINT(current.connectivity_.destination.capacity(),
                            result.candidate.connectivity_.destination.size());
 }
 

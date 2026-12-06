@@ -33,6 +33,7 @@
 #include <unistd.h>
 
 #include "espidfcpp/http_server.hpp"
+#include "espidfcpp/wifi_types.hpp"
 #include "unity.h"
 
 using namespace thermo::espidfcpp;
@@ -41,6 +42,16 @@ namespace {
 
 constexpr std::size_t kBody = kHttpSmallBody;
 using Server = HttpServer<kBody>;
+
+// The form fields and their limits are defined in `liblogic`, which is above
+// this test library. The SSID and password lengths come from the wrapper's own
+// vocabulary; mirror only the two connectivity lengths, and take the enum-like
+// field values from their text rather than repeating a number.
+constexpr std::size_t kMaxNtpHost = 64;
+constexpr std::size_t kMaxDestinationUrl = 1024;
+constexpr char kMaxChannelValue[] = "13";
+constexpr char kHiddenVisibilityValue[] = "hidden";
+constexpr char kDestinationScheme[] = "https://";
 
 // --- Handlers ---------------------------------------------------------------
 //
@@ -122,9 +133,14 @@ HttpResponse all_defined_fields_at_max(HttpHandlerContext<kBody>& ctx)
     };
 
     constexpr Expected kExpected[] = {
-        {"ap_ssid", 32},      {"ap_password", 63}, {"ap_channel", 2},
-        {"ap_visibility", 6}, {"sta_ssid", 32},    {"sta_password", 63},
-        {"ntp_host", 64},     {"dest_url", 1024},
+        {"ap_ssid", kMaxSsidLength},
+        {"ap_password", kMaxPasswordLength},
+        {"ap_channel", std::string_view(kMaxChannelValue).size()},
+        {"ap_visibility", std::string_view(kHiddenVisibilityValue).size()},
+        {"sta_ssid", kMaxSsidLength},
+        {"sta_password", kMaxPasswordLength},
+        {"ntp_host", kMaxNtpHost},
+        {"dest_url", kMaxDestinationUrl},
     };
     bool ok = true;
     for (const Expected& expected : kExpected) {
@@ -662,13 +678,18 @@ TEST_CASE("http_server: every defined input field parses at its maximum",
         TEST_ASSERT_EQUAL(ESP_OK,
                           srv.register_route("/p", all_defined_fields_at_max));
     });
-    const std::string body = "ap_ssid=" + std::string(32, 'a') +
-                             "&ap_password=" + std::string(63, 'p') +
-                             "&ap_channel=13" + "&ap_visibility=hidden" +
-                             "&sta_ssid=" + std::string(32, 's') +
-                             "&sta_password=" + std::string(63, 't') +
-                             "&ntp_host=" + std::string(64, 'n') +
-                             "&dest_url=https://" + std::string(1016, 'd');
+    const std::string body =
+        "ap_ssid=" + std::string(kMaxSsidLength, 'a') +
+        "&ap_password=" + std::string(kMaxPasswordLength, 'p') +
+        "&ap_channel=" + kMaxChannelValue +
+        "&ap_visibility=" + kHiddenVisibilityValue +
+        "&sta_ssid=" + std::string(kMaxSsidLength, 's') +
+        "&sta_password=" + std::string(kMaxPasswordLength, 't') +
+        "&ntp_host=" + std::string(kMaxNtpHost, 'n') +
+        "&dest_url=" + kDestinationScheme +
+        std::string(
+            kMaxDestinationUrl - std::string_view(kDestinationScheme).size(),
+            'd');
     const std::string request =
         "POST /p HTTP/1.1\r\nHost: t\r\n"
         "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " +
