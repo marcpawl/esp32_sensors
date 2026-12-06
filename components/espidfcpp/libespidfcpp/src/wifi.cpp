@@ -301,9 +301,15 @@ void WifiRadio::handle_wifi_event(char const* base, std::int32_t event_id,
             reason =
                 static_cast<wifi_event_sta_disconnected_t const*>(data)->reason;
         }
-        station_status_.store(StationStatus::down, std::memory_order_release);
         station_connected_epoch_.store(0, std::memory_order_release);
         station_ip_.store(0, std::memory_order_release);
+        if (reason == WIFI_REASON_ASSOC_LEAVE) {
+            // `esp_wifi_disconnect()` reports a deliberate leave. The caller
+            // is reconfiguring or restarting the station, so keep its
+            // connecting state instead of reporting a dropout.
+            return;
+        }
+        station_status_.store(StationStatus::down, std::memory_order_release);
         station_disconnect_reason_.store(reason, std::memory_order_release);
     }
 }
@@ -522,7 +528,7 @@ esp_err_t WifiRadio::start_station(StationConfig const& config) noexcept
         return err;
     }
     err = esp_wifi_disconnect();
-    if (err != ESP_OK) {
+    if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_CONNECT) {
         ESP_LOGE(kTag, "station disconnect failed: %s", esp_err_to_name(err));
         assert(false && "the station could not be disconnected");
         std::abort();
@@ -539,6 +545,67 @@ esp_err_t WifiRadio::start_station(StationConfig const& config) noexcept
     return ESP_OK;
 }
 
+esp_err_t WifiRadio::enable_station() noexcept
+{
+    if (initialized_ == InterfaceState::inactive) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (station_enabled_ == InterfaceState::active) {
+        return ESP_OK;
+    }
+    InterfaceState const was_enabled = station_enabled_;
+    station_enabled_ = InterfaceState::active;
+    esp_err_t const err = apply_interfaces(
+        std::nullopt, std::nullopt, ap_enabled_ == InterfaceState::active);
+    if (err != ESP_OK) {
+        station_enabled_ = was_enabled;
+        return err;
+    }
+    return ESP_OK;
+}
+
+esp_err_t WifiRadio::reconfigure_station(StationConfig const& config) noexcept
+{
+    if (initialized_ == InterfaceState::inactive) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (config.ssid_presence() == SsidPresence::absent) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (station_enabled_ != InterfaceState::active) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
+    // The driver is already running in APSTA, so only the station config and
+    // its connection change; the AP is left untouched.
+    wifi_config_t wifi_config;
+    make_station_config(config, wifi_config);
+    esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "station config failed: %s", esp_err_to_name(err));
+        return err;
+    }
+    station_connected_epoch_.store(0, std::memory_order_release);
+    station_ip_.store(0, std::memory_order_release);
+    station_disconnect_reason_.store(0, std::memory_order_release);
+    station_status_.store(StationStatus::connecting, std::memory_order_release);
+
+    err = esp_wifi_disconnect();
+    if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_CONNECT) {
+        station_status_.store(StationStatus::down, std::memory_order_release);
+        ESP_LOGE(kTag, "station disconnect failed: %s", esp_err_to_name(err));
+        return err;
+    }
+    err = esp_wifi_connect();
+    if (err != ESP_OK) {
+        station_status_.store(StationStatus::down, std::memory_order_release);
+        ESP_LOGE(kTag, "station connect failed: %s", esp_err_to_name(err));
+        return err;
+    }
+    ESP_LOGI(kTag, "station reconnecting to '%s'", config.ssid.data());
+    return ESP_OK;
+}
+
 esp_err_t WifiRadio::stop_station() noexcept
 {
     if (initialized_ == InterfaceState::inactive) {
@@ -546,7 +613,7 @@ esp_err_t WifiRadio::stop_station() noexcept
     }
     if (station_enabled_ == InterfaceState::active) {
         esp_err_t err = esp_wifi_disconnect();
-        if (err != ESP_OK) {
+        if (err != ESP_OK && err != ESP_ERR_WIFI_NOT_CONNECT) {
             ESP_LOGE(kTag, "station disconnect failed: %s",
                      esp_err_to_name(err));
             assert(false && "the station could not be disconnected");

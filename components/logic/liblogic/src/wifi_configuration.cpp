@@ -49,7 +49,16 @@ esp_err_t configure_wifi(espidfcpp::WifiRadio& radio,
 
     radio.init();
 
-    esp_err_t err = radio.start_ap(data.wifi_.access_point_);
+    // Configure mode keeps the station interface enabled even without stored
+    // credentials, so a later test never needs a mode change that would drop
+    // the AP.
+    esp_err_t err = radio.enable_station();
+    if (err != ESP_OK) {
+        log_failure("enable_station", err);
+        return err;
+    }
+
+    err = radio.start_ap(data.wifi_.access_point_);
     if (err != ESP_OK) {
         log_failure("start_ap", err);
         return err;

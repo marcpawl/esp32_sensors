@@ -24,6 +24,9 @@ extern "C" {
 #define ESP_ERR_WIFI_NOT_STOPPED (ESP_ERR_WIFI_BASE + 3)
 #define ESP_ERR_WIFI_NOT_CONNECT (ESP_ERR_WIFI_BASE + 15)
 
+// The driver's reason code for a deliberate `esp_wifi_disconnect()`.
+#define WIFI_REASON_ASSOC_LEAVE 8
+
 typedef enum {
     WIFI_MODE_NULL = 0,
     WIFI_MODE_STA,

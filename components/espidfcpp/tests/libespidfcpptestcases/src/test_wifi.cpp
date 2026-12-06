@@ -466,6 +466,102 @@ TEST_CASE("espidfcpp WifiRadio: a lost link times the station wait out",
                                            std::chrono::milliseconds{0}));
 }
 
+TEST_CASE("espidfcpp WifiRadio: enable_station leaves the station idle",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
+    TEST_ASSERT_EQUAL_INT(WIFI_MODE_AP, thermo::wifi_stub::state().mode);
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.enable_station());
+    auto const& state = thermo::wifi_stub::state();
+    TEST_ASSERT_EQUAL_INT(WIFI_MODE_APSTA, state.mode);
+    TEST_ASSERT_EQUAL_UINT32(0, state.set_station_config_calls);
+    TEST_ASSERT_EQUAL_UINT32(0, state.connect_calls);
+    TEST_ASSERT_TRUE(radio.station_snapshot().status == StationStatus::down);
+
+    // Enabling again is a no-op, not another driver restart.
+    auto const stops = state.stop_calls;
+    TEST_ASSERT_EQUAL(ESP_OK, radio.enable_station());
+    TEST_ASSERT_EQUAL_UINT32(stops, state.stop_calls);
+}
+
+TEST_CASE("espidfcpp WifiRadio: reconfigure_station keeps the driver running",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_ap(make_ap_config()));
+    TEST_ASSERT_EQUAL(ESP_OK, radio.enable_station());
+    thermo::wifi_stub::deliver_ap_start();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    // The station start restarts the driver; replay the AP tail it causes.
+    thermo::wifi_stub::deliver_ap_stop();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_STOP);
+    thermo::wifi_stub::deliver_ap_start();
+    radio.handle_wifi_event_for_test(WIFI_EVENT_AP_START);
+    thermo::wifi_stub::deliver_station_got_ip(192, 168, 1, 40);
+    radio.handle_ip_event_for_test(192, 168, 1, 40);
+    TEST_ASSERT_TRUE(radio.station_snapshot().status ==
+                     StationStatus::connected);
+
+    auto const stops_before = thermo::wifi_stub::state().stop_calls;
+    StationConfig next = make_station_config();
+    next.ssid = "other-net";
+    TEST_ASSERT_EQUAL(ESP_OK, radio.reconfigure_station(next));
+
+    auto const& state = thermo::wifi_stub::state();
+    TEST_ASSERT_EQUAL_UINT32(stops_before, state.stop_calls);
+    TEST_ASSERT_TRUE(state.driver_state ==
+                     thermo::wifi_stub::DriverState::started);
+    TEST_ASSERT_EQUAL_INT(WIFI_MODE_APSTA, state.mode);
+    TEST_ASSERT_TRUE(state.ap_netif_up);
+    TEST_ASSERT_EQUAL_STRING(
+        "other-net", reinterpret_cast<char const*>(state.station_config.ssid));
+    TEST_ASSERT_TRUE(radio.station_snapshot().status ==
+                     StationStatus::connecting);
+}
+
+TEST_CASE("espidfcpp WifiRadio: reconfigure_station needs an enabled station",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE,
+                      radio.reconfigure_station(make_station_config()));
+
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_STATE,
+                      radio.reconfigure_station(make_station_config()));
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.enable_station());
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG,
+                      radio.reconfigure_station(StationConfig{}));
+}
+
+TEST_CASE("espidfcpp WifiRadio: a deliberate leave is not a dropout",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    thermo::wifi_stub::deliver_station_got_ip(192, 168, 1, 41);
+    radio.handle_ip_event_for_test(192, 168, 1, 41);
+
+    radio.handle_wifi_event_for_test(WIFI_EVENT_STA_DISCONNECTED,
+                                     WIFI_REASON_ASSOC_LEAVE);
+    auto const snapshot = radio.station_snapshot();
+    TEST_ASSERT_TRUE(snapshot.status == StationStatus::connecting);
+    TEST_ASSERT_TRUE(snapshot.ip.empty());
+    TEST_ASSERT_EQUAL_UINT8(0, snapshot.disconnect_reason);
+}
+
 TEST_CASE("espidfcpp WifiRadio: destruction without init touches no driver",
           "[espidfcpp_wifi]")
 {

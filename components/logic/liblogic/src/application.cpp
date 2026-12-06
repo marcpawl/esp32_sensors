@@ -64,8 +64,17 @@ void Application::initialize_state() noexcept
 
     led_task_.set_state(LedState::kConfig);
 
-    esp_err_t error =
-        wifi_radio_.start_ap(configuration_data_.wifi_.access_point_);
+    // The station interface is enabled up front, even without credentials, so
+    // the driver already runs as APSTA and a later credential test can change
+    // the station without restarting the driver (which would drop this AP).
+    esp_err_t error = wifi_radio_.enable_station();
+    if (error != ESP_OK) {
+        ESP_LOGE(kTag, "Failed to enable the station");
+        wifi_radio_.disarm_ap_monitor();
+        logic::reboot();
+    }
+
+    error = wifi_radio_.start_ap(configuration_data_.wifi_.access_point_);
     if (error != ESP_OK) {
         ESP_LOGE(kTag, "Failed to start AP");
         wifi_radio_.disarm_ap_monitor();
@@ -73,12 +82,15 @@ void Application::initialize_state() noexcept
     }
     // Try to have the station connect, failure is acceptable since the remote
     // device might not be available.
-    error = wifi_radio_.start_station(configuration_data_.wifi_.station_);
-    if (error == ESP_OK) {
-        ESP_LOGI(kTag, "Wifi station started %s",
-                 configuration_data_.wifi_.station_.ssid.c_str());
-    } else {
-        ESP_LOGW(kTag, "Failed to start station");
+    if (configuration_data_.wifi_.station_.ssid_presence() ==
+        espidfcpp::SsidPresence::present) {
+        error = wifi_radio_.start_station(configuration_data_.wifi_.station_);
+        if (error == ESP_OK) {
+            ESP_LOGI(kTag, "Wifi station started %s",
+                     configuration_data_.wifi_.station_.ssid.c_str());
+        } else {
+            ESP_LOGW(kTag, "Failed to start station");
+        }
     }
 
     // The final AP start comes from the station's APSTA mode change, so wait

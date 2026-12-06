@@ -67,6 +67,20 @@ class WifiRadio {
     // A failed start leaves the station reported as stopped.
     [[nodiscard]] esp_err_t start_station(StationConfig const& config) noexcept;
 
+    // Enables the station interface without connecting it. Configure mode uses
+    // this so the driver already runs as APSTA before any credentials are
+    // tested: an empty station config then leaves the interface idle instead
+    // of requiring a later mode change that would drop the AP. Succeeds if the
+    // station is already enabled.
+    [[nodiscard]] esp_err_t enable_station() noexcept;
+
+    // Applies `config` and starts connecting without stopping the driver, so
+    // the SoftAP and any attached browser stay up. Requires the station
+    // interface to be enabled. The driver reports the deliberate pre-connect
+    // disconnect as `WIFI_REASON_ASSOC_LEAVE`, which is not a dropout.
+    [[nodiscard]] esp_err_t reconfigure_station(
+        StationConfig const& config) noexcept;
+
     // Disconnects and stops the station interface. Succeeds if it was not
     // running. The AP, if running, is unaffected.
     [[nodiscard]] esp_err_t stop_station() noexcept;
