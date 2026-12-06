@@ -84,9 +84,11 @@ belong there.
   physical or Wokwi hardware.
 - [ ] Add a `constexpr explicit Gpio(hal::Gpio gpio)` constructor to
   `components/espidfcpp/libespidfcpp/include/espidfcpp/gpio.hpp`, with
-  `#include "hal/gpio.hpp"`, so the wrapper cases can use the shared map
-  directly. `hal_common` is already a public requirement of
-  `libespidfcpp`.
+  `#include "hal/gpio.hpp"`, converting with
+  `static_cast<gpio_num_t>(gpio.as_int())`. `hal_common` is already a
+  public requirement of `libespidfcpp`.
+- [ ] Do not add the test pins to `BoardPins`, `wokwi/diagram.json`, or
+  the physical wiring documentation; they are a unit-test resource only.
 - [ ] Replace the hard-coded pins in the GPIO wrapper cases with the new
   constants:
   - `src/test_switch.cpp` uses
@@ -108,9 +110,9 @@ pass.
 - [ ] Add `kResetButton{GPIO_NUM_15}` to
   `components/logic/liblogic/include/logic/pin_map.hpp`, documented as the
   factory-reset input (active-high, internal pull-down).
-- [ ] Add the same GPIO 15 assignment to
+- [ ] Add `kResetButton{15}` to
   `components/hal/hal_common/include/hal/pin_map.hpp` so the hardware pin
-  map stays complete.
+  map stays complete. That map uses `hal::Gpio`, which takes an `int`.
 - [ ] In `components/logic/liblogic/include/logic/board.hpp`, add a
   `Switch reset_button_{logic::pins::kResetButton};` member with mutable
   and const `reset_button()` accessors. While editing the constructor,
@@ -135,6 +137,8 @@ from `sw_restore`, and `wokwi/Wokwi.md` describes the active-high wiring.
   - The required hold duration is injected through the constructor
     (no hard-coded 10 s), so the application can pass 9.5 s while the
     tests can use any value.
+  - All timestamps are `std::chrono::milliseconds` values supplied by the
+    caller; the class never reads a clock, so it stays host-testable.
   - `start(pressed, now)` enters `kCounting` only when `pressed` is true;
     otherwise it enters a terminal cancelled state.
   - `update(pressed, now)` in `kCounting` cancels permanently when the
@@ -177,16 +181,18 @@ the suite still builds for the chip target.
   `esp_wifi_set_storage(WIFI_STORAGE_RAM)` before `esp_wifi_init()` in
   `WifiRadio::init()`. Log and abort on failure, matching the existing
   init-error policy.
-- [ ] Add an `esp_wifi_set_storage` declaration to the host fake in
-  `components/hal/hal_stub/include/esp_wifi.h`.
-- [ ] Record `set_storage_calls` and the last requested `wifi_storage_t`
-  in `thermo::wifi_stub::State` in
+- [ ] Mirror `wifi_storage_t` and its `WIFI_STORAGE_FLASH` /
+  `WIFI_STORAGE_RAM` values in the host fake in
+  `components/hal/hal_stub/include/esp_wifi.h`, and declare
+  `esp_wifi_set_storage` there.
+- [ ] Record `set_storage_calls`, the last requested `wifi_storage_t`,
+  `set_storage_order`, and `init_order` in `thermo::wifi_stub::State` in
   `components/hal/hal_stub/include/hal_stub/esp_wifi_stub.hpp`, implement
-  the call in `components/hal/hal_stub/wifi_driver_stub.cpp`, and reset it
-  in the stub's `reset()`.
+  the call in `components/hal/hal_stub/wifi_driver_stub.cpp`, and reset
+  them in the stub's `reset()`.
 - [ ] Extend the Wi-Fi wrapper test that already drives `WifiRadio::init()`
-  to assert storage is requested with `WIFI_STORAGE_RAM` and that the
-  request happens before `esp_wifi_init()`.
+  to assert storage is requested with `WIFI_STORAGE_RAM` and that
+  `set_storage_order < init_order`.
 
 **Definition of done:** the host Wi-Fi tests pass and the chip build
 compiles with the new driver call.
@@ -204,12 +210,21 @@ compiles with the new driver call.
 - [ ] At the top of `Application::configure_state()`, record the start
   time, construct a `ResetGesture{kResetHoldTime}`, and call
   `start(board_.reset_button().read() == SwitchState::kOn, start)`.
-- [ ] Replace the unconditional `led_task_.set_state(LedState::kConfig)`
-  with a gesture-aware state: `kConfig_reset` while `active()`, otherwise
-  `kConfig`.
-- [ ] In the existing 200 ms loop, sample the button, call `update()`,
-  update the LED state, and act on `kReset`. Keep the existing mode-change
-  and `reboot_requested()` handling.
+- [ ] Set the LED state from the gesture immediately at
+  `configure_state()` entry, and replace the unconditional
+  `led_task_.set_state(LedState::kConfig)` after server start with the
+  same gesture-aware expression, so `kConfig_reset` covers the whole
+  hold instead of starting only when the server is ready.
+- [ ] Call `update()` at the setup checkpoints before the loop (after
+  `wait_until_ap_ready()` and after `http_server_.start()`) as well as
+  in the loop, so a release during setup is observed before the 9.5 s
+  deadline. Use
+  `std::chrono::duration_cast<std::chrono::milliseconds>(
+  std::chrono::steady_clock::now().time_since_epoch())` for timestamps.
+- [ ] In the existing 200 ms loop, sample the button and call `update()`
+  first. If it returns `kReset`, run the reset sequence below;
+  otherwise set the LED state from `active()` and then run the existing
+  `reboot_requested()` and mode-change checks unchanged.
 - [ ] On `kReset`, run this sequence and abort on any failure:
   1. set `kConfig_reset` and log the request;
   2. `configuration_web.cancel_test()`;
@@ -224,9 +239,10 @@ compiles with the new driver call.
 The timer starts at `configure_state()` entry, as agreed, but the
 required hold inside Configure mode is 9.5 s because the 500 ms boot
 debounce already counts toward the user-visible 10 s. The setup steps
-before the loop are short; the first loop iteration therefore samples
-well before the 9.5 s deadline, so an early release during setup is
-still detected as a release.
+before the loop are short and are also sampled, so an early release
+during setup is still detected as a release. No `nvs_flash_init()`
+follows the erase: `logic::reboot()` restarts immediately, and the next
+boot's `init_nvs_flash_once()` re-initialises NVS.
 
 **Definition of done:** the firmware builds for both host and chip, a
 short press in Configure mode leaves settings and the LED unchanged, and
