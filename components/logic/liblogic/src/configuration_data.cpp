@@ -26,6 +26,8 @@ constexpr char kAccessPointChannel[] = "ap_channel";
 constexpr char kAccessPointVisibility[] = "ap_visibility";
 constexpr char kStationSsid[] = "sta_ssid";
 constexpr char kStationPassword[] = "sta_pass";
+constexpr char kNtpHost[] = "ntp_host";
+constexpr char kDestination[] = "dest_url";
 
 constexpr char kAccessPointSsid_default[] = "thermo";
 constexpr char kAccessPointPassword_default[] = "thermo12";
@@ -61,6 +63,10 @@ ConfigurationData read_configuration_data() noexcept
         nvs.read<espidfcpp::kMaxSsidLength>(kStationSsid, "");
     data.wifi_.station_.password =
         nvs.read<espidfcpp::kMaxPasswordLength + 1>(kStationPassword, "");
+    data.connectivity_.ntp_host =
+        nvs.read<kMaxNtpHostLength>(kNtpHost, kDefaultNtpHost);
+    data.connectivity_.destination =
+        nvs.read<kMaxDestinationLength>(kDestination, kDefaultDestination);
     return data;
 }
 
@@ -93,6 +99,12 @@ void write_configuration_fields(const ConfigurationData& data,
                 break;
             case ConfigurationField::kStationPassword:
                 nvs.write(kStationPassword, data.wifi_.station_.password);
+                break;
+            case ConfigurationField::kNtpHost:
+                nvs.write(kNtpHost, data.connectivity_.ntp_host);
+                break;
+            case ConfigurationField::kDestination:
+                nvs.write(kDestination, data.connectivity_.destination);
                 break;
         }
     }

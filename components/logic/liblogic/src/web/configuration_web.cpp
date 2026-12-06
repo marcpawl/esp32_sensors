@@ -6,33 +6,69 @@
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "esp_log.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <chrono>
 #include <string_view>
+
+#include <cstdlib>
 
 #include "logic/configuration_data.hpp"
 #include "logic/configuration_validation.hpp"
+#include "logic/connectivity_test.hpp"
 #include "logic/web/configuration_page.hpp"
 #include "logic/web/configuration_submission.hpp"
 
 namespace thermo::logic::web {
+namespace {
+
+constexpr char kTag[] = "configuration_web";
+
+// The connectivity task runs esp_http_client, whose TLS handshake needs several
+// kilobytes; 4 KB overflowed. The task sleeps between steps, so the larger
+// stack costs nothing while idle.
+constexpr std::uint32_t kTestTaskStackBytes = 10 * 1024;
+
+}  // namespace
 
 ConfigurationWeb* ConfigurationWeb::active_ = nullptr;
 
 ConfigurationWeb::ConfigurationWeb(ConfigurationServer& server,
-                                   ConfigurationData& data) noexcept
-    : data_(data)
+                                   ConfigurationData& data,
+                                   espidfcpp::WifiRadio& radio) noexcept
+    : data_(data),
+      ntp_client_(),
+      http_client_(),
+      operational_data_(),
+      connectivity_test_(radio, ntp_client_, http_client_, operational_data_)
 {
     active_ = this;
     // The root route matches every path, so it is registered last.
     (void)server.register_route("/config", submit_handler);
     (void)server.register_route("/config.js", script_handler);
+    (void)server.register_route("/test", test_handler);
     (void)server.register_route("/", form_handler);
+
+#if !defined(CONFIG_IDF_TARGET_LINUX)
+    // The host suites drive the state machine directly, with fakes and an
+    // explicit clock, so no task is created there.
+    TaskHandle_t handle = nullptr;
+    BaseType_t const created =
+        xTaskCreate(&ConfigurationWeb::test_task_entry, "conn_test",
+                    kTestTaskStackBytes, this, tskIDLE_PRIORITY + 4, &handle);
+    if (created != pdPASS) {
+        ESP_LOGE(kTag, "connectivity test task creation failed");
+        abort();
+    }
+    test_task_.reset(handle);
+#endif
 }
 
 ConfigurationWeb::~ConfigurationWeb() noexcept
 {
+    test_task_.reset();
     if (active_ == this) {
         active_ = nullptr;
     }
@@ -124,6 +160,56 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
     return {.status = espidfcpp::HttpStatus::kOk,
             .content_type = "text/html",
             .no_cache = true};
+}
+
+[[nodiscard]] espidfcpp::HttpResponse ConfigurationWeb::test_handler(
+    Context& ctx) noexcept
+{
+    if (active_ == nullptr) {
+        return {.status = espidfcpp::HttpStatus::kServiceUnavailable,
+                .content_type = "text/plain"};
+    }
+    if (ctx.request.uri != "/test") {
+        return {.status = espidfcpp::HttpStatus::kNotFound,
+                .content_type = "text/plain"};
+    }
+
+    if (ctx.request.method == espidfcpp::HttpMethod::kGet) {
+        write_operational_json(active_->operational_data_.read().model,
+                               ctx.body);
+        return {.status = espidfcpp::HttpStatus::kOk,
+                .content_type = "application/json",
+                .no_cache = true};
+    }
+
+    const auto request = parse_test_request(ctx.request);
+    if (!request) {
+        return {.status = espidfcpp::HttpStatus::kBadRequest,
+                .content_type = "text/plain"};
+    }
+
+    if (active_->connectivity_test_.start(*request, monotonic_ms()) ==
+        ConnectivityTest<espidfcpp::WifiRadio, espidfcpp::NtpClient,
+                         espidfcpp::HttpClient>::StartResult::busy) {
+        return {.status = espidfcpp::HttpStatus::kConflict,
+                .content_type = "text/plain"};
+    }
+
+    ctx.body += "started";
+    return {.status = espidfcpp::HttpStatus::kAccepted,
+            .content_type = "text/plain",
+            .no_cache = true};
+}
+
+void ConfigurationWeb::test_task_entry(void* arg) noexcept
+{
+    auto* const self = static_cast<ConfigurationWeb*>(arg);
+    for (;;) {
+        if (self->connectivity_test_.running()) {
+            self->connectivity_test_.step(monotonic_ms());
+        }
+        espidfcpp::vTaskDelay(std::chrono::milliseconds{50});
+    }
 }
 
 }  // namespace thermo::logic::web

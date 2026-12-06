@@ -47,6 +47,9 @@ CONFIG_HTTPD_MAX_URI_LEN=512
 CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384
 CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096
+# The connectivity test probes an https destination, so the client needs a CA
+# bundle for certificate-chain validation.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 
 # --- ADC (battery measurement, §2.5) ---
 # The calibration scheme is compile-time only and is chosen from the
@@ -56,6 +59,10 @@ CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096
 
 # --- FreeRTOS ---
 CONFIG_FREERTOS_HZ=100
+# The application object (configuration, radio, HTTP server) lives on the main
+# task stack, and the configuration now includes a 1 KB destination URL. The
+# ESP-IDF default of 3584 bytes overflowed during startup.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
 # --- Partition table ---
 # A single factory app plus NVS; no OTA in this revision.

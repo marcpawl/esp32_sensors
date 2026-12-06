@@ -16,6 +16,7 @@
 #include <expected>
 #include <optional>
 
+#include "espidfcpp/handle.hpp"
 #include "espidfcpp/wifi_types.hpp"
 
 namespace thermo::espidfcpp {
@@ -67,9 +68,35 @@ class WifiRadio {
     // A failed start leaves the station reported as stopped.
     [[nodiscard]] esp_err_t start_station(StationConfig const& config) noexcept;
 
+    // Enables the station interface without connecting it. Configure mode uses
+    // this so the driver already runs as APSTA before any credentials are
+    // tested: an empty station config then leaves the interface idle instead
+    // of requiring a later mode change that would drop the AP. Succeeds if the
+    // station is already enabled.
+    [[nodiscard]] esp_err_t enable_station() noexcept;
+
+    // Applies `config` and starts connecting without stopping the driver, so
+    // the SoftAP and any attached browser stay up. Requires the station
+    // interface to be enabled. The driver reports the deliberate pre-connect
+    // disconnect as `WIFI_REASON_ASSOC_LEAVE`, which is not a dropout.
+    [[nodiscard]] esp_err_t reconfigure_station(
+        StationConfig const& config) noexcept;
+
     // Disconnects and stops the station interface. Succeeds if it was not
     // running. The AP, if running, is unaffected.
     [[nodiscard]] esp_err_t stop_station() noexcept;
+
+    // Blocks until the station is connected and holds an IPv4 address, polling
+    // every 50 ms up to `timeout`. Returns:
+    //   ESP_OK                — connected;
+    //   ESP_ERR_TIMEOUT       — the deadline passed first;
+    //   ESP_ERR_INVALID_STATE — the radio was never initialized.
+    // Unlike `wait_until_ap_ready()` this never asserts or aborts: a missing
+    // access point is a normal outcome for a station. A zero timeout checks
+    // once without delaying. Do not call it from the WiFi event task, which
+    // must run for the link to come up.
+    [[nodiscard]] esp_err_t wait_until_station_ready(
+        std::chrono::milliseconds timeout = std::chrono::seconds{15}) noexcept;
 
     // Blocks until the SoftAP is genuinely ready: `WIFI_EVENT_AP_START` has
     // been observed, `esp_netif_is_netif_up()` is true for the AP netif, and
@@ -103,7 +130,31 @@ class WifiRadio {
     // Test-only: replay one WiFi event synchronously. The standalone death
     // tests do not run the FreeRTOS scheduler, so a posted event never reaches
     // the handler; this method shares the handler's logic without the queue.
-    void handle_wifi_event_for_test(std::int32_t event_id) noexcept;
+    // `reason` is used by `WIFI_EVENT_STA_DISCONNECTED` and ignored otherwise.
+    void handle_wifi_event_for_test(std::int32_t event_id,
+                                    std::uint8_t reason = 0) noexcept;
+
+    // Test-only: replay a got-IP event with the given dotted quad.
+    void handle_ip_event_for_test(std::uint8_t a, std::uint8_t b,
+                                  std::uint8_t c, std::uint8_t d) noexcept;
+
+    // Test-only: run one reconnect step at `now_ms` and return the deadline
+    // the policy is waiting for. The chip drives the same step from a task
+    // using the monotonic clock; the host suites call it directly so they
+    // never sleep.
+    void service_station_retry_for_test(std::uint32_t now_ms) noexcept;
+    [[nodiscard]] std::uint32_t station_retry_deadline_ms_for_test()
+        const noexcept;
+
+    // Number of reconnect attempts issued since the last got-IP, and the delay
+    // before the next one.
+    [[nodiscard]] std::uint32_t station_retry_attempts() const noexcept;
+    [[nodiscard]] std::chrono::milliseconds station_retry_delay()
+        const noexcept;
+
+    // The station's current link state, IPv4 address, RSSI, and last
+    // disconnect reason. Safe to call from any task.
+    [[nodiscard]] StationSnapshot station_snapshot() const noexcept;
 
     // Are we currently connected and acting as a station?
     [[nodiscard]] constexpr bool is_station_active_() const noexcept
@@ -124,7 +175,20 @@ class WifiRadio {
         bool access_point_was_running) noexcept;
 
     // The esp_event callback and the test-only replay path both land here.
-    void handle_wifi_event(std::int32_t event_id) noexcept;
+    void handle_wifi_event(char const* base, std::int32_t event_id,
+                           void* data) noexcept;
+    // Records a successful DHCP result for the current driver epoch.
+    void station_got_ip(std::uint32_t packed_ip) noexcept;
+    // Arms the backoff for an unexpected disconnect, keeping any progression
+    // already in flight.
+    void schedule_station_retry(std::uint32_t now_ms) noexcept;
+    // Cancels a pending retry (got-IP or an explicit station transition).
+    void clear_station_retry() noexcept;
+    // One backoff step: connects when `now_ms` reaches the deadline.
+    void service_station_retry(std::uint32_t now_ms) noexcept;
+    [[nodiscard]] static std::uint32_t monotonic_ms() noexcept;
+    static void retry_task_entry(void* arg) noexcept;
+    [[noreturn]] void retry_run() noexcept;
     // `base` is `esp_event_base_t` (a `const char*`); spelling it directly
     // avoids making every consumer of this public header include esp_event.h.
     static void wifi_event_handler(void* arg, const char* base,
@@ -141,6 +205,23 @@ class WifiRadio {
     std::atomic<bool> ap_ready_{false};
     std::atomic<bool> ap_transition_{false};
     std::atomic<bool> ap_monitor_armed_{false};
+    // Station link state. `station_epoch_` advances every time the driver is
+    // restarted, so a `connected` result from an earlier session is never
+    // reported as current. `station_ip_` packs the four octets and is zero
+    // until DHCP completes.
+    std::atomic<StationStatus> station_status_{StationStatus::down};
+    std::atomic<std::uint32_t> station_epoch_{0};
+    std::atomic<std::uint32_t> station_connected_epoch_{0};
+    std::atomic<std::uint32_t> station_ip_{0};
+    std::atomic<std::uint8_t> station_disconnect_reason_{0};
+    // Reconnect backoff. `0` attempts and delay mean "nothing pending"; the
+    // deadline is a monotonic millisecond count and wraps safely with the
+    // unsigned comparison in `service_station_retry()`.
+    std::atomic<bool> station_retry_pending_{false};
+    std::atomic<std::uint32_t> station_retry_attempts_{0};
+    std::atomic<std::uint32_t> station_retry_delay_ms_{0};
+    std::atomic<std::uint32_t> station_retry_deadline_ms_{0};
+    espidfcpp::UniqueTaskHandle retry_task_{};
     bool event_handler_registered_{false};
 };
 

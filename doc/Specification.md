@@ -289,10 +289,14 @@ No power to ESP32. Battery continues charging.
 ### 3.2 Switch Left — CONFIGURE MODE
 
 1. Both LEDs ON (solid).
-2. WiFi **AP** mode (credentials from NVS, factory default first boot). Will
-   try to connect to station if SSID is set, retrying periodically.
+2. WiFi **AP + station (APSTA)** mode (credentials from NVS, factory default
+   first boot). The station interface is enabled even when no SSID is saved, so
+   a connectivity test never has to restart the driver and drop the AP. When a
+   station is configured it connects, and reconnects with exponential backoff
+   (1 s doubling to 30 s) after an unexpected disconnect.
 3. **HTTPS server** on port 443.
-4. Config page at `/`.
+4. Config page at `/`. A **Test connectivity** button checks the entered
+   station, NTP host, and destination without saving them.
 
 ### 3.3 Switch Right — RUN MODE
 
@@ -497,15 +501,15 @@ It does **not** survive:
 |---|---|---|---|
 | AP SSID | string | Yes | 1–32 chars |
 | AP Password | string | Yes | 8–63 chars |
-| Station SSID | string | Yes | 1–32 chars |
-| Station Password | string | Yes | 8–63 chars |
-| Data Destination URL | string | Yes | Valid `http(s)://` URL |
+| Station SSID | string | Yes | 0–32 chars; empty means no station |
+| Station Password | string | Yes | 8–63 chars, or empty for an open network |
+| Data Destination URL | string | Yes | `https://` URL, 1–1024 chars |
 | Data Collection Interval | integer seconds | Yes | > 0 |
 | Error Retry Interval (base) | integer seconds | Yes | > 0 |
 | Error Retry Interval (max cap) | integer seconds | Yes | ≥ base |
 | Batch Size N | integer | Yes | ≥ 1 |
 | Device Name | string | Yes | 1–32 chars |
-| NTP Server | string | Yes | Valid hostname; default `time.nrc.ca` |
+| NTP Server | string | Yes | 1–64 chars, no port; default `time.nrc.ca` |
 | Last Configuration Saved | string (UTC) | **No** (read-only) | Display only; set on save |
 
 #### 5.1.2 Battery — Thresholds & Calibration
@@ -541,7 +545,8 @@ Namespace: `thermo_cfg`
 | `ap_visibility` | u8 | `1` (visible; `0` is hidden) |
 | `sta_ssid` | string | `""` |
 | `sta_pass` | string | `""` |
-| `dest_url` | string | `""` |
+| `dest_url` | string | `https://drive.google.com` |
+| `ntp_host` | string | `time.nrc.ca` |
 | `interval_s` | u32 | `3600` |
 | `retry_base_s` | u32 | `60` |
 | `retry_max_s` | u32 | `3600` |

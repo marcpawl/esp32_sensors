@@ -38,6 +38,10 @@ struct State {
     std::uint32_t get_ap_ip_info_calls{};
     std::uint32_t ap_start_events{};
     std::uint32_t ap_stop_events{};
+    std::uint32_t sta_connected_events{};
+    std::uint32_t sta_disconnected_events{};
+    std::uint32_t sta_got_ip_events{};
+    std::uint32_t get_sta_ap_info_calls{};
     // Monotonic call order, so tests can assert that configuration precedes
     // the driver start.
     std::uint32_t order{};
@@ -51,10 +55,14 @@ struct State {
     wifi_ap_config_t ap_config{};
     wifi_sta_config_t station_config{};
     esp_netif_ip_info_t ap_ip_info{};
+    esp_netif_ip_info_t station_ip_info{};
     DriverState driver_state = DriverState::stopped;
     esp_netif_dhcp_status_t dhcps_status = ESP_NETIF_DHCP_STOPPED;
     bool initialized = false;
     bool ap_netif_up = false;
+    bool station_netif_up = false;
+    std::int8_t station_rssi = -57;
+    std::uint8_t station_disconnect_reason = 0;
     // Failure injection for the abort cases: each makes the matching call fail
     // without changing the stub's bookkeeping.
     bool init_fails = false;
@@ -99,6 +107,15 @@ void leave_dhcp_not_started() noexcept;
 // Test-only: the standalone death harness does not run the scheduler.
 void deliver_ap_start() noexcept;
 void deliver_ap_stop() noexcept;
+
+// Drive the fake station link. `deliver_station_got_ip` also brings the
+// station netif up and stores the address, so the wrapper's snapshot reads a
+// consistent link, as it would on the chip.
+void deliver_station_connected() noexcept;
+void deliver_station_disconnected(std::uint8_t reason) noexcept;
+void deliver_station_got_ip(std::uint8_t a, std::uint8_t b, std::uint8_t c,
+                            std::uint8_t d) noexcept;
+void set_station_rssi(std::int8_t rssi) noexcept;
 
 // Clears the injected failures while keeping the observed call counters.
 void clear_failures() noexcept;

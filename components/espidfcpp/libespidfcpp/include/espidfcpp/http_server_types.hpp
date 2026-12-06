@@ -45,13 +45,22 @@ using thermo::utility::static_vector;
 // All capacities are in bytes (form-field capacities in characters).
 
 // Largest request body the server buffers. A larger `Content-Length` is
-// answered with 413 Content Too Large *before* the body is read.
-inline constexpr std::size_t kMaxHttpBodyBytes = 1024;
+// answered with 413 Content Too Large *before* the body is read. A 1024-
+// character URL needs room for its percent-encoding plus the other fields.
+inline constexpr std::size_t kMaxHttpBodyBytes = 4096;
 
-// Largest single form field name / value retained; longer fields are dropped
-// (the request is still dispatched — see `HttpRequest::fields_truncated`).
+// Largest single form field name retained; a longer name drops the field and
+// sets `fields_truncated` (the request is still dispatched).
 inline constexpr std::size_t kMaxHttpFieldName = 32;
-inline constexpr std::size_t kMaxHttpFieldValue = 128;
+
+// Largest total decoded form-value bytes retained per request. Values borrow
+// from this arena instead of each reserving the largest possible value, so one
+// long field (a destination URL) does not cost every field. It is at least the
+// body capacity, and URL decoding never expands, so a body that fits always
+// decodes into it.
+inline constexpr std::size_t kMaxHttpFormBytes = 4096;
+static_assert(kMaxHttpFormBytes >= kMaxHttpBodyBytes,
+              "the form arena must hold any accepted request body");
 
 // Largest number of form fields retained per request.
 inline constexpr std::size_t kMaxHttpFormFields = 16;
@@ -64,8 +73,9 @@ inline constexpr std::size_t kMaxHttpRoutes = 8;
 // overflow path.
 inline constexpr std::size_t kHttpSmallBody = 256;
 
-// Response-body capacity used by the firmware's HTTP server.
-inline constexpr std::size_t kHttpBodyBytes = 4096;
+// Response-body capacity used by the firmware's HTTP server. The page
+// renderer ties its own capacity to this value, so the two cannot drift.
+inline constexpr std::size_t kHttpBodyBytes = 8192;
 
 // Largest normalized URL path (a registered prefix or a request path). Longer
 // requests are answered with 414 URI Too Long.
@@ -96,18 +106,15 @@ enum class HttpMethod : std::uint8_t {
 
 // One submitted name/value pair, both URL-decoded (`%XX`, and `+` as space).
 using HttpFieldName = static_string<kMaxHttpFieldName>;
-using HttpFieldValue = static_string<kMaxHttpFieldValue>;
 
 struct HttpField {
     HttpFieldName name;
-    HttpFieldValue value;
+    // Borrowed from the server's per-request form arena; valid only for the
+    // duration of the handler call, like `HttpRequest::body`.
+    std::string_view value{};
 
-    // Compares both halves by content.
-    //
-    // Defaulting works because `static_string` compares by content rather than
-    // by capacity, so two fields are equal exactly when their names and values
-    // are. (Before `static_string` had comparison operators this `= default`
-    // was implicitly *deleted*, and comparing two fields did not compile.)
+    // Compares both halves by content: the name through `static_string`, the
+    // value through `string_view`.
     [[nodiscard]] friend bool operator==(HttpField const&,
                                          HttpField const&) noexcept = default;
 };
@@ -136,12 +143,12 @@ struct HttpRequest {
     // application/x-www-form-urlencoded body for POST.
     //
     // Duplicates are kept in submission order (`find_field()` returns the
-    // first). At most `kMaxHttpFormFields` fields are retained, and a field
-    // whose name or value is longer than `kMaxHttpFieldName` /
-    // `kMaxHttpFieldValue` is dropped; either way `fields_truncated` is set and
-    // the request is still dispatched. A malformed POST body (an invalid `%`
-    // escape, or a Content-Type other than a form) is rejected before the
-    // handler runs (400 / 415).
+    // first). At most `kMaxHttpFormFields` fields are retained; a field is
+    // dropped when its name exceeds `kMaxHttpFieldName` or the decoded values
+    // exceed the request's `kMaxHttpFormBytes` arena. Either way
+    // `fields_truncated` is set and the request is still dispatched. A
+    // malformed POST body (an invalid `%` escape, or a Content-Type other than
+    // a form) is rejected before the handler runs (400 / 415).
     HttpFields fields{};
 
     // A submitted field was dropped (too many fields, or a name/value that did
@@ -159,8 +166,7 @@ struct HttpRequest {
         for (const HttpField& field : fields) {
             if (std::string_view(field.name.c_str(), field.name.size()) ==
                 name) {
-                return std::string_view(field.value.c_str(),
-                                        field.value.size());
+                return field.value;
             }
         }
         return std::nullopt;
@@ -173,9 +179,11 @@ struct HttpRequest {
 // served by the ESP-IDF-native server (`https_server.hpp`), not this one.
 enum class HttpStatus : std::uint8_t {
     kOk = 0,                // 200 OK
+    kAccepted,              // 202 Accepted
     kBadRequest,            // 400 Bad Request
     kNotFound,              // 404 Not Found
     kMethodNotAllowed,      // 405 Method Not Allowed
+    kConflict,              // 409 Conflict
     kPayloadTooLarge,       // 413 Content Too Large
     kUriTooLong,            // 414 URI Too Long
     kUnsupportedMediaType,  // 415 Unsupported Media Type
@@ -189,12 +197,16 @@ enum class HttpStatus : std::uint8_t {
     switch (status) {
         case HttpStatus::kOk:
             return 200;
+        case HttpStatus::kAccepted:
+            return 202;
         case HttpStatus::kBadRequest:
             return 400;
         case HttpStatus::kNotFound:
             return 404;
         case HttpStatus::kMethodNotAllowed:
             return 405;
+        case HttpStatus::kConflict:
+            return 409;
         case HttpStatus::kPayloadTooLarge:
             return 413;
         case HttpStatus::kUriTooLong:
@@ -215,12 +227,16 @@ enum class HttpStatus : std::uint8_t {
     switch (status) {
         case HttpStatus::kOk:
             return "OK";
+        case HttpStatus::kAccepted:
+            return "Accepted";
         case HttpStatus::kBadRequest:
             return "Bad Request";
         case HttpStatus::kNotFound:
             return "Not Found";
         case HttpStatus::kMethodNotAllowed:
             return "Method Not Allowed";
+        case HttpStatus::kConflict:
+            return "Conflict";
         case HttpStatus::kPayloadTooLarge:
             return "Content Too Large";
         case HttpStatus::kUriTooLong:

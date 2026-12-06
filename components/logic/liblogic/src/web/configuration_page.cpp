@@ -10,13 +10,13 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
-#include <charconv>
 #include <string_view>
 
 #include <cstddef>
 #include <cstdint>
 
 #include "espidfcpp/wifi_types.hpp"
+#include "utility/to_string.hpp"
 
 namespace thermo::logic::configuration_page {
 namespace {
@@ -54,13 +54,6 @@ constexpr void append_escaped(Page& out, std::string_view text) noexcept
                 break;
         }
     }
-}
-
-constexpr void append_uint(Page& out, std::uint8_t value) noexcept
-{
-    char buffer[4];
-    const auto result = std::to_chars(buffer, buffer + sizeof(buffer), value);
-    out.append(buffer, static_cast<std::size_t>(result.ptr - buffer));
 }
 
 [[nodiscard]] constexpr std::string_view error_for(
@@ -164,11 +157,11 @@ constexpr void append_channel_field(Page& out,
 {
     out += R"html(<label for="ap_channel">Channel</label>
 <input id="ap_channel" name="ap_channel" type="number" min=")html";
-    append_uint(out, kMinWifiChannel);
+    utility::append_uint(out, kMinWifiChannel);
     out += R"html(" max=")html";
-    append_uint(out, kMaxWifiChannel);
+    utility::append_uint(out, kMaxWifiChannel);
     out += R"html(" required value=")html";
-    append_uint(out, channel);
+    utility::append_uint(out, channel);
     out += R"html(">
 )html";
     append_field_error(out, errors, ConfigurationField::kAccessPointChannel);
@@ -243,6 +236,37 @@ constexpr void append_station_section(
     out += "</fieldset>\n";
 }
 
+constexpr void append_connectivity_section(
+    Page& out, ConfigurationData const& data,
+    ConfigurationErrors const& errors) noexcept
+{
+    const auto& connectivity = data.connectivity_;
+
+    out += R"html(<fieldset>
+<legend>Connectivity</legend>
+<p>Used by the connection test and, later, uploads and time sync.</p>
+)html";
+    append_input_field(out, errors, ConfigurationField::kNtpHost, "ntp_host",
+                       "NTP host", "text", R"(maxlength="64" required)",
+                       view(connectivity.ntp_host));
+    append_input_field(out, errors, ConfigurationField::kDestination,
+                       "dest_url", "Destination URL", "url",
+                       R"(maxlength="1024" required)",
+                       view(connectivity.destination));
+    out +=
+        R"html(<button type="button" id="test-connectivity">Test connectivity</button>
+<table id="test-results">
+<thead><tr><th>Stage</th><th>Result</th></tr></thead>
+<tbody>
+<tr><th scope="row">Station</th><td id="test-station">not tested</td></tr>
+<tr><th scope="row">NTP</th><td id="test-ntp">not tested</td></tr>
+<tr><th scope="row">Destination</th><td id="test-destination">not tested</td></tr>
+</tbody>
+</table>
+)html";
+    out += "</fieldset>\n";
+}
+
 // The page script. Served separately so the form stays small and the browser
 // can cache it; kept here rather than in a generated file so the host tests
 // exercise exactly the bytes the firmware serves.
@@ -264,6 +288,114 @@ constexpr std::string_view kScript = R"js((function () {
   var revealButtons = document.querySelectorAll('button.reveal');
   for (var r = 0; r < revealButtons.length; ++r) {
     bindReveal(revealButtons[r]);
+  }
+
+  function stateText(state) {
+    if (state === 'success') { return 'success'; }
+    if (state === 'failure') { return 'failure'; }
+    if (state === 'running') { return 'running'; }
+    return 'not tested';
+  }
+
+  function setRow(id, text) {
+    var element = document.getElementById(id);
+    if (element) { element.textContent = text; }
+  }
+
+  function renderTest(data) {
+    var station = data.station || {};
+    var stationText = stateText(station.state);
+    if (station.state === 'success') {
+      stationText += ' - ' + station.ip + ' (' + station.rssi + ' dBm)';
+    } else if (station.state === 'failure') {
+      var detail = station.reason_text || 'WiFi error';
+      stationText += ' (' + detail + ', code ' + station.reason + ')';
+    }
+    setRow('test-station', stationText);
+
+    var ntp = data.ntp || {};
+    var ntpText = stateText(ntp.state);
+    if (ntp.state === 'success') { ntpText += ' - epoch ' + ntp.epoch; }
+    setRow('test-ntp', ntpText);
+
+    var destination = data.destination || {};
+    var destinationText = stateText(destination.state);
+    if (destination.state === 'success') {
+      destinationText += ' - HTTP ' + destination.http_status;
+    }
+    setRow('test-destination', destinationText);
+  }
+
+  var testButton = document.getElementById('test-connectivity');
+  if (testButton) {
+    var apSsid = form.elements.namedItem('ap_ssid');
+    var apPassword = form.elements.namedItem('ap_password');
+
+    // The AP carries this page: testing from changed AP settings would cut
+    // the browser off, so require a save and reboot first.
+    function updateTestButton() {
+      var changed = (apSsid && apSsid.value !== apSsid.defaultValue) ||
+                    (apPassword && apPassword.value !== apPassword.defaultValue);
+      testButton.disabled = changed;
+      testButton.title = changed ? 'AP change must be saved first' : '';
+    }
+    if (apSsid) { apSsid.addEventListener('input', updateTestButton); }
+    if (apPassword) { apPassword.addEventListener('input', updateTestButton); }
+    updateTestButton();
+
+    function pollTest() {
+      fetch('/test').then(function (response) {
+        return response.json();
+      }).then(function (data) {
+        renderTest(data);
+        if (data.running) {
+          setTimeout(pollTest, 1000);
+        } else {
+          testButton.disabled = false;
+          updateTestButton();
+        }
+      }).catch(function () {
+        testButton.disabled = false;
+        updateTestButton();
+      });
+    }
+
+    testButton.addEventListener('click', function () {
+      var params = new URLSearchParams();
+      params.set('sta_ssid', form.elements.namedItem('sta_ssid').value);
+      params.set('sta_password',
+                 form.elements.namedItem('sta_password').value);
+      params.set('ntp_host', form.elements.namedItem('ntp_host').value);
+      params.set('dest_url', form.elements.namedItem('dest_url').value);
+
+      setRow('test-station', 'running');
+      setRow('test-ntp', 'not tested');
+      setRow('test-destination', 'not tested');
+      testButton.disabled = true;
+
+      fetch('/test', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+        body: params.toString()
+      }).then(function (response) {
+        if (response.status === 409) {
+          alert('A connectivity test is already running.');
+          testButton.disabled = false;
+          updateTestButton();
+          return;
+        }
+        if (response.status !== 202) {
+          alert('The connectivity test settings are invalid.');
+          testButton.disabled = false;
+          updateTestButton();
+          return;
+        }
+        pollTest();
+      }).catch(function () {
+        testButton.disabled = false;
+        updateTestButton();
+      });
+    });
   }
 
   form.addEventListener('submit', function (event) {
@@ -324,18 +456,10 @@ constexpr std::uint32_t fnv1a_32(std::string_view text) noexcept
 
 constexpr std::uint32_t kScriptVersion = fnv1a_32(kScript);
 
-constexpr void append_hex(Page& out, std::uint32_t value) noexcept
-{
-    char buffer[8];
-    const auto result =
-        std::to_chars(buffer, buffer + sizeof(buffer), value, 16);
-    out.append(buffer, static_cast<std::size_t>(result.ptr - buffer));
-}
-
 constexpr void append_script_url(Page& out) noexcept
 {
     out += "/config.js?v=";
-    append_hex(out, kScriptVersion);
+    utility::append_hex(out, kScriptVersion);
 }
 
 constexpr void append_document_end(Page& out) noexcept
@@ -364,6 +488,7 @@ void render_form(ConfigurationData const& data,
     append_document_start(out);
     append_access_point_section(out, data, errors);
     append_station_section(out, data, errors);
+    append_connectivity_section(out, data, errors);
     append_document_end(out);
 }
 

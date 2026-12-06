@@ -52,6 +52,8 @@ constexpr char kApMaxConnections[] = "ap_max_clients";
 constexpr char kApVisibility[] = "ap_visibility";
 constexpr char kStaSsid[] = "sta_ssid";
 constexpr char kStaPass[] = "sta_pass";
+constexpr char kNtpHostKey[] = "ntp_host";
+constexpr char kDestinationKey[] = "dest_url";
 constexpr char kDefaultApSsid[] = "thermo";
 constexpr char kDefaultApPassword[] = "thermo12";
 
@@ -95,6 +97,10 @@ TEST_CASE("configuration data: an empty namespace reads the factory defaults",
     TEST_ASSERT_TRUE(data.wifi_.station_.ssid_presence() ==
                      SsidPresence::absent);
     TEST_ASSERT_EQUAL_STRING("", data.wifi_.station_.password.data());
+    TEST_ASSERT_EQUAL_STRING("time.nrc.ca",
+                             data.connectivity_.ntp_host.c_str());
+    TEST_ASSERT_EQUAL_STRING("https://drive.google.com",
+                             data.connectivity_.destination.c_str());
 
     // The read must leave the namespace present and openable in Read mode.
     Nvs<NvsMode::Read> verify{kNamespace};
@@ -110,6 +116,10 @@ TEST_CASE("configuration data: an empty namespace reads the factory defaults",
                              verify.read<32>(kStaSsid, "fallback").c_str());
     TEST_ASSERT_EQUAL_STRING("fallback",
                              verify.read<64>(kStaPass, "fallback").c_str());
+    TEST_ASSERT_EQUAL_STRING("fallback",
+                             verify.read<64>(kNtpHostKey, "fallback").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "fallback", verify.read<1024>(kDestinationKey, "fallback").c_str());
 }
 
 // --- Writing ----------------------------------------------------------------
@@ -124,6 +134,8 @@ TEST_CASE("configuration data: write and read round trip", "[configuration]")
     written.wifi_.access_point_.channel = 6;
     written.wifi_.access_point_.visibility = SsidVisibility::hidden;
     set_station_credentials(written, "HomeNetwork", "station1234");
+    written.connectivity_.ntp_host = "pool.example.org";
+    written.connectivity_.destination = "https://example.org/upload";
     write_configuration_data(written);
 
     const auto read_back = read_configuration_data();
@@ -139,6 +151,10 @@ TEST_CASE("configuration data: write and read round trip", "[configuration]")
                              read_back.wifi_.station_.ssid.data());
     TEST_ASSERT_EQUAL_STRING("station1234",
                              read_back.wifi_.station_.password.data());
+    TEST_ASSERT_EQUAL_STRING("pool.example.org",
+                             read_back.connectivity_.ntp_host.c_str());
+    TEST_ASSERT_EQUAL_STRING("https://example.org/upload",
+                             read_back.connectivity_.destination.c_str());
 }
 
 TEST_CASE("configuration data: a second write replaces stored values",
@@ -253,6 +269,16 @@ TEST_CASE("configuration data: maximum-capacity strings round trip",
     }
     written.wifi_.station_.password[thermo::espidfcpp::kMaxPasswordLength] =
         '\0';
+    written.connectivity_.ntp_host.clear();
+    written.connectivity_.destination.clear();
+    for (std::size_t i = 0; i < written.connectivity_.ntp_host.capacity();
+         ++i) {
+        written.connectivity_.ntp_host.push_back('n');
+    }
+    for (std::size_t i = 0; i < written.connectivity_.destination.capacity();
+         ++i) {
+        written.connectivity_.destination.push_back(i == 0 ? 'h' : 'd');
+    }
     write_configuration_data(written);
 
     const auto read_back = read_configuration_data();
@@ -273,6 +299,49 @@ TEST_CASE("configuration data: maximum-capacity strings round trip",
                              read_back.wifi_.station_.ssid.data());
     TEST_ASSERT_EQUAL_STRING(written.wifi_.station_.password.data(),
                              read_back.wifi_.station_.password.data());
+    TEST_ASSERT_EQUAL_UINT(written.connectivity_.ntp_host.size(),
+                           read_back.connectivity_.ntp_host.size());
+    TEST_ASSERT_EQUAL_UINT(written.connectivity_.destination.size(),
+                           read_back.connectivity_.destination.size());
+    TEST_ASSERT_EQUAL_STRING(written.connectivity_.ntp_host.c_str(),
+                             read_back.connectivity_.ntp_host.c_str());
+    TEST_ASSERT_EQUAL_STRING(written.connectivity_.destination.c_str(),
+                             read_back.connectivity_.destination.c_str());
+}
+
+TEST_CASE("configuration data: connectivity targets use their NVS keys",
+          "[configuration]")
+{
+    erase_configuration_keys();
+
+    ConfigurationData written;
+    written.connectivity_.ntp_host = "ntp.example.org";
+    written.connectivity_.destination = "https://example.org/dest";
+    write_configuration_data(written);
+
+    {
+        Nvs<NvsMode::Read> verify{kNamespace};
+        TEST_ASSERT_EQUAL_STRING(
+            "ntp.example.org", verify.read<64>(kNtpHostKey, "missing").c_str());
+        TEST_ASSERT_EQUAL_STRING(
+            "https://example.org/dest",
+            verify.read<1024>(kDestinationKey, "missing").c_str());
+    }
+
+    // Seed the keys through NVS directly: the reader must find them without
+    // going through write_configuration_data().
+    {
+        Nvs<NvsMode::ReadWrite> seed{kNamespace};
+        seed.write(kNtpHostKey, static_string<64>{"seed-ntp.example"});
+        seed.write(kDestinationKey,
+                   static_string<1024>{"https://seed.example/upload"});
+    }
+
+    const auto read_back = read_configuration_data();
+    TEST_ASSERT_EQUAL_STRING("seed-ntp.example",
+                             read_back.connectivity_.ntp_host.c_str());
+    TEST_ASSERT_EQUAL_STRING("https://seed.example/upload",
+                             read_back.connectivity_.destination.c_str());
 }
 
 TEST_CASE("configuration data: station credentials use their NVS keys",

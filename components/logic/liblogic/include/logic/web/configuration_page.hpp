@@ -17,6 +17,7 @@
 #include <optional>
 #include <string_view>
 
+#include "espidfcpp/http_server_types.hpp"
 #include "logic/configuration_data.hpp"
 #include "logic/configuration_validation.hpp"
 #include "utility/static_string.hpp"
@@ -26,7 +27,7 @@ namespace thermo::logic::configuration_page {
 // Largest page the firmware's HTTP server can send. `Application` sizes its
 // `HttpServer` from this value, so the handler's response buffer and the
 // renderer's output type are the same.
-inline constexpr std::size_t kPageCapacity = 4096;
+inline constexpr std::size_t kPageCapacity = espidfcpp::kHttpBodyBytes;
 
 using Page = thermo::utility::static_string<kPageCapacity>;
 
@@ -64,8 +65,8 @@ configuration_field_from_name(std::string_view name) noexcept;
 namespace detail {
 
 inline constexpr std::string_view kFieldNames[kConfigurationFieldCount] = {
-    "ap_ssid",       "ap_password", "ap_channel",
-    "ap_visibility", "sta_ssid",    "sta_password",
+    "ap_ssid",  "ap_password",  "ap_channel", "ap_visibility",
+    "sta_ssid", "sta_password", "ntp_host",   "dest_url",
 };
 
 }  // namespace detail

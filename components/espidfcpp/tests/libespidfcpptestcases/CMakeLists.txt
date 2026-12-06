@@ -27,7 +27,9 @@ set(test_srcs
 
 if(IDF_TARGET STREQUAL "linux")
     list(APPEND test_srcs
+        "src/test_http_client.cpp"
         "src/test_http_server.cpp"
+        "src/test_ntp_client.cpp"
         "src/test_timer.cpp"
         "src/fake_esp_timer.cpp"
         "src/test_wifi.cpp"

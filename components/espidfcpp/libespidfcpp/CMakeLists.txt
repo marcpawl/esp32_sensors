@@ -29,10 +29,12 @@
 # selects `hal_hwsim` instead with `THERMO_WIFI_BACKEND=HWSIM`.
 
 set(ESPIDFCPP_SRCS
+    "src/http_client.cpp"
     "src/http_server.cpp"
     "src/interrupt_handle.cpp"
     "src/led.cpp"
     "src/mutex.cpp"
+    "src/ntp_client.cpp"
     "src/nvs.cpp"
     "src/switch.cpp"
     "src/task.cpp"
@@ -44,6 +46,9 @@ if(IDF_TARGET STREQUAL "linux")
     # that is not duplicated by a HAL backend.
     list(APPEND ESPIDFCPP_SRCS "src/wifi_event_linux.cpp")
     set(GPIO_DEPENDENCY hal_stub)
+    # SNTP lives in lwip, which the host does not build; `hal_stub` mirrors the
+    # header and supplies the C calls.
+    set(SNTP_DEPENDENCY "")
     if(THERMO_WIFI_BACKEND STREQUAL "HWSIM")
         set(WIFI_DEPENDENCY hal_hwsim)
     else()
@@ -51,6 +56,7 @@ if(IDF_TARGET STREQUAL "linux")
     endif()
 else()
     set(GPIO_DEPENDENCY esp_driver_gpio)
+    set(SNTP_DEPENDENCY lwip)
     set(WIFI_DEPENDENCY esp_wifi)
 endif()
 
@@ -71,6 +77,9 @@ idf_component_register(
         ${GPIO_DEPENDENCY}
     PRIV_REQUIRES
         esp_event
+        esp_http_client
+        mbedtls
+        ${SNTP_DEPENDENCY}
         ${WIFI_DEPENDENCY}
 )
 
@@ -79,11 +88,13 @@ idf_component_register(
 target_sources(${COMPONENT_LIB} PRIVATE
     "include/espidfcpp/gpio.hpp"
     "include/espidfcpp/handle.hpp"
+    "include/espidfcpp/http_client.hpp"
     "include/espidfcpp/http_server.hpp"
     "include/espidfcpp/http_server_types.hpp"
     "include/espidfcpp/interrupt_handle.hpp"
     "include/espidfcpp/led.hpp"
     "include/espidfcpp/mutex.hpp"
+    "include/espidfcpp/ntp_client.hpp"
     "include/espidfcpp/nvs.hpp"
     "include/espidfcpp/one_message_queue.hpp"
     "include/espidfcpp/ring_buffer.hpp"

@@ -64,6 +64,7 @@ constexpr void apply_text(ConfigurationData& candidate,
 {
     auto& access_point = candidate.wifi_.access_point_;
     auto& station = candidate.wifi_.station_;
+    auto& connectivity = candidate.connectivity_;
     switch (field) {
         case ConfigurationField::kAccessPointSsid:
             assign_text(access_point.ssid, value, field, kSsidMessage, errors);
@@ -79,6 +80,14 @@ constexpr void apply_text(ConfigurationData& candidate,
         case ConfigurationField::kStationPassword:
             assign_text(station.password, value, field, kPasswordMessage,
                         errors);
+            break;
+        case ConfigurationField::kNtpHost:
+            assign_text(connectivity.ntp_host, value, field, kNtpHostMessage,
+                        errors);
+            break;
+        case ConfigurationField::kDestination:
+            assign_text(connectivity.destination, value, field,
+                        kDestinationMessage, errors);
             break;
         case ConfigurationField::kAccessPointChannel:
         case ConfigurationField::kAccessPointVisibility:
@@ -115,6 +124,8 @@ constexpr void apply_value(ConfigurationData& candidate,
         case ConfigurationField::kAccessPointPassword:
         case ConfigurationField::kStationSsid:
         case ConfigurationField::kStationPassword:
+        case ConfigurationField::kNtpHost:
+        case ConfigurationField::kDestination:
             apply_text(candidate, field, value, errors);
             return;
     }
@@ -136,7 +147,7 @@ constexpr void apply_value(ConfigurationData& candidate,
     std::uint8_t seen = 0;
     for (const HttpField& field : request.fields) {
         const std::string_view name(field.name.c_str(), field.name.size());
-        const std::string_view value(field.value.c_str(), field.value.size());
+        const std::string_view value = field.value;
         ESP_LOGD(kTag, "%.*s = %.*s", static_cast<int>(name.size()),
                  name.data(), static_cast<int>(value.size()), value.data());
 

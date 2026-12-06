@@ -82,6 +82,37 @@ TEST_CASE("configuration page: current values are prefilled",
     TEST_ASSERT_TRUE(contains(page, R"(value="OfficeWiFi")"));
     TEST_ASSERT_TRUE(contains(page, R"(name="sta_password")"));
     TEST_ASSERT_TRUE(contains(page, R"(value="station12")"));
+    TEST_ASSERT_TRUE(contains(page, R"(name="ntp_host")"));
+    TEST_ASSERT_TRUE(contains(page, R"(value="time.nrc.ca")"));
+    TEST_ASSERT_TRUE(contains(page, R"(name="dest_url")"));
+    TEST_ASSERT_TRUE(contains(page, R"(value="https://drive.google.com")"));
+    // The test button and its result rows follow the destination field.
+    TEST_ASSERT_TRUE(contains(page, R"(id="test-connectivity")"));
+    TEST_ASSERT_TRUE(contains(page, R"(id="test-station")"));
+    TEST_ASSERT_TRUE(contains(page, R"(id="test-ntp")"));
+    TEST_ASSERT_TRUE(contains(page, R"(id="test-destination")"));
+    TEST_ASSERT_TRUE(contains(page, "Test connectivity"));
+    const auto dest_pos = view(page).find(R"(name="dest_url")");
+    const auto button_pos = view(page).find(R"(id="test-connectivity")");
+    TEST_ASSERT_TRUE(dest_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(button_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(dest_pos < button_pos);
+}
+
+TEST_CASE("configuration page: the test button talks to /test",
+          "[configuration_page]")
+{
+    const std::string_view js = script();
+    TEST_ASSERT_TRUE(js.find("test-connectivity") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("'/test'") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("URLSearchParams") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("AP change must be saved first") !=
+                     std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("data.running") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("test-station") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("reason_text") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("test-ntp") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("test-destination") != std::string_view::npos);
 }
 
 TEST_CASE("configuration page: the channel limits are rendered",
@@ -92,6 +123,23 @@ TEST_CASE("configuration page: the channel limits are rendered",
     TEST_ASSERT_TRUE(contains(page, R"(min="1" max="13")"));
     TEST_ASSERT_TRUE(contains(page, R"(maxlength="32")"));
     TEST_ASSERT_TRUE(contains(page, R"(minlength="8" maxlength="63")"));
+    TEST_ASSERT_TRUE(contains(page, R"(maxlength="64")"));
+    TEST_ASSERT_TRUE(contains(page, R"(maxlength="1024")"));
+}
+
+TEST_CASE("configuration page: a maximum-length destination fits the page",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    data.connectivity_.destination.clear();
+    for (std::size_t i = 0; i < data.connectivity_.destination.capacity();
+         ++i) {
+        data.connectivity_.destination.push_back(i == 0 ? 'h' : 'd');
+    }
+    Page page;
+    render_form(data, ConfigurationErrors{}, page);
+    TEST_ASSERT_TRUE(contains(page, R"(name="dest_url")"));
+    TEST_ASSERT_TRUE(page.size() < page.capacity());
 }
 
 TEST_CASE("configuration page: the client limit is fixed at one",

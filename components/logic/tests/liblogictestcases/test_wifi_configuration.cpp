@@ -75,7 +75,8 @@ TEST_CASE("wifi configuration: stored credentials and settings start the AP",
     TEST_ASSERT_EQUAL_UINT8(6, state.ap_config.channel);
     TEST_ASSERT_EQUAL_UINT8(2, state.ap_config.max_connection);
     TEST_ASSERT_EQUAL_UINT8(1, state.ap_config.ssid_hidden);
-    TEST_ASSERT_EQUAL_INT(WIFI_MODE_AP, state.mode);
+    // The station interface is enabled up front, even without credentials.
+    TEST_ASSERT_EQUAL_INT(WIFI_MODE_APSTA, state.mode);
     TEST_ASSERT_TRUE(state.driver_state ==
                      thermo::wifi_stub::DriverState::started);
     TEST_ASSERT_EQUAL_UINT32(0, state.set_station_config_calls);
@@ -106,7 +107,7 @@ TEST_CASE("wifi configuration: a stored station joins alongside the AP",
     TEST_ASSERT_EQUAL_INT(WIFI_MODE_APSTA, state.mode);
 }
 
-TEST_CASE("wifi configuration: an empty station SSID skips the station",
+TEST_CASE("wifi configuration: an empty station SSID leaves an idle station",
           "[wifi_configuration]")
 {
     thermo::wifi_stub::reset();
@@ -121,7 +122,10 @@ TEST_CASE("wifi configuration: an empty station SSID skips the station",
     auto const& state = thermo::wifi_stub::state();
     TEST_ASSERT_EQUAL_UINT32(0, state.set_station_config_calls);
     TEST_ASSERT_EQUAL_UINT32(0, state.connect_calls);
-    TEST_ASSERT_EQUAL_INT(WIFI_MODE_AP, state.mode);
+    // The interface is enabled for a later test, but it never connects.
+    TEST_ASSERT_EQUAL_INT(WIFI_MODE_APSTA, state.mode);
+    TEST_ASSERT_TRUE(radio.station_snapshot().status ==
+                     thermo::espidfcpp::StationStatus::down);
 }
 
 TEST_CASE("wifi configuration: an oversized password is rejected",

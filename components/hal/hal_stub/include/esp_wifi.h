@@ -22,6 +22,10 @@ extern "C" {
 #define ESP_ERR_WIFI_NOT_INIT (ESP_ERR_WIFI_BASE + 1)
 #define ESP_ERR_WIFI_NOT_STARTED (ESP_ERR_WIFI_BASE + 2)
 #define ESP_ERR_WIFI_NOT_STOPPED (ESP_ERR_WIFI_BASE + 3)
+#define ESP_ERR_WIFI_NOT_CONNECT (ESP_ERR_WIFI_BASE + 15)
+
+// The driver's reason code for a deliberate `esp_wifi_disconnect()`.
+#define WIFI_REASON_ASSOC_LEAVE 8
 
 typedef enum {
     WIFI_MODE_NULL = 0,
@@ -51,6 +55,9 @@ typedef enum {
 typedef enum {
     WIFI_EVENT_AP_START = 0,
     WIFI_EVENT_AP_STOP,
+    WIFI_EVENT_STA_START,
+    WIFI_EVENT_STA_CONNECTED,
+    WIFI_EVENT_STA_DISCONNECTED,
 } wifi_event_t;
 
 ESP_EVENT_DECLARE_BASE(WIFI_EVENT);
@@ -75,6 +82,17 @@ typedef union {
     wifi_sta_config_t sta;
 } wifi_config_t;
 
+// The subset of the driver's station records the wrapper reads. The real
+// structures have many more fields; only the ones the wrapper inspects are
+// mirrored here.
+typedef struct {
+    int8_t rssi;
+} wifi_ap_record_t;
+
+typedef struct {
+    uint8_t reason;
+} wifi_event_sta_disconnected_t;
+
 typedef struct {
     uint32_t magic;
 } wifi_init_config_t;
@@ -89,6 +107,7 @@ esp_err_t esp_wifi_start(void);
 esp_err_t esp_wifi_set_config(wifi_interface_t interface, wifi_config_t* conf);
 esp_err_t esp_wifi_disconnect(void);
 esp_err_t esp_wifi_connect(void);
+esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t* ap_info);
 
 // NOLINTEND
 

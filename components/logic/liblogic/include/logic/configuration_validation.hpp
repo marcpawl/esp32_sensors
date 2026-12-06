@@ -15,6 +15,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -39,6 +40,10 @@ inline constexpr std::string_view kPasswordMessage =
 inline constexpr std::string_view kChannelMessage = "Channel must be 1-13";
 inline constexpr std::string_view kVisibilityMessage =
     "Visibility must be visible or hidden";
+inline constexpr std::string_view kNtpHostMessage =
+    "NTP host must be 1-64 characters without spaces or ':'";
+inline constexpr std::string_view kDestinationMessage =
+    "Destination must be an https:// URL";
 
 // The editable configuration fields, in page order. The form renderer and the
 // submission parser both key their per-field data off this enum.
@@ -79,6 +84,38 @@ constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
     (void)errors.try_push_back(ConfigurationError{field, message});
 }
 
+[[nodiscard]] constexpr bool has_space_or_control(
+    std::string_view text) noexcept
+{
+    return std::ranges::any_of(text, [](char c) noexcept {
+        const auto byte = static_cast<unsigned char>(c);
+        return byte <= 0x20U || byte == 0x7FU;
+    });
+}
+
+[[nodiscard]] constexpr bool valid_ntp_host(std::string_view host) noexcept
+{
+    if (host.empty() || has_space_or_control(host)) {
+        return false;
+    }
+    return std::ranges::none_of(host, [](char c) noexcept {
+        return c == ':' || c == '/' || c == '\\';
+    });
+}
+
+[[nodiscard]] constexpr bool valid_destination(std::string_view url) noexcept
+{
+    constexpr std::string_view kScheme = "https://";
+    return url.size() > kScheme.size() &&
+           url.substr(0, kScheme.size()) == kScheme &&
+           !has_space_or_control(url);
+}
+
+[[nodiscard]] constexpr std::string_view text_of(auto const& value) noexcept
+{
+    return std::string_view(value.data(), value.size());
+}
+
 }  // namespace detail
 
 // Validates every editable field of `data`.
@@ -90,7 +127,10 @@ constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
 //   * visibility: one of the two enumerated values;
 //   * station SSID: 0-32 characters (empty means "no station");
 //   * station password: 8-63 characters, or empty when the station SSID is
-//     empty (the password is then optional).
+//     empty (the password is then optional);
+//   * NTP host: 1-64 characters, no spaces or ':' (the SNTP port is fixed);
+//   * destination: an `https://` URL with a host, no spaces or control
+//     characters.
 //
 // Unrepresentable values (longer than a field's capacity) cannot reach this
 // function: `static_string` asserts on assignment instead.
@@ -137,6 +177,16 @@ constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
                               ConfigurationField::kStationPassword,
                               kPasswordMessage);
         }
+    }
+
+    const auto& connectivity = data.connectivity_;
+    if (!detail::valid_ntp_host(detail::text_of(connectivity.ntp_host))) {
+        detail::add_error(result.errors, ConfigurationField::kNtpHost,
+                          kNtpHostMessage);
+    }
+    if (!detail::valid_destination(detail::text_of(connectivity.destination))) {
+        detail::add_error(result.errors, ConfigurationField::kDestination,
+                          kDestinationMessage);
     }
 
     return result;

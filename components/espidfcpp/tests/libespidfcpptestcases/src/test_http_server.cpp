@@ -33,6 +33,7 @@
 #include <unistd.h>
 
 #include "espidfcpp/http_server.hpp"
+#include "espidfcpp/wifi_types.hpp"
 #include "unity.h"
 
 using namespace thermo::espidfcpp;
@@ -41,6 +42,16 @@ namespace {
 
 constexpr std::size_t kBody = kHttpSmallBody;
 using Server = HttpServer<kBody>;
+
+// The form fields and their limits are defined in `liblogic`, which is above
+// this test library. The SSID and password lengths come from the wrapper's own
+// vocabulary; mirror only the two connectivity lengths, and take the enum-like
+// field values from their text rather than repeating a number.
+constexpr std::size_t kMaxNtpHost = 64;
+constexpr std::size_t kMaxDestinationUrl = 1024;
+constexpr char kMaxChannelValue[] = "13";
+constexpr char kHiddenVisibilityValue[] = "hidden";
+constexpr char kDestinationScheme[] = "https://";
 
 // --- Handlers ---------------------------------------------------------------
 //
@@ -90,6 +101,54 @@ HttpResponse fields(HttpHandlerContext<kBody>& ctx)
         ctx.body.push_back('=');
         ctx.body.append(field.value.data(), field.value.size());
     }
+    return {.status = HttpStatus::kOk, .content_type = "text/plain"};
+}
+
+// Reports the length of field "x" and the truncation flag, without echoing a
+// value that would not fit the small response buffer.
+HttpResponse long_value(HttpHandlerContext<kBody>& ctx)
+{
+    const auto x = ctx.request.find_field("x");
+    ctx.body.append(x && x->size() == 1000 ? "len=1000" : "len=bad");
+    ctx.body.append(ctx.request.fields_truncated ? " t=1" : " t=0");
+    return {.status = HttpStatus::kOk, .content_type = "text/plain"};
+}
+
+// Checks that "x" decodes to the largest value a full body can carry.
+HttpResponse body_limit_value(HttpHandlerContext<kBody>& ctx)
+{
+    const auto x = ctx.request.find_field("x");
+    const bool ok = x && x->size() == kMaxHttpBodyBytes - 2;
+    ctx.body.append(ok ? "cap=ok" : "cap=bad");
+    ctx.body.append(ctx.request.fields_truncated ? " t=1" : " t=0");
+    return {.status = HttpStatus::kOk, .content_type = "text/plain"};
+}
+
+// Checks every configuration input field at its own maximum length.
+HttpResponse all_defined_fields_at_max(HttpHandlerContext<kBody>& ctx)
+{
+    struct Expected {
+        const char* name;
+        std::size_t size;
+    };
+
+    constexpr Expected kExpected[] = {
+        {"ap_ssid", kMaxSsidLength},
+        {"ap_password", kMaxPasswordLength},
+        {"ap_channel", std::string_view(kMaxChannelValue).size()},
+        {"ap_visibility", std::string_view(kHiddenVisibilityValue).size()},
+        {"sta_ssid", kMaxSsidLength},
+        {"sta_password", kMaxPasswordLength},
+        {"ntp_host", kMaxNtpHost},
+        {"dest_url", kMaxDestinationUrl},
+    };
+    bool ok = true;
+    for (const Expected& expected : kExpected) {
+        const auto value = ctx.request.find_field(expected.name);
+        ok = ok && value && value->size() == expected.size;
+    }
+    ctx.body.append(ok ? "all=ok" : "all=bad");
+    ctx.body.append(ctx.request.fields_truncated ? " t=1" : " t=0");
     return {.status = HttpStatus::kOk, .content_type = "text/plain"};
 }
 
@@ -591,6 +650,73 @@ TEST_CASE("http_server: POST form fields are decoded", "[http_server]")
                              std::string(response.body).c_str());
 }
 
+TEST_CASE("http_server: a value longer than the old field cap is kept",
+          "[http_server]")
+{
+    std::string storage;
+    RawResponse response;
+    const std::uint16_t port = prepare([](Server& srv) {
+        TEST_ASSERT_EQUAL(ESP_OK, srv.register_route("/p", long_value));
+    });
+    const std::string body = "x=" + std::string(1000, 'v');
+    const std::string request =
+        "POST /p HTTP/1.1\r\nHost: t\r\n"
+        "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " +
+        std::to_string(body.size()) + "\r\n\r\n" + body;
+    round_trip(port, request, storage, response);
+    TEST_ASSERT_EQUAL_INT(200, response.status);
+    TEST_ASSERT_EQUAL_STRING("len=1000 t=0",
+                             std::string(response.body).c_str());
+}
+
+TEST_CASE("http_server: every defined input field parses at its maximum",
+          "[http_server]")
+{
+    std::string storage;
+    RawResponse response;
+    const std::uint16_t port = prepare([](Server& srv) {
+        TEST_ASSERT_EQUAL(ESP_OK,
+                          srv.register_route("/p", all_defined_fields_at_max));
+    });
+    const std::string body =
+        "ap_ssid=" + std::string(kMaxSsidLength, 'a') +
+        "&ap_password=" + std::string(kMaxPasswordLength, 'p') +
+        "&ap_channel=" + kMaxChannelValue +
+        "&ap_visibility=" + kHiddenVisibilityValue +
+        "&sta_ssid=" + std::string(kMaxSsidLength, 's') +
+        "&sta_password=" + std::string(kMaxPasswordLength, 't') +
+        "&ntp_host=" + std::string(kMaxNtpHost, 'n') +
+        "&dest_url=" + kDestinationScheme +
+        std::string(
+            kMaxDestinationUrl - std::string_view(kDestinationScheme).size(),
+            'd');
+    const std::string request =
+        "POST /p HTTP/1.1\r\nHost: t\r\n"
+        "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " +
+        std::to_string(body.size()) + "\r\n\r\n" + body;
+    round_trip(port, request, storage, response);
+    TEST_ASSERT_EQUAL_INT(200, response.status);
+    TEST_ASSERT_EQUAL_STRING("all=ok t=0", std::string(response.body).c_str());
+}
+
+TEST_CASE("http_server: a body exactly at the limit is accepted",
+          "[http_server]")
+{
+    std::string storage;
+    RawResponse response;
+    const std::uint16_t port = prepare([](Server& srv) {
+        TEST_ASSERT_EQUAL(ESP_OK, srv.register_route("/p", body_limit_value));
+    });
+    const std::string body = "x=" + std::string(kMaxHttpBodyBytes - 2, 'v');
+    const std::string request =
+        "POST /p HTTP/1.1\r\nHost: t\r\n"
+        "Content-Type: application/x-www-form-urlencoded\r\nContent-Length: " +
+        std::to_string(body.size()) + "\r\n\r\n" + body;
+    round_trip(port, request, storage, response);
+    TEST_ASSERT_EQUAL_INT(200, response.status);
+    TEST_ASSERT_EQUAL_STRING("cap=ok t=0", std::string(response.body).c_str());
+}
+
 TEST_CASE("http_server: POST content type ignores parameters and case",
           "[http_server]")
 {
@@ -693,7 +819,7 @@ TEST_CASE("http_server: too many fields are reported, not fatal",
                              std::string(response.body).c_str());
 }
 
-TEST_CASE("http_server: an over-long field value is dropped, not fatal",
+TEST_CASE("http_server: an over-long field name is dropped, not fatal",
           "[http_server]")
 {
     std::string storage;
@@ -702,8 +828,8 @@ TEST_CASE("http_server: an over-long field value is dropped, not fatal",
         TEST_ASSERT_EQUAL(ESP_OK, srv.register_route("/f", echo));
     });
     round_trip(port,
-               "GET /f?x=" + std::string(kMaxHttpFieldValue + 1, 'v') +
-                   "&y=1 HTTP/1.1\r\nHost: t\r\n\r\n",
+               "GET /f?" + std::string(kMaxHttpFieldName + 1, 'n') +
+                   "=v&y=1 HTTP/1.1\r\nHost: t\r\n\r\n",
                storage, response);
     TEST_ASSERT_EQUAL_INT(200, response.status);
     TEST_ASSERT_EQUAL_STRING("GET /f n=1 t=1 b=",

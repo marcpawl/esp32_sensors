@@ -16,6 +16,7 @@
 #include <cstdint>
 
 #include "utility/static_string.hpp"
+#include "utility/to_string.hpp"
 
 namespace thermo::espidfcpp {
 
@@ -34,7 +35,7 @@ using Ipv4AddressText = utility::static_string<kMaxIpv4TextLength>;
 // The octets are explicit because `esp_ip4_addr_t::addr` stores them in memory
 // order: extracting them from a 32-bit value with shifts would be wrong on a
 // little-endian target. `constexpr`, so callers can format at compile time, and
-// written without a buffer or `snprintf`.
+// built from the shared decimal helper rather than a local digit loop.
 [[nodiscard]] constexpr Ipv4AddressText format_ipv4_address(
     std::uint8_t a, std::uint8_t b, std::uint8_t c, std::uint8_t d) noexcept
 {
@@ -44,17 +45,7 @@ using Ipv4AddressText = utility::static_string<kMaxIpv4TextLength>;
         if (i != 0) {
             out.push_back('.');
         }
-        // An octet is at most 255, so three digit slots suffice.
-        char digits[3]{};
-        std::size_t count = 0;
-        std::uint8_t value = octets[i];
-        do {
-            digits[count++] = static_cast<char>('0' + value % 10);
-            value = static_cast<std::uint8_t>(value / 10);
-        } while (value != 0);
-        while (count > 0) {
-            out.push_back(digits[--count]);
-        }
+        utility::append_uint(out, octets[i]);
     }
     return out;
 }
@@ -62,6 +53,25 @@ using Ipv4AddressText = utility::static_string<kMaxIpv4TextLength>;
 enum class SsidVisibility : std::uint8_t { hidden = 0, visible };
 
 enum class SsidPresence : std::uint8_t { absent = 0, present };
+
+// The station's link state. `connecting` covers association, the WPA
+// handshake, and DHCP; `connected` means an IPv4 address was acquired.
+enum class StationStatus : std::uint8_t {
+    down = 0,
+    connecting,
+    connected,
+};
+
+// One consistent view of the station link. `ip` and
+// `received_signal_strength_indicator` are meaningful only while `status` is
+// `connected`; `disconnect_reason` is meaningful only after a disconnect
+// (`status == down`), and is the ESP-IDF `WIFI_REASON_*` code.
+struct StationSnapshot {
+    StationStatus status = StationStatus::down;
+    Ipv4AddressText ip;
+    std::int8_t received_signal_strength_indicator = 0;
+    std::uint8_t disconnect_reason = 0;
+};
 
 // The persisted and driver-facing SoftAP configuration. `max_connections` is
 // the number of clients the AP may serve at once.
