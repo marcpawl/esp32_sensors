@@ -47,6 +47,9 @@ CONFIG_HTTPD_MAX_URI_LEN=512
 CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384
 CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096
+# The connectivity test probes an https destination, so the client needs a CA
+# bundle for certificate-chain validation.
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
 
 # --- ADC (battery measurement, §2.5) ---
 # The calibration scheme is compile-time only and is chosen from the
