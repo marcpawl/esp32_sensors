@@ -74,7 +74,7 @@ struct OperationalData {
     // True only when the latest run completed with all three stages
     // successful. Live link state is not part of this decision; RUN mode must
     // combine it with the `WifiRadio` snapshot.
-    [[nodiscard]] constexpr bool upload_ready() const noexcept;
+    [[nodiscard]] constexpr bool is_upload_ready() const noexcept;
 };
 
 // The test job and the page endpoint share one snapshot. Every writer must
@@ -100,7 +100,7 @@ constexpr void OperationalData::finish_run(std::uint32_t now_ms) noexcept
     completed_at_ms = now_ms;
 }
 
-constexpr bool OperationalData::upload_ready() const noexcept
+constexpr bool OperationalData::is_upload_ready() const noexcept
 {
     return phase == TestPhase::complete &&
            station.state == TestState::success &&

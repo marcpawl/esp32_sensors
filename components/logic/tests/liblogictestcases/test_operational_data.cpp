@@ -48,7 +48,7 @@ TEST_CASE("operational data: a fresh snapshot is idle and not ready",
     TEST_ASSERT_TRUE(data.destination.state == TestState::untested);
     TEST_ASSERT_EQUAL_UINT32(OperationalData::kNeverCompletedMs,
                              data.completed_at_ms);
-    TEST_ASSERT_FALSE(data.upload_ready());
+    TEST_ASSERT_FALSE(data.is_upload_ready());
 }
 
 TEST_CASE("operational data: a new run resets every stage and bumps the run",
@@ -58,7 +58,7 @@ TEST_CASE("operational data: a new run resets every stage and bumps the run",
     data.start_run();
     mark_all_successful(data);
     data.finish_run(1234);
-    TEST_ASSERT_TRUE(data.upload_ready());
+    TEST_ASSERT_TRUE(data.is_upload_ready());
 
     data.start_run();
     TEST_ASSERT_EQUAL_UINT32(2, data.run);
@@ -72,7 +72,7 @@ TEST_CASE("operational data: a new run resets every stage and bumps the run",
     TEST_ASSERT_EQUAL_UINT16(0, data.destination.http_status);
     TEST_ASSERT_EQUAL_UINT32(OperationalData::kNeverCompletedMs,
                              data.completed_at_ms);
-    TEST_ASSERT_FALSE(data.upload_ready());
+    TEST_ASSERT_FALSE(data.is_upload_ready());
 }
 
 TEST_CASE("operational data: upload is ready only after a complete success",
@@ -81,13 +81,13 @@ TEST_CASE("operational data: upload is ready only after a complete success",
     OperationalData data;
     data.start_run();
     mark_all_successful(data);
-    TEST_ASSERT_FALSE(data.upload_ready());  // Still running.
+    TEST_ASSERT_FALSE(data.is_upload_ready());  // Still running.
 
     data.finish_run(42);
-    TEST_ASSERT_TRUE(data.upload_ready());
+    TEST_ASSERT_TRUE(data.is_upload_ready());
 
     data.ntp.state = TestState::failure;
-    TEST_ASSERT_FALSE(data.upload_ready());
+    TEST_ASSERT_FALSE(data.is_upload_ready());
 }
 
 TEST_CASE("operational data: any failed stage blocks upload",
@@ -99,15 +99,15 @@ TEST_CASE("operational data: any failed stage blocks upload",
     data.finish_run(42);
 
     data.station.state = TestState::failure;
-    TEST_ASSERT_FALSE(data.upload_ready());
+    TEST_ASSERT_FALSE(data.is_upload_ready());
     data.station.state = TestState::success;
 
     data.ntp.state = TestState::failure;
-    TEST_ASSERT_FALSE(data.upload_ready());
+    TEST_ASSERT_FALSE(data.is_upload_ready());
     data.ntp.state = TestState::success;
 
     data.destination.state = TestState::failure;
-    TEST_ASSERT_FALSE(data.upload_ready());
+    TEST_ASSERT_FALSE(data.is_upload_ready());
 }
 
 TEST_CASE("operational data: a reset through the lock is one snapshot change",
@@ -121,7 +121,7 @@ TEST_CASE("operational data: a reset through the lock is one snapshot change",
     });
 
     const OperationalData completed = lock.read().model;
-    TEST_ASSERT_TRUE(completed.upload_ready());
+    TEST_ASSERT_TRUE(completed.is_upload_ready());
     TEST_ASSERT_EQUAL_UINT32(1, completed.run);
 
     // The next run resets all three stages in one write, so a reader sees
@@ -136,5 +136,5 @@ TEST_CASE("operational data: a reset through the lock is one snapshot change",
     TEST_ASSERT_TRUE(reset.station.state == TestState::untested);
     TEST_ASSERT_TRUE(reset.ntp.state == TestState::untested);
     TEST_ASSERT_TRUE(reset.destination.state == TestState::untested);
-    TEST_ASSERT_FALSE(reset.upload_ready());
+    TEST_ASSERT_FALSE(reset.is_upload_ready());
 }
