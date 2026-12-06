@@ -15,6 +15,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
@@ -86,13 +87,10 @@ constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
 [[nodiscard]] constexpr bool has_space_or_control(
     std::string_view text) noexcept
 {
-    for (const char c : text) {
+    return std::ranges::any_of(text, [](char c) noexcept {
         const auto byte = static_cast<unsigned char>(c);
-        if (byte <= 0x20U || byte == 0x7FU) {
-            return true;
-        }
-    }
-    return false;
+        return byte <= 0x20U || byte == 0x7FU;
+    });
 }
 
 [[nodiscard]] constexpr bool valid_ntp_host(std::string_view host) noexcept
@@ -100,12 +98,9 @@ constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
     if (host.empty() || has_space_or_control(host)) {
         return false;
     }
-    for (const char c : host) {
-        if (c == ':' || c == '/' || c == '\\') {
-            return false;
-        }
-    }
-    return true;
+    return std::ranges::none_of(host, [](char c) noexcept {
+        return c == ':' || c == '/' || c == '\\';
+    });
 }
 
 [[nodiscard]] constexpr bool valid_destination(std::string_view url) noexcept

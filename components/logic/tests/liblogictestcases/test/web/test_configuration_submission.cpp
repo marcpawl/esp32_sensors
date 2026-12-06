@@ -179,6 +179,41 @@ TEST_CASE("configuration submission: the connectivity targets are replaced",
                              result.candidate.wifi_.access_point_.ssid.c_str());
 }
 
+TEST_CASE(
+    "configuration submission: every defined field is accepted at its maximum",
+    "[configuration_submission]")
+{
+    const std::string ap_ssid(32, 'a');
+    const std::string ap_password(63, 'p');
+    const std::string sta_ssid(32, 's');
+    const std::string sta_password(63, 't');
+    const std::string ntp_host(64, 'n');
+    const std::string destination = "https://" + std::string(1016, 'd');
+
+    const auto result = apply_submission(
+        make_current(), request_with({{"ap_ssid", ap_ssid.c_str()},
+                                      {"ap_password", ap_password.c_str()},
+                                      {"ap_channel", "13"},
+                                      {"ap_visibility", "hidden"},
+                                      {"sta_ssid", sta_ssid.c_str()},
+                                      {"sta_password", sta_password.c_str()},
+                                      {"ntp_host", ntp_host.c_str()},
+                                      {"dest_url", destination.c_str()}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_EQUAL_UINT(32,
+                           result.candidate.wifi_.access_point_.ssid.size());
+    TEST_ASSERT_EQUAL_UINT(
+        63, result.candidate.wifi_.access_point_.password.size());
+    TEST_ASSERT_EQUAL_UINT8(13, result.candidate.wifi_.access_point_.channel);
+    TEST_ASSERT_TRUE(result.candidate.wifi_.access_point_.visibility ==
+                     SsidVisibility::hidden);
+    TEST_ASSERT_EQUAL_UINT(32, result.candidate.wifi_.station_.ssid.size());
+    TEST_ASSERT_EQUAL_UINT(63, result.candidate.wifi_.station_.password.size());
+    TEST_ASSERT_EQUAL_UINT(64, result.candidate.connectivity_.ntp_host.size());
+    TEST_ASSERT_EQUAL_UINT(thermo::logic::kMaxDestinationLength,
+                           result.candidate.connectivity_.destination.size());
+}
+
 TEST_CASE("configuration submission: a non-https destination is rejected",
           "[configuration_submission]")
 {
