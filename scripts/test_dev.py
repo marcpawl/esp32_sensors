@@ -4078,6 +4078,163 @@ class FlashSelectionTests(unittest.TestCase):
             )
 
 
+class FlashCommandTests(unittest.TestCase):
+    """`flash` and `monitor` run the selected build tree in the container."""
+
+    def _selected(self):
+        return dev.FlashBinary(
+            dev.REPO_ROOT / "mcgowan",
+            dev.REPO_ROOT / "mcgowan" / "build_esp32s3",
+            "esp32s3",
+            dev.REPO_ROOT / "mcgowan" / "build_esp32s3" / "mcgowan.elf",
+        )
+
+    def test_the_current_directory_is_the_default(self):
+        with (
+            mock.patch.object(
+                dev, "_start_directories", return_value=[dev.REPO_ROOT]
+            ) as start,
+            mock.patch.object(
+                dev, "_flash_selection", return_value="selected"
+            ) as select,
+        ):
+            self.assertEqual(dev._flash_command_selection(None), "selected")
+        start.assert_called_once_with([])
+        select.assert_called_once_with(dev.REPO_ROOT)
+
+    def test_a_named_directory_is_searched(self):
+        components = dev.REPO_ROOT / "components"
+        with (
+            mock.patch.object(
+                dev, "_start_directories", return_value=[components]
+            ) as start,
+            mock.patch.object(
+                dev, "_flash_selection", return_value="selected"
+            ) as select,
+        ):
+            self.assertEqual(
+                dev._flash_command_selection("components"), "selected"
+            )
+        start.assert_called_once_with(["components"])
+        select.assert_called_once_with(components)
+
+    def test_a_rejected_directory_selects_nothing(self):
+        with mock.patch.object(dev, "_start_directories", return_value=None):
+            self.assertIsNone(dev._flash_command_selection("bogus"))
+
+    def test_the_chosen_build_tree_travels_to_the_container(self):
+        with (
+            mock.patch.object(
+                dev, "_flash_command_selection", return_value=self._selected()
+            ),
+            mock.patch.object(dev, "change_to_container") as hop,
+        ):
+            selected = dev._enter_flash_command("flash", "mcgowan")
+        self.assertEqual(selected, self._selected())
+        hop.assert_called_once_with(
+            ["flash", "/project/mcgowan/build_esp32s3"]
+        )
+
+    def test_flash_runs_the_selected_tree_then_monitor(self):
+        with (
+            mock.patch.object(
+                dev, "_flash_command_selection", return_value=self._selected()
+            ),
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(dev, "run", return_value=0) as run,
+            mock.patch.object(dev, "_configured_port", return_value=None),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(dev.cmd_flash("mcgowan"), 0)
+        run.assert_called_once_with(
+            dev._idf("mcgowan", "build_esp32s3", "flash", "monitor")
+        )
+
+    def test_monitor_runs_the_selected_tree_without_flashing(self):
+        with (
+            mock.patch.object(
+                dev, "_flash_command_selection", return_value=self._selected()
+            ),
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(dev, "run", return_value=0) as run,
+            mock.patch.object(dev, "_configured_port", return_value=None),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(dev.cmd_monitor("mcgowan"), 0)
+        run.assert_called_once_with(
+            dev._idf("mcgowan", "build_esp32s3", "monitor")
+        )
+
+    def test_the_configured_port_is_passed_through(self):
+        with (
+            mock.patch.object(
+                dev, "_flash_command_selection", return_value=self._selected()
+            ),
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(dev, "run", return_value=0) as run,
+            mock.patch.object(
+                dev, "_configured_port", return_value="/dev/ttyUSB0"
+            ),
+            redirect_stdout(io.StringIO()),
+        ):
+            self.assertEqual(dev.cmd_flash("mcgowan"), 0)
+        run.assert_called_once_with(
+            dev._idf(
+                "mcgowan", "build_esp32s3", "flash", "monitor",
+                port="/dev/ttyUSB0",
+            )
+        )
+
+    def test_no_selection_does_not_hop_or_run(self):
+        with (
+            mock.patch.object(
+                dev, "_flash_command_selection", return_value=None
+            ),
+            mock.patch.object(dev, "change_to_container") as hop,
+            mock.patch.object(dev, "run") as run,
+        ):
+            self.assertEqual(dev.cmd_flash(), 1)
+            self.assertEqual(dev.cmd_monitor(), 1)
+        hop.assert_not_called()
+        run.assert_not_called()
+
+    def test_a_failed_flash_prints_the_serial_hint(self):
+        err = io.StringIO()
+        with (
+            mock.patch.object(
+                dev, "_flash_command_selection", return_value=self._selected()
+            ),
+            mock.patch.object(dev, "change_to_container"),
+            mock.patch.object(dev, "run", return_value=1),
+            mock.patch.object(
+                dev, "_serial_conflict_hint", return_value="use another port"
+            ),
+            mock.patch.object(dev, "_configured_port", return_value=None),
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(err),
+        ):
+            self.assertEqual(dev.cmd_flash("mcgowan"), 1)
+        self.assertIn("use another port", err.getvalue())
+
+    def test_both_commands_take_an_optional_directory(self):
+        parser = dev._build_parser()
+        for command in ("flash", "monitor"):
+            with self.subTest(command=command):
+                self.assertEqual(
+                    parser.parse_args([command, "mcgowan"]).directory,
+                    "mcgowan",
+                )
+                self.assertIsNone(parser.parse_args([command]).directory)
+
+    def test_the_handlers_receive_the_directory(self):
+        for command in ("flash", "monitor"):
+            with self.subTest(command=command):
+                args = mock.Mock(command=command, directory="mcgowan")
+                args.handler.return_value = 3
+                self.assertEqual(dev._dispatch(args), 3)
+                args.handler.assert_called_once_with("mcgowan")
+
+
 class OutsideRepositoryTests(unittest.TestCase):
     """A directory outside the repository is always rejected.
 
@@ -9044,7 +9201,17 @@ class SerialConflictTests(unittest.TestCase):
         self.assertIn("serial port", dev._serial_conflict_hint(None))
 
     def test_a_failed_flash_prints_the_hint(self):
+        firmware = dev.REPO_ROOT / dev.FIRMWARE_DIR
+        selected = dev.FlashBinary(
+            firmware,
+            firmware / dev.FW_BUILD_DIR,
+            "esp32s3",
+            firmware / dev.FW_BUILD_DIR / "mcgowan.elf",
+        )
         patches = (
+            mock.patch.object(
+                dev, "_flash_command_selection", return_value=selected
+            ),
             mock.patch.object(dev, "change_to_container"),
             mock.patch.object(dev, "run", return_value=1),
             mock.patch.object(
@@ -9054,7 +9221,10 @@ class SerialConflictTests(unittest.TestCase):
         for patch in patches:
             patch.start()
             self.addCleanup(patch.stop)
-        with redirect_stderr(io.StringIO()) as stderr:
+        with (
+            redirect_stdout(io.StringIO()),
+            redirect_stderr(io.StringIO()) as stderr,
+        ):
             self.assertEqual(dev.cmd_flash(), 1)
         self.assertIn("Ctrl+]", stderr.getvalue())
 

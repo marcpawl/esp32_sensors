@@ -3931,24 +3931,83 @@ def cmd_build(arguments: list[str], analyzer: bool = False) -> int:
     return _build_project_directories(projects)
 
 
-def cmd_flash() -> int:
-    """Flash then attach the serial monitor; exit it with Ctrl+]."""
-    change_to_container()
+def _flash_command_selection(directory: str | None) -> FlashBinary | None:
+    """Resolve DIRECTORY and select its one flashable binary, or report.
+
+    DIRECTORY defaults to the caller's working directory. It is resolved
+    before the container hop, so a directory outside the repository is
+    rejected without starting a container. Pure apart from reads and the
+    selection's reports (testable).
+    """
+    directories = _start_directories(
+        [] if directory is None else [directory]
+    )
+    if directories is None:
+        return None
+    return _flash_selection(directories[0])
+
+
+def _enter_flash_command(
+    command: str, directory: str | None
+) -> FlashBinary | None:
+    """Select the binary for `command` and enter the container for it.
+
+    The selection runs first, so an ambiguous or empty directory is reported
+    on the host and no container starts. The chosen build directory then
+    travels as its container path, so re-running the command there cannot
+    select a different tree. Pure apart from the hop (testable).
+    """
+    selected = _flash_command_selection(directory)
+    if selected is None:
+        return None
+    change_to_container([command, _container_path(selected.build_directory)])
+    return selected
+
+
+def cmd_flash(directory: str | None = None) -> int:
+    """Flash and monitor the one ESP32 build tree at or under DIRECTORY.
+
+    DIRECTORY is searched recursively and defaults to the current directory.
+    A directory without a binary climbs to its enclosing ESP-IDF project, so
+    `mcgowan/src` flashes the firmware; several matches are listed instead of
+    guessed, and naming one project or build directory chooses it. A `linux`
+    or analyzer build tree is never flashable. Ctrl+] exits the monitor.
+    """
+    selected = _enter_flash_command("flash", directory)
+    if selected is None:
+        return 1
+    print(f"flash: {_repo_relative(selected.elf)}")
     # Name the port explicitly: the board exposes a USB-JTAG port as well as
     # the console port, and autodetection may pick the wrong one.
     port = _configured_port()
-    rc = run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "flash", "monitor",
-                  port=port))
+    rc = run(_idf(
+        _repo_relative(selected.project),
+        selected.build_directory.name,
+        "flash", "monitor",
+        port=port,
+    ))
     if rc != 0:
         print(_serial_conflict_hint(port), file=sys.stderr)
     return rc
 
 
-def cmd_monitor() -> int:
-    """Attach the serial monitor; exit it with Ctrl+]."""
-    change_to_container()
+def cmd_monitor(directory: str | None = None) -> int:
+    """Attach the monitor to the one ESP32 build tree at or under DIRECTORY.
+
+    DIRECTORY selects the binary exactly as it does for `flash` (see
+    `cmd_flash`); nothing is written to the board. Ctrl+] exits the monitor.
+    """
+    selected = _enter_flash_command("monitor", directory)
+    if selected is None:
+        return 1
+    print(f"monitor: {_repo_relative(selected.elf)}")
     port = _configured_port()
-    rc = run(_idf(FIRMWARE_DIR, FW_BUILD_DIR, "monitor", port=port))
+    rc = run(_idf(
+        _repo_relative(selected.project),
+        selected.build_directory.name,
+        "monitor",
+        port=port,
+    ))
     if rc != 0:
         print(_serial_conflict_hint(port), file=sys.stderr)
     return rc
@@ -7060,6 +7119,18 @@ def _build_parser() -> argparse.ArgumentParser:
              "the current directory",
     )
 
+    # `flash` and `monitor` select one built application from a directory,
+    # defaulting to the caller's working directory.
+    for name in ("flash", "monitor"):
+        subparsers.choices[name].add_argument(
+            "directory",
+            nargs="?",
+            metavar="DIRECTORY",
+            help="the one built ESP32 application at or under this directory "
+                 "(searched recursively, then its enclosing project); omit "
+                 "for the current directory",
+        )
+
     # `test-linux` runs the host suites it discovers; `test-esp32` builds and
     # runs the on-target ones. Both take optional directories.
     test_linux_parser = subparsers.choices["test-linux"]
@@ -7225,6 +7296,8 @@ def _dispatch(args: argparse.Namespace) -> int:
     if args.command == "debug":
         return cmd_debug(args.directory, server=args.server,
                          build=args.build, flash=args.flash)
+    if args.command in ("flash", "monitor"):
+        return args.handler(args.directory)
     if args.command == "test-linux":
         return cmd_test_linux(args.directories)
     if args.command == "test-esp32":
