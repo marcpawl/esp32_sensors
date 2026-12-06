@@ -52,6 +52,16 @@ Decisions agreed during the interview:
   permanently for this boot; a later press does nothing. The gesture arms
   only when a pressed sample is seen at or after the deadline, so a
   release the poller never observed as a completed hold never resets.
+- **No interrupt:** the button is polled at `configure_state()` entry, at
+  the setup checkpoints, and every 200 ms in the loop. An interrupt would
+  catch a release-and-re-press that fits between two samples, but it
+  would be the firmware's first production `set_interrupt()` use and its
+  non-IRAM `std::move_only_function` would run during boot flash
+  activity. The fail-closed rule already prevents a short press from
+  resetting, and the only missed case still needs a long, deliberate
+  hold. If exactness is ever required, use a 32-bit atomic release latch
+  owned by `logic::Board` and consumed by the gesture; a
+  `std::atomic<bool>` is not guaranteed lock-free on Xtensa.
 - **Threshold:** the wait inside `configure_state()` is 10 s minus the
   500 ms boot debounce, so the deadline is 9.5 s after Configure-mode
   entry and the user-visible hold is 10 s or more. At that deadline the
