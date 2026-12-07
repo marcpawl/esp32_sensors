@@ -14,7 +14,7 @@
 
 // NOLINTEND
 
-namespace hal::stub {
+namespace thermo::hal::stub {
 
 // Forgets any installed sensor, restores the default 25.0 °C reading, and
 // clears an injected read failure.
@@ -28,4 +28,4 @@ void temperature_sensor_stub_set_celsius(float celsius) noexcept;
 // enabled-state errors first.
 void temperature_sensor_stub_set_read_error(esp_err_t error) noexcept;
 
-}  // namespace hal::stub
+}  // namespace thermo::hal::stub

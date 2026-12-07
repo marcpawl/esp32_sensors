@@ -171,14 +171,15 @@ warnings.
 
 ### 3. Ported tests
 
-- [ ] Add the host case file
+- [x] Add the host case file
       `components/espidfcpp/tests/libespidfcpptestcases/src/test_chip_temperature.cpp`
   - Append it to the `linux` `list(APPEND test_srcs ...)` block in
     `components/espidfcpp/tests/libespidfcpptestcases/CMakeLists.txt`.
   - Include `espidfcpp/chip_temperature.hpp`,
     `hal_stub/temperature_sensor_stub.hpp`, and `unity.h`.
-  - `make_sensor()` resets the mocked driver, constructs a `ChipTemperature`,
-    calls `init()`, and asserts `ESP_OK`.
+  - `init_sensor(sensor)` resets the mocked driver, then calls `init()` on the
+    caller's `ChipTemperature` and asserts `ESP_OK`. The helper initializes in
+    place because the class is not movable.
   - Port the existing cases with these adaptations:
     - The sensor is a default-constructed `ChipTemperature`; the class has
       no factory.
@@ -200,7 +201,7 @@ warnings.
       `std::expected<std::int16_t, esp_err_t>`; do not include `hal_common`.
   - Use a non-const `ChipTemperature` in the reading cases because
     `read()` is non-const. Tag every case `[espidfcpp_chip_temperature]`.
-- [ ] Add the chip smoke case file
+- [x] Add the chip smoke case file
       `components/espidfcpp/tests/libespidfcpptestcases/src/test_chip_temperature_board.cpp`
   - Append it to the non-`linux` `list(APPEND test_srcs ...)` block in the
     same CMake file.
@@ -240,3 +241,7 @@ warnings.
   same commit that caused it.
 
 ## Deviations
+
+- The host case helper initializes a caller-owned `ChipTemperature` in place:
+  the wrapper is non-movable, so a `make_sensor()` that returned one by value
+  would not compile. The plan now names it `init_sensor(sensor)`.

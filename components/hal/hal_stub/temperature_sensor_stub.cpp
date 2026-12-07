@@ -125,7 +125,7 @@ extern "C" esp_err_t temperature_sensor_get_celsius(
     return ESP_OK;
 }
 
-namespace hal::stub {
+namespace thermo::hal::stub {
 
 void temperature_sensor_stub_reset() noexcept
 {
@@ -146,4 +146,4 @@ void temperature_sensor_stub_set_read_error(esp_err_t error) noexcept
     model().read_error = error;
 }
 
-}  // namespace hal::stub
+}  // namespace thermo::hal::stub
