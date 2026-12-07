@@ -1,7 +1,7 @@
 # `hal_common` is the component under test. `hal_stub` is a private
 # requirement only because the concepts name concrete device types
-# (`ChipTemperature`, `OneWire`, ...), which exist once a HAL implementation is
-# linked. WHOLE_ARCHIVE is required so the TEST_CASE registrations in the test
+# (`OneWire`, ...), which exist once a HAL implementation is linked.
+# WHOLE_ARCHIVE is required so the TEST_CASE registrations in the test
 # sources are linked into the final executable even though nothing references
 # them.
 

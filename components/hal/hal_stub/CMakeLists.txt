@@ -13,6 +13,11 @@
 # `InterruptHandle` cases run on the host with the same source they use on the
 # chip. This component also supplies the mirrored `driver/gpio.h`.
 #
+# `temperature_sensor_stub.cpp` plays the same role for the internal
+# temperature sensor, which is also empty on `linux`. Its mirrored
+# `driver/temperature_sensor.h` exists because the real header includes SoC-only
+# headers, so the stub also models the driver's single-install state machine.
+#
 # `wifi_driver_stub.cpp` plays the same role for the WiFi driver, which is also
 # empty on `linux`. It supplies the mirrored `esp_wifi.h` and
 # `esp_wifi_default.h` so ESP-IDF wrappers keep their normal include spelling.
@@ -28,10 +33,10 @@ endif()
 idf_component_register(
     SRCS
         "onewire_stub.cpp"
-        "chip_temperature_stub.cpp"
         "esp_timer_stub.cpp"
         "gpio_stub.cpp"
         "ntp_stub.cpp"
+        "temperature_sensor_stub.cpp"
         ${WIFI_DRIVER_SOURCE}
         "board_stub.cpp"
     INCLUDE_DIRS
@@ -53,13 +58,14 @@ idf_component_register(
 # to this target; CMake adds no compile step for a header.
 target_sources(${COMPONENT_LIB} PRIVATE
     "include/driver/gpio.h"
+    "include/driver/temperature_sensor.h"
     "include/esp_sntp.h"
     "include/esp_wifi.h"
     "include/esp_wifi_default.h"
     "include/hal/gpio.hpp"
     "include/hal_stub/board_stub.hpp"
-    "include/hal_stub/chip_temperature.hpp"
     "include/hal_stub/esp_wifi_stub.hpp"
     "include/hal_stub/ntp_stub.hpp"
     "include/hal_stub/onewire.hpp"
+    "include/hal_stub/temperature_sensor_stub.hpp"
 )

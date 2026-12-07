@@ -8,10 +8,10 @@
 // pin-free stubs, so a project can link either one and include its own
 // aggregate-board header (`hal_board/board.hpp` or `hal_stub/board_stub.hpp`).
 //
-// The board owns the HAL devices it exposes (chip temperature and 1-Wire
-// bus) and carries no behaviour of its own beyond delegating `init_all()` to
-// them, plus deep sleep (§3.8), which belongs to the board rather than to a
-// peripheral because it powers the whole board down.
+// The board owns the HAL devices it exposes (the 1-Wire bus) and carries no
+// behaviour of its own beyond delegating `init_all()` to them, plus deep sleep
+// (§3.8), which belongs to the board rather than to a peripheral because it
+// powers the whole board down.
 #pragma once
 
 // NOLINTBEGIN
@@ -24,7 +24,6 @@
 
 #include "hal/board_types.hpp"
 #include "hal/sleep_types.hpp"
-#include "hal_board/chip_temperature.hpp"
 #include "hal_board/onewire.hpp"
 
 namespace thermo::hal::board {
@@ -55,17 +54,6 @@ class Board {
     // stopping there). Call once before using the board.
     [[nodiscard]] esp_err_t init_all() noexcept;
 
-    // The on-die chip temperature sensor.
-    [[nodiscard]] ChipTemperature& chip_temperature() noexcept
-    {
-        return chip_temperature_;
-    }
-
-    [[nodiscard]] ChipTemperature const& chip_temperature() const noexcept
-    {
-        return chip_temperature_;
-    }
-
     // The DS18B20 1-Wire bus.
     [[nodiscard]] OneWire& one_wire() noexcept { return one_wire_; }
 
@@ -86,7 +74,6 @@ class Board {
     [[nodiscard]] WakeCauses sleep_get_wakeup_causes() const noexcept;
 
   private:
-    ChipTemperature chip_temperature_;
     OneWire one_wire_;
 };
 

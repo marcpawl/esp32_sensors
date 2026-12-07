@@ -23,7 +23,6 @@
 #include "hal/board_types.hpp"
 #include "hal/pin_map.hpp"
 #include "hal/sleep_types.hpp"
-#include "hal_stub/chip_temperature.hpp"
 #include "hal_stub/onewire.hpp"
 #include "unity.h"
 
@@ -33,7 +32,6 @@ using thermo::hal::BoardLike;
 using thermo::hal::BoardPins;
 using thermo::hal::Gpio;
 using thermo::hal::WakeCauses;
-using thermo::hal::stub::ChipTemperature;
 using thermo::hal::stub::OneWire;
 
 // A class with none of the board interface.
@@ -51,22 +49,11 @@ struct BoardDeviceSet {
         return 0;
     }
 
-    [[nodiscard]] ChipTemperature& chip_temperature() noexcept
-    {
-        return chip_temperature_;
-    }
-
-    [[nodiscard]] ChipTemperature const& chip_temperature() const noexcept
-    {
-        return chip_temperature_;
-    }
-
     [[nodiscard]] OneWire& one_wire() noexcept { return one_wire_; }
 
     [[nodiscard]] OneWire const& one_wire() const noexcept { return one_wire_; }
 
   protected:
-    ChipTemperature chip_temperature_;
     OneWire one_wire_ = OneWire::create(Gpio{4});
 };
 

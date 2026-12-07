@@ -1,8 +1,10 @@
-// Real ESP32 chip-temperature implementation for the dev board (§2.1, §10).
+// ESP-IDF wrapper: the ESP32's on-die temperature sensor (§2.1, §10).
 //
-// Backed by the ESP-IDF internal temperature sensor driver
-// (`esp_driver_tsens`): install the driver in `init()`, then read the die
-// temperature in degrees Celsius and convert to hundredths of a degree.
+// Install the driver in init(), then read the die temperature in hundredths of
+// a degree Celsius. A driver error is returned from read(), never mapped to a
+// temperature value.
+#include "espidfcpp/chip_temperature.hpp"
+
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #include "driver/temperature_sensor.h"
@@ -11,10 +13,9 @@
 
 #include <cassert>
 #include <cmath>
+#include <expected>
 
-#include "hal_board/chip_temperature.hpp"
-
-namespace thermo::hal::board {
+namespace thermo::espidfcpp {
 namespace {
 
 // The internal sensor is usable roughly over -10..80 °C on most ESP32 parts;
@@ -65,7 +66,7 @@ esp_err_t ChipTemperature::init() noexcept
     return ESP_OK;
 }
 
-std::int16_t ChipTemperature::read() noexcept
+std::expected<std::int16_t, esp_err_t> ChipTemperature::read() noexcept
 {
     assert(sensor_ != nullptr &&
            "ChipTemperature::init() must be called before read()");
@@ -74,9 +75,9 @@ std::int16_t ChipTemperature::read() noexcept
     esp_err_t err = temperature_sensor_get_celsius(
         static_cast<temperature_sensor_handle_t>(sensor_), &celsius);
     if (err != ESP_OK) {
-        return 0;
+        return std::unexpected(err);
     }
     return to_x100(celsius);
 }
 
-}  // namespace thermo::hal::board
+}  // namespace thermo::espidfcpp

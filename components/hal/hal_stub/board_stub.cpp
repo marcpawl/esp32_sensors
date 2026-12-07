@@ -24,7 +24,7 @@ extern "C" esp_err_t gpio_install_isr_service(int intr_alloc_flags);
 namespace thermo::hal::stub {
 
 BoardStub::BoardStub(BoardPins pins) noexcept
-    : chip_temperature_(), one_wire_(OneWire::create(pins.one_wire))
+    : one_wire_(OneWire::create(pins.one_wire))
 {
     // Match the hardware board: switch handlers need the GPIO ISR service, so
     // the stub "installs" it too (a no-op on the host).
@@ -33,9 +33,6 @@ BoardStub::BoardStub(BoardPins pins) noexcept
 
 esp_err_t BoardStub::init_all() noexcept
 {
-    if (esp_err_t err = chip_temperature_.init(); err != ESP_OK) {
-        return err;
-    }
     if (esp_err_t err = one_wire_.init(); err != ESP_OK) {
         return err;
     }

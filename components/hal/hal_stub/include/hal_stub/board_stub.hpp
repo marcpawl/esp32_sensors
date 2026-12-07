@@ -39,7 +39,6 @@
 
 #include "hal/board_types.hpp"
 #include "hal/sleep_types.hpp"
-#include "hal_stub/chip_temperature.hpp"
 #include "hal_stub/onewire.hpp"
 
 namespace thermo::hal::stub {
@@ -81,17 +80,6 @@ class BoardStub {
     // Initializes every device (all no-ops for the stub), returning the first
     // error encountered. Always succeeds for the stub.
     [[nodiscard]] esp_err_t init_all() noexcept;
-
-    // The on-die chip temperature sensor (stub; reading via set_celsius()).
-    [[nodiscard]] ChipTemperature& chip_temperature() noexcept
-    {
-        return chip_temperature_;
-    }
-
-    [[nodiscard]] ChipTemperature const& chip_temperature() const noexcept
-    {
-        return chip_temperature_;
-    }
 
     // The DS18B20 1-Wire bus (stub; sensors via set_sensors()).
     [[nodiscard]] OneWire& one_wire() noexcept { return one_wire_; }
@@ -136,7 +124,6 @@ class BoardStub {
         const noexcept;
 
   private:
-    ChipTemperature chip_temperature_;
     OneWire one_wire_;
     // Wake causes reported by `sleep_get_wakeup_causes()`. A fresh stub
     // models a cold boot, which is what the real board reports while running

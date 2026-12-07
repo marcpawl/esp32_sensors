@@ -11,6 +11,11 @@
 #
 # The WiFi cases need the real driver on chip and the mirrored driver in
 # `hal_stub` on linux, so they are appended only for the host target.
+#
+# The chip-temperature wrapper uses the real sensor driver on chip and the
+# `hal_stub` software driver model on linux. Only the host cases control the
+# reading; the on-target case just checks that the real sensor reports a
+# plausible value.
 
 set(test_srcs
     "src/test_http_server_types.cpp"
@@ -27,6 +32,7 @@ set(test_srcs
 
 if(IDF_TARGET STREQUAL "linux")
     list(APPEND test_srcs
+        "src/test_chip_temperature.cpp"
         "src/test_http_client.cpp"
         "src/test_http_server.cpp"
         "src/test_ntp_client.cpp"
@@ -38,7 +44,10 @@ if(IDF_TARGET STREQUAL "linux")
     set(GPIO_DEPENDENCY hal_stub)
 else()
     set(GPIO_DEPENDENCY esp_driver_gpio)
-    list(APPEND test_srcs "src/test_wifi_live.cpp")
+    list(APPEND test_srcs
+        "src/test_chip_temperature_board.cpp"
+        "src/test_wifi_live.cpp"
+    )
 endif()
 
 idf_component_register(

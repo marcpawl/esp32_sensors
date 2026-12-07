@@ -33,7 +33,6 @@
 #include <concepts>
 #include <type_traits>
 
-#include "hal/chip_temperature_types.hpp"
 #include "hal/onewire_types.hpp"
 #include "hal/pin_map.hpp"
 #include "hal/sleep_types.hpp"
@@ -47,8 +46,6 @@ namespace thermo::hal {
 // `hal/pin_map.hpp`), so a caller on the reference hardware can build a board
 // with `Board::create(BoardPins{})` and only override what differs (e.g. in
 // tests, where the pins are ignored).
-//
-// The chip-temperature sensor has no pin and is not represented here.
 struct BoardPins {
     // 1-Wire data pin for the DS18B20 bus.
     Gpio one_wire = pins::kWireBus;
@@ -91,14 +88,10 @@ concept BoardLike = std::is_class_v<T> && requires(
     { board.deep_sleep_start(duration) } -> std::same_as<void>;
     { const_board.sleep_get_wakeup_causes() } -> std::same_as<WakeCauses>;
 
-    // The chip-temperature and 1-Wire accessors return types satisfying the
-    // matching `hal_common` device concept. Naming only the concepts keeps
-    // this header free of either implementation: `hal_board` and `hal_stub`
-    // both depend on `hal_common`, never the other way round.
-    requires ChipTemperatureLike<
-        std::remove_cvref_t<decltype(board.chip_temperature())>>;
-    requires ChipTemperatureLike<
-        std::remove_cvref_t<decltype(const_board.chip_temperature())>>;
+    // The 1-Wire accessors return a type satisfying the matching `hal_common`
+    // device concept. Naming only the concept keeps this header free of either
+    // implementation: `hal_board` and `hal_stub` both depend on `hal_common`,
+    // never the other way round.
     requires OneWireLike<std::remove_cvref_t<decltype(board.one_wire())>>;
     requires OneWireLike<std::remove_cvref_t<decltype(const_board.one_wire())>>;
 };

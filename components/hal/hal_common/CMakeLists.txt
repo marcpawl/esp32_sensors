@@ -22,7 +22,6 @@ idf_component_register(
 # to this target; CMake adds no compile step for a header.
 target_sources(${COMPONENT_LIB} PRIVATE
     "include/hal/board_types.hpp"
-    "include/hal/chip_temperature_types.hpp"
     "include/hal/ds18b20_types.hpp"
     "include/hal/gpio.hpp"
     "include/hal/onewire_types.hpp"
