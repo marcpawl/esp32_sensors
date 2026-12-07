@@ -101,7 +101,7 @@ POSTs cannot both conclude that a timestamp is new. A lock timeout is an error.
 
 ### 1. Node and `clasp` in the dev image
 
-- [ ] Update `docker/Dockerfile`.
+- [x] Update `docker/Dockerfile`.
   - Install Node 20 from NodeSource with a pinned setup script, not from the
     base image's apt: Ubuntu 22.04 ships Node 12, which has no usable
     `node --test`. Add the repository key and source list, then `apt-get
@@ -109,12 +109,12 @@ POSTs cannot both conclude that a timestamp is new. A lock timeout is an error.
   - `npm install -g @google/clasp@<exact version>` with the version pinned, not
     a range, then remove the npm cache in the same layer.
   - Add both to the comment block that lists the project tooling.
-- [ ] Rebuild and publish the image.
+- [x] Rebuild and publish the image.
   - Bump `image:` in `docker/docker-compose.yml` to
     `marcpawl/esp-idf:20261207`.
   - Rebuild with `docker compose build`, push the tag, and update every
     document that names the image tag.
-- [ ] Confirm a fresh container reports a Node version of 20 or newer,
+- [x] Confirm a fresh container reports a Node version of 20 or newer,
       `clasp --version`, and `node --test --help`.
 
 **Done when:** a pulled container built from the new image runs both commands,

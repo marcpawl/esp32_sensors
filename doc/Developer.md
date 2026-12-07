@@ -46,7 +46,7 @@ $ esptool --port /dev/ttyACM0
 ## Docker environment setup
 
 The development container uses the **prebuilt** image
-`marcpawl/esp-idf:20261130a`. It carries ESP-IDF v6.1 and the project tooling:
+`marcpawl/esp-idf:20261207`. It carries ESP-IDF v6.1 and the project tooling:
 
 - `gh` and PyGithub for repository work
 - `esp-clang` for compiler checks
