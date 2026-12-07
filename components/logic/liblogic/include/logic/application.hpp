@@ -53,6 +53,12 @@ class Application {
     [[noreturn]] void run_state() noexcept;
     [[noreturn]] void off_state() noexcept;
 
+    /** Connect the radio as a station. */
+    void start_station() noexcept;
+
+    /** Update the system time using NTP. */
+    void update_system_time() noexcept;
+
     Board& board_;
     Mode mode_{Mode::kInvalid};
     ConfigurationData configuration_data_;
