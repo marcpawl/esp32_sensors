@@ -9008,7 +9008,8 @@ class DebugDirectoryTests(unittest.TestCase):
         self.assertEqual(
             dev._debug_openocd_command("esp32s3", "AA:BB"),
             ["openocd", "-f", "board/esp32s3-builtin.cfg",
-             "-c", "adapter serial AA:BB"],
+             "-c", "adapter serial AA:BB",
+             "-c", "gdb_memory_map disable"],
         )
 
     def test_the_server_script_stops_at_app_main_and_detaches(self):

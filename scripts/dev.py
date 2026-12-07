@@ -973,11 +973,14 @@ def _debug_openocd_command(target: str, serial: str) -> list[str]:
 
     `serial` is what `adapter serial` selects, so several boards can be
     plugged in at once without OpenOCD choosing the first one it finds.
+    `gdb_memory_map disable` prevents OpenOCD from rejecting the gdb
+    attach when its flash-map auto-probe fails on a freshly reset target.
     """
     return [
         "openocd",
         "-f", f"board/{target}-builtin.cfg",
         "-c", f"adapter serial {serial}",
+        "-c", "gdb_memory_map disable",
     ]
 
 
