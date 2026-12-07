@@ -216,18 +216,18 @@ warnings.
 
 ### 4. Quality gates and stale comments
 
-- [ ] Run `./scripts/dev.py pycodestyle`.
-- [ ] Run `./scripts/dev.py format`.
-- [ ] Run `./scripts/dev.py format-check`.
-- [ ] Run `./scripts/dev.py build`.
-- [ ] Run `./scripts/dev.py build --analyzer`.
-- [ ] Run `./scripts/dev.py clang-tidy`.
-- [ ] Run `./scripts/dev.py test-linux`.
-- [ ] Run `./scripts/dev.py test-esp32 unit-tests/unit-tests-esp32` only if
-      the board is attached; note in the bucket result if it was skipped.
-- [ ] Update any nearby comment the new files make stale, especially the
+- [x] Run `./scripts/dev.py pycodestyle`.
+- [x] Run `./scripts/dev.py format`.
+- [x] Run `./scripts/dev.py format-check`.
+- [x] Run `./scripts/dev.py build`.
+- [x] Run `./scripts/dev.py build --analyzer`.
+- [x] Run `./scripts/dev.py clang-tidy`.
+- [x] Run `./scripts/dev.py test-linux`.
+- [x] Run `./scripts/dev.py test-esp32 unit-tests/unit-tests-esp32`; a board
+      was attached, and the on-target suite passed with the real sensor case.
+- [x] Update any nearby comment the new files make stale, especially the
       `hal_stub` and `libespidfcpp` CMake comment blocks.
-- [ ] Leave `components/hal/AGENTS.md` and the `platform_layers` skill
+- [x] Leave `components/hal/AGENTS.md` and the `platform_layers` skill
       unchanged unless a gate or a reviewer asks for the broader dependency
       documentation cleanup already tracked in `BACKLOG.md`.
 
