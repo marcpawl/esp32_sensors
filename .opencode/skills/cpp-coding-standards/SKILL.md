@@ -56,6 +56,23 @@ to throw or catch and no `dynamic_cast`; failures take the `assert()`/`abort()`
 path described in [Fail loudly](#fail-loudly). Treat the upstream `E.*` rules
 and the `try`/`catch` examples as reference only.
 
+### Error handling: no in-band signaling
+
+An API this repository owns must not report failure in-band. Never overload a
+valid result, and never return a sentinel such as `0`, `-1`, `""`, a default
+value, or an empty container to mean "failed": a caller cannot tell that apart
+from success, so the error is silently dropped.
+
+Return an out-of-band result instead, normally `std::expected<T, E>`, with an
+error type that carries the cause. When a function can only fail, return the
+error type directly rather than a `std::expected` with an unused value. Reserve
+`assert()` for violated preconditions per [Fail loudly](#fail-loudly).
+
+Third-party APIs are exempt: adapt their in-band signaling at the boundary and
+translate it before it reaches our own interface. ESP-IDF returns `esp_err_t`
+beside outputs, and Unity reports with `TEST_ASSERT_*`; wrap those in our
+types rather than propagating the sentinel.
+
 ### Product contracts
 
 - Treat RTC-memory structures carefully: they must be **trivially copyable /
