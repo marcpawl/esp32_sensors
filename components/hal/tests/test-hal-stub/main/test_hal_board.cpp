@@ -1,13 +1,12 @@
 // Tests for the stub aggregate `BoardStub` (`hal_stub`).
 //
 // `BoardStub` is a convenience aggregate: it owns one stub device per HAL
-// device (chip temperature and 1-Wire bus) and exposes them.
+// device (the 1-Wire bus) and exposes it.
 // These tests cover the *aggregate* contract — construction from `BoardPins`,
-// `init_all()`, that each accessor returns a live, usable device, that the
-// underlying stub controls (`set_sensors()`, `set()`, `set_celsius()`) remain
-// reachable through the board, and the board-wide deep sleep (§3.8). The
-// devices' own behaviour is covered by their dedicated tests
-// (test_hal_onewire.cpp, test_hal_chip_temperature.cpp); here we only verify
+// `init_all()`, that the accessor returns a live, usable device, that the
+// underlying stub controls (`set_sensors()`) remain reachable through the
+// board, and the board-wide deep sleep (§3.8). The device's own behaviour is
+// covered by its dedicated tests (test_hal_onewire.cpp); here we only verify
 // the wiring.
 //
 // They run on the ESP-IDF `linux` target with Unity and link the pin-free
@@ -27,7 +26,6 @@
 #include "hal/board_types.hpp"
 #include "hal/sleep_types.hpp"
 #include "hal_stub/board_stub.hpp"
-#include "hal_stub/chip_temperature.hpp"
 #include "hal_stub/onewire.hpp"
 #include "unity.h"
 
@@ -97,14 +95,6 @@ TEST_CASE("hal board: init_all() is idempotent and returns ESP_OK",
 }
 
 // --- Each accessor wires up an independent, usable device -------------------
-
-TEST_CASE("hal board: chip_temperature() is a live stub device", "[hal_board]")
-{
-    BoardStub b = make_board();
-    TEST_ASSERT_EQUAL(2500, b.chip_temperature().read());  // default 25.00 °C
-    b.chip_temperature().set_celsius(3150);
-    TEST_ASSERT_EQUAL(3150, b.chip_temperature().read());
-}
 
 TEST_CASE("hal board: one_wire() is a live stub device", "[hal_board]")
 {
@@ -203,7 +193,6 @@ TEST_CASE("hal board: const accessors yield const device references",
     const BoardStub b = make_board();
     // Reading through a const board is well-formed (proves the const overloads
     // exist and return the const-qualified device types).
-    TEST_ASSERT_EQUAL(2500, b.chip_temperature().read());
     // The 1-Wire stub defaults to the three example sensors from §5.1.3.
     TEST_ASSERT_EQUAL(3, b.one_wire().read().size());
 }
