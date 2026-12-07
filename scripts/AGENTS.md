@@ -45,11 +45,26 @@ Behaviour the help text does not explain:
   that user and leave no root-owned files. The service is opt-in and
   privileged, so it is never used by builds, tests, CI, or CLion helpers.
 - `qc` is the local quality gate: from any directory it runs `format`,
-  `build`, `test-linux`, and `clang-tidy` over the whole repository, in that
-  order, stopping at the first failure. The privileged `wifi test-linux` run
+  `build`, `test-linux`, `test-spreadsheet`, and `clang-tidy` over the whole
+  repository, in that order, stopping at the first failure. The privileged `wifi test-linux` run
   is not included: `test-linux` only discovers suites under `tests/` and
   `unit-tests/`, while `wifi_hwsim` is an executable, so it would repeat the
   same suites.
+- `test-spreadsheet` runs `spreadsheet/test/` with Node's test runner in the
+  container. It covers the receiver's pure decisions (validation, duplicate
+  detection, ordering, column placement) and needs no Google account; the
+  files that touch the sheet are exercised by a real deploy instead.
+- `update spreadsheet login` runs `clasp login --no-localhost` in the
+  container and reads the desktop client at `spreadsheet/oauth-client.json`.
+  The token lands in the host's `~/.cache/esp32dev/clasprc.json`, which
+  compose mounts into the container.
+- `update spreadsheet actions <project-id>` writes a run-time, git-ignored
+  `spreadsheet/.clasp.json`, pushes, and updates the project's existing
+  web-app deployment instead of creating a second one, so the `/exec` URL is
+  stable. It then GETs the URL and requires the JSON body: the status is not
+  a signal, because a success answers `302` and a rejection answers `200` with
+  an HTML page. The project ID is an argument, never a file, so no user's
+  script project is named in the repository.
 - `git ship [--dry-run]` runs on the host and re-executes in the container
   with a token from `GH_TOKEN`, `GITHUB_TOKEN`, or `gh auth token`. It reads
   `.git/commit_msg.txt`, `.git/pr_title.txt`, and `.git/pr_body.md`, and
@@ -118,7 +133,7 @@ Behaviour the help text does not explain:
 
 `build`, `build --analyzer`, `clang-tidy`, `format`, `format-check`,
 `format-check-staged`, `pycodestyle`, `test-linux`, `test-esp32`,
-`self-check`, and `git ship` follow one output contract:
+`test-spreadsheet`, `self-check`, and `git ship` follow one output contract:
 
 - **Success is one line**: `build: ok (6 projects, 1:13)`,
   `clang-tidy: ok (104 sources, 2:31)`, `self-check: ok (523 tests, 10s)`.

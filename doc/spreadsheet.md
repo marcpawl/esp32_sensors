@@ -201,6 +201,8 @@ The script is stored in the repository under `spreadsheet/`, in the layout
   response.
 - `spreadsheet/test/logic.test.js` — Node's built-in test runner over
   `logic.js`, which has no Google dependency.
+- `spreadsheet/.claspignore` — what `clasp push` must not upload: the tests,
+  the OAuth client, and the artwork.
 
 `logic.js` is written so that it both runs as a plain Apps Script file and can
 be `require`d by the tests: it declares functions at the top level and exports
@@ -224,8 +226,9 @@ dev.py update spreadsheet login
 dev.py update spreadsheet actions <project-id>
 ```
 
-- `login` authenticates `clasp` once, with the repository's shared OAuth
-  client. The token is kept outside the repository.
+- `login` authenticates `clasp` once, with the desktop OAuth client in
+  `spreadsheet/oauth-client.json`. Both the client and the token are kept out
+  of the repository: the client belongs to whoever deploys.
 - `actions` pushes `spreadsheet/`, creates a version, and points the project's
   web-app deployment at it. When the project has no deployment yet, one is
   created; afterwards the existing deployment is updated in place, so the

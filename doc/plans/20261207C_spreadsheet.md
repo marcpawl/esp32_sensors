@@ -308,18 +308,18 @@ a real run prints both URLs and a successful connectivity line.
 
 ### 5. Documentation
 
-- [ ] Add a "Google Sheets receiver" section to `doc/Developer.md`.
+- [x] Add a "Google Sheets receiver" section to `doc/Developer.md`.
   - One-time setup: the committed OAuth client, enabling the Apps Script API,
     creating the bound project from the sheet, `login`, then `actions`.
   - The sheet's time zone must be UTC.
   - After the first deploy, set `Who has access: Anyone` on the deployment.
   - Copy the printed POST URL into the firmware configuration.
   - `dev.py test-spreadsheet` for the logic, which needs no Google account.
-- [ ] Update `docker/AGENTS.md` and any image-tag reference for the new tag and
+- [x] Update `docker/AGENTS.md` and any image-tag reference for the new tag and
       the added tooling.
-- [ ] Document the two `update spreadsheet` phrases in `scripts/AGENTS.md`, and
+- [x] Document the two `update spreadsheet` phrases in `scripts/AGENTS.md`, and
       the `test-spreadsheet` suite in the root `AGENTS.md` testing section.
-- [ ] Re-read `doc/spreadsheet.md` against the implementation and correct it.
+- [x] Re-read `doc/spreadsheet.md` against the implementation and correct it.
 
 **Done when:** the markdown gate passes, no document promises something the
 code does not do, and a developer who has never deployed can follow the

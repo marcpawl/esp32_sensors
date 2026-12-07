@@ -379,6 +379,66 @@ $ docker run --rm -it --init -v "$PWD:/project" -v /dev:/dev \
 (`docker compose build` also works, but it overwrites the locally cached copy
 of the pinned tag. Run `docker compose pull` afterwards to restore it.)
 
+## Google Sheets receiver
+
+The firmware posts its readings to a Google Sheet through an Apps Script web
+app. The contract — sheet layout, the POST body, and what the script does with
+a batch — is [spreadsheet.md](spreadsheet.md); this section is only how to
+deploy it. The script source lives in `spreadsheet/` and is deployed with
+`clasp`, which the dev image carries.
+
+### One-time setup
+
+1. **Cloud project.** In <https://console.cloud.google.com/> create a project
+   and enable the **Apps Script API** there.
+2. **Consent screen.** *Google Auth Platform → Branding* (app name and your
+   email), then *Audience*: user type **External**, publishing status
+   **Testing**, and your own address under **Test users**. Without the test
+   user every authorisation attempt ends in `Error 403: access_denied`. Leaving
+   the app-domain and scope sections empty is fine for Testing.
+3. **OAuth client.** *Clients → Create client → Desktop app*, then download the
+   JSON to `spreadsheet/oauth-client.json`. The file is git-ignored: it is a
+   real credential, and the client is yours, not the repository's.
+4. **Per-user switch.** Open <https://script.google.com/home/usersettings> and
+   set **Google Apps Script API** to *On*. This is separate from step 1, and
+   `clasp` fails with "User has not enabled the Apps Script API" until it is
+   on.
+5. **The sheet.** Create it, set **File → Settings → Time zone** to UTC, then
+   **Extensions → Apps Script**. The project ID is the token in the editor URL,
+   `script.google.com/home/projects/<id>/edit`.
+
+### Deploying
+
+```console
+$ ./scripts/dev.py update spreadsheet login
+$ ./scripts/dev.py update spreadsheet actions <project-id>
+```
+
+`login` runs the copy-and-paste OAuth flow, because the container has no
+forwarded port: open the printed URL, approve, and paste the code back. The
+token is kept in `~/.cache/esp32dev/clasprc.json`, outside the repository, and
+`docker-compose.yml` mounts it into the container.
+
+`actions` pushes `spreadsheet/`, then points the project's web-app deployment
+at the new version and prints the GET and POST URLs. It updates the
+**existing** deployment rather than creating a new one, so the `/exec` URL
+never changes and
+the firmware's configured URL keeps working across deploys. The first run
+creates the deployment; after it, set **Deploy → Manage deployments → Who has
+access: Anyone** once, and re-run the command so the connectivity check passes.
+
+`actions` verifies by GETting the deployment and requiring the JSON body
+`{"ok":true}`. It does not trust the status code: a deployment answers `302` to
+`script.googleusercontent.com`, and a rejected request answers `200` with an
+HTML page. When the check fails it names the fix, either the sheet's time zone
+or the deployment's access setting.
+
+### Testing the logic
+
+`./scripts/dev.py test-spreadsheet` runs `spreadsheet/test/` under Node's test
+runner in the container. It needs no Google account, so it is the check to run
+while changing `logic.js`; `qc` includes it.
+
 ## CLion
 
 See [CLion.md](CLion.md) on how CLion is supported in the project.

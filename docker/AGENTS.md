@@ -9,6 +9,9 @@ pinned there. Root guidance is in `../AGENTS.md`.
 - The pinned image matches the host toolchain (ESP-IDF v6.1, Xtensa GCC
   15.2.0) and is never moved. Pull it with `./scripts/dev.py pull`; it
   also carries `gdb` for debugging the linux simulator.
+- It carries the project tooling on top of ESP-IDF: `gh`, PyGithub,
+  esp-clang, pycodestyle, and Node 20 with `@google/clasp` for deploying the
+  spreadsheet receiver (see `../doc/spreadsheet.md`).
 - Only rebuild when `docker/Dockerfile` changes: publish a **new**
   date-stamped tag, bump the pin in `docker/docker-compose.yml` and in
   `DEV_IMAGE` in `scripts/dev.py`, and update the docs (`doc/Developer.md`).
@@ -76,6 +79,17 @@ ownership without an image change. `dev.py` creates the directory before
 starting a container, because Docker would otherwise create a missing bind
 source as root. `dev.py vscode-archive` seeds it from a cached tarball; see
 `../doc/VSCode.md`.
+
+## clasp credentials
+
+`clasp` keeps its OAuth token in `$HOME/.clasprc.json`. The container is
+recreated for every command, so `docker-compose.yml` bind-mounts the host's
+`~/.cache/esp32dev/clasprc.json` at `/home/dev/.clasprc.json`.
+`scripts/dev.py` creates the host file before starting a container, because
+Docker would create a missing bind source as a root-owned directory.
+
+A uid other than 1000 has `HOME=/tmp` (see below), so for those uids the mount
+is not used and a login lasts only for that container.
 
 ## ccache and non-1000 uids
 

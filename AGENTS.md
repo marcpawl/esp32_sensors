@@ -50,6 +50,8 @@ own grouping directory as well as `components/`.
   directory limits the run to suites in or under it.
 - `./scripts/dev.py test-esp32 [DIRECTORY]` builds, flashes, and runs the
   on-target suites through their `test.py` drivers.
+- `./scripts/dev.py test-spreadsheet` runs the spreadsheet receiver's
+  pure-logic tests with Node's test runner; see `doc/spreadsheet.md`.
 - Host suites run with UBSan and ASan; `build --analyzer` is a separate
   static check. See the `cmake` skill.
 - Keep hardware interactions behind thin interfaces so logic stays
