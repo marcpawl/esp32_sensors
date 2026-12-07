@@ -30,15 +30,12 @@ static_assert(static_cast<std::uint32_t>(WakeCause::kTimer) ==
 }  // namespace
 
 Board::Board(BoardPins pins) noexcept
-    : chip_temperature_(), one_wire_(OneWire::create(pins.one_wire))
+    : one_wire_(OneWire::create(pins.one_wire))
 {
 }
 
 esp_err_t Board::init_all() noexcept
 {
-    if (esp_err_t err = chip_temperature_.init(); err != ESP_OK) {
-        return err;
-    }
     if (esp_err_t err = one_wire_.init(); err != ESP_OK) {
         return err;
     }

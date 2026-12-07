@@ -10,14 +10,12 @@ idf_component_register(
     SRCS
         "interrupt_handle.cpp"
         "onewire.cpp"
-        "chip_temperature.cpp"
         "board.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES
         hal_common
         esp_driver_gpio
-        esp_driver_tsens
         # Deep sleep (§3.8): `esp_sleep_*` (also the owner of esp_sleep.h).
         esp_hw_support
 )
@@ -26,7 +24,6 @@ idf_component_register(
 # to this target; CMake adds no compile step for a header.
 target_sources(${COMPONENT_LIB} PRIVATE
     "include/hal_board/board.hpp"
-    "include/hal_board/chip_temperature.hpp"
     "include/hal_board/interrupt_handle.hpp"
     "include/hal_board/onewire.hpp"
 )

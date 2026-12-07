@@ -67,21 +67,21 @@ its suite passes without the deleted cases.
 
 ### 2. Remove the device and its vocabulary from the HAL
 
-- [ ] Delete `components/hal/hal_common/include/hal/chip_temperature_types.hpp`
+- [x] Delete `components/hal/hal_common/include/hal/chip_temperature_types.hpp`
       and remove it from `target_sources()` in
       `components/hal/hal_common/CMakeLists.txt`.
-- [ ] Delete:
+- [x] Delete:
   - `components/hal/hal_board/chip_temperature.cpp`
   - `components/hal/hal_board/include/hal_board/chip_temperature.hpp`
   - `components/hal/hal_stub/chip_temperature_stub.cpp`
   - `components/hal/hal_stub/include/hal_stub/chip_temperature.hpp`
-- [ ] In `components/hal/hal_common/include/hal/board_types.hpp`:
+- [x] In `components/hal/hal_common/include/hal/board_types.hpp`:
   - remove the `hal/chip_temperature_types.hpp` include;
   - remove the two `ChipTemperatureLike` requirements from `BoardLike` and
     reword the comment above them for the 1-Wire accessors only;
   - remove the "chip-temperature sensor has no pin" sentence from the
     `BoardPins` comment.
-- [ ] In `components/hal/hal_board`:
+- [x] In `components/hal/hal_board`:
   - remove `chip_temperature.cpp` and the header from `CMakeLists.txt`, and
     drop the now-unused `esp_driver_tsens` requirement;
   - in `include/hal_board/board.hpp`, remove the include, both
@@ -89,7 +89,7 @@ its suite passes without the deleted cases.
     to name only the 1-Wire bus;
   - in `board.cpp`, drop the member initializer and the chip-temperature
     `init()` call from `init_all()`.
-- [ ] In `components/hal/hal_stub`:
+- [x] In `components/hal/hal_stub`:
   - remove `chip_temperature_stub.cpp` from `SRCS` and the header from
     `target_sources()` in `CMakeLists.txt`; keep the temperature-sensor
     driver model entries;
@@ -97,14 +97,14 @@ its suite passes without the deleted cases.
     accessors, and the member; reword the comments that name the device;
   - in `board_stub.cpp`, drop the member initializer and the
     chip-temperature `init()` call from `init_all()`.
-- [ ] In `components/hal/tests/test-hal-common/main/test_hal_board_types.cpp`,
+- [x] In `components/hal/tests/test-hal-common/main/test_hal_board_types.cpp`,
       remove the chip-temperature include, alias, accessors, and member from
       the model board, so it still satisfies the reworded `BoardLike`.
-- [ ] Update the comments in
+- [x] Update the comments in
       `components/hal/tests/test-hal-common/CMakeLists.txt` and
       `main/CMakeLists.txt` that cite `ChipTemperature` as a concrete device
       type.
-- [ ] Leave `components/hal/AGENTS.md` unchanged: it does not name the
+- [x] Leave `components/hal/AGENTS.md` unchanged: it does not name the
       device, and the generic header-pair contract still holds for 1-Wire.
 
 **Done when:** no `ChipTemperature` or `chip_temperature` reference remains
