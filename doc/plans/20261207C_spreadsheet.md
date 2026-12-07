@@ -122,7 +122,7 @@ and the existing gates pass unchanged.
 
 ### 2. Pure logic and Node tests
 
-- [ ] Add `spreadsheet/src/logic.js` with no Google dependency.
+- [x] Add `spreadsheet/src/logic.js` with no Google dependency.
   - Constants: `TIMESTAMP_KEY = 'timestamp'`, `CHIP_KEY = 'chip'`,
     `TIME_FORMAT = 'yyyy-mm-dd hh:mm:ss'`, `VALUE_FORMAT = '0.0'`.
   - `parsePayload(text)` returns
@@ -166,7 +166,7 @@ and the existing gates pass unchanged.
     }
     ```
 
-- [ ] Add `spreadsheet/test/logic.test.js` using `node:test` and
+- [x] Add `spreadsheet/test/logic.test.js` using `node:test` and
       `node:assert/strict`, covering at least:
   - a valid body with several samples;
   - numeric strings coerced to numbers;
@@ -178,7 +178,7 @@ and the existing gates pass unchanged.
   - unsorted input producing newest-first rows;
   - a timestamp already in the sheet, and one repeated inside the batch.
 
-- [ ] Add `dev.py test-spreadsheet`.
+- [x] Add `dev.py test-spreadsheet`.
   - Run `node --test test` in `spreadsheet/` inside the container, through the
     existing `compose_run` helper.
   - Register it in `COMMANDS`, give it a one-line docstring, and add it to the
@@ -341,3 +341,24 @@ section.
 the two URLs.
 
 ## Deviations
+
+### Bucket 2 — cell layout and header validation
+
+- **What changed:** `planCells(plan)` was added to `logic.js` and is now
+  covered by tests; the plan put cell building in `sheet.js`.
+- **Why:** the timestamp-to-milliseconds conversion and the blank-cell rule
+  are decisions, not I/O, so they are testable without a sheet. `sheet.js`
+  becomes a thin `setValues` call around the result.
+- **Resolved:** locked in by `test/logic.test.js`; bucket 3 consumes it.
+
+### Bucket 2 — malformed header rows
+
+- **What changed:** `planWrite` now rejects a header row that does not start
+  with `timestamp`, repeats a name, or contains a blank. `readHeaders_`
+  (bucket 3) will therefore stop at the first blank cell, rather than run to
+  the last non-empty one as the plan said.
+- **Why:** appending columns after a gap would put a new name beyond a blank
+  header, where the next read would not find it; a foreign sheet without
+  `timestamp` in A would otherwise receive device rows.
+- **Resolved:** accepted as the contract; the bucket 3 wording is superseded
+  by this entry.

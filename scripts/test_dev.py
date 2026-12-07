@@ -554,12 +554,18 @@ class QcCommandTests(unittest.TestCase):
                 dev, "cmd_test_linux", side_effect=recorder("test-linux")
             ),
             mock.patch.object(
+                dev, "cmd_test_spreadsheet",
+                side_effect=recorder("test-spreadsheet"),
+            ),
+            mock.patch.object(
                 dev, "cmd_clang_tidy", side_effect=recorder("clang-tidy")
             ),
         ):
             self.assertEqual(dev.cmd_qc(), 0)
         self.assertEqual(
-            calls, ["format", "build", "test-linux", "clang-tidy"]
+            calls,
+            ["format", "build", "test-linux", "test-spreadsheet",
+             "clang-tidy"],
         )
         hop.assert_called_once_with(["qc"])
 
@@ -571,6 +577,7 @@ class QcCommandTests(unittest.TestCase):
             mock.patch.object(
                 dev, "cmd_test_linux", return_value=0
             ) as test,
+            mock.patch.object(dev, "cmd_test_spreadsheet", return_value=0),
             mock.patch.object(dev, "cmd_clang_tidy", return_value=0) as tidy,
         ):
             self.assertEqual(dev.cmd_qc(), 0)
@@ -598,12 +605,14 @@ class QcCommandTests(unittest.TestCase):
                 dev, "cmd_build", side_effect=recorder("build", 3)
             ),
             mock.patch.object(dev, "cmd_test_linux") as test,
+            mock.patch.object(dev, "cmd_test_spreadsheet") as spreadsheet,
             mock.patch.object(dev, "cmd_clang_tidy") as tidy,
             redirect_stderr(err),
         ):
             self.assertEqual(dev.cmd_qc(), 3)
         self.assertEqual(calls, ["format", "build"])
         test.assert_not_called()
+        spreadsheet.assert_not_called()
         tidy.assert_not_called()
         self.assertIn("qc: failed at build", err.getvalue())
 

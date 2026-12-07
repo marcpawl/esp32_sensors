@@ -4400,6 +4400,23 @@ def cmd_test_esp32(arguments: list[str] | None = None) -> int:
     return 0
 
 
+def cmd_test_spreadsheet() -> int:
+    """Run the spreadsheet receiver's pure-logic tests under Node.
+
+    The receiver's decisions (validation, duplicate detection, ordering, and
+    column placement) live in `spreadsheet/src/logic.js` with no Google
+    dependency, so Node's built-in test runner exercises them in the container
+    without a sheet, a script project, or an Apps Script login. The files that
+    talk to the sheet are exercised by `dev.py update spreadsheet actions`
+    against a scratch sheet, not here.
+
+    Always the whole `spreadsheet/` suite: it is one directory, so there is no
+    selection to make.
+    """
+    change_to_container()
+    return run(["node", "--test", "test"], cwd=REPO_ROOT / "spreadsheet")
+
+
 def cmd_ci_skip(base: str, head: str) -> int:
     """Report whether CI can skip the expensive steps for a change.
 
@@ -5171,11 +5188,11 @@ def _run_steps(
 def cmd_qc() -> int:
     """Run the local quality gate over the whole repository.
 
-    Runs, in order, `format`, `build`, `test-linux`, and `clang-tidy`, each
-    over the repository root, and stops at the first failure. It always uses
-    the whole tree, so it behaves the same from any subdirectory. Run it from
-    the host; the first step hops into the dev container once and the rest run
-    there.
+    Runs, in order, `format`, `build`, `test-linux`, `test-spreadsheet`, and
+    `clang-tidy`, each over the repository root, and stops at the first
+    failure. It always uses the whole tree, so it behaves the same from any
+    subdirectory. Run it from the host; the first step hops into the dev
+    container once and the rest run there.
 
     The privileged `wifi test-linux` run is deliberately not included:
     `test-linux` discovers only projects under `tests/` and `unit-tests/`,
@@ -5187,6 +5204,7 @@ def cmd_qc() -> int:
         ("format", lambda: cmd_format([str(REPO_ROOT)])),
         ("build", lambda: cmd_build([str(REPO_ROOT)])),
         ("test-linux", lambda: cmd_test_linux([str(REPO_ROOT)])),
+        ("test-spreadsheet", cmd_test_spreadsheet),
         ("clang-tidy", lambda: cmd_clang_tidy([REPO_ROOT])),
     ])
 
@@ -6940,6 +6958,7 @@ COMMANDS = {
     "menuconfig": cmd_menuconfig,
     "test-linux": cmd_test_linux,
     "test-esp32": cmd_test_esp32,
+    "test-spreadsheet": cmd_test_spreadsheet,
     "self-check": cmd_self_check,
     "ci-skip": cmd_ci_skip,
     "format": cmd_format,
