@@ -71,7 +71,7 @@ Decisions agreed before implementation:
 
 ### 1. Host temperature-sensor driver model
 
-- [ ] Add `components/hal/hal_stub/include/driver/temperature_sensor.h`.
+- [x] Add `components/hal/hal_stub/include/driver/temperature_sensor.h`.
   - Mirror the ESP-IDF 6.1 surface actually used, not the interrupt API.
   - The mirror is self-contained: it must not include the real
     `hal/temperature_sensor_types.h`, because on `linux`
@@ -90,7 +90,7 @@ Decisions agreed before implementation:
       `temperature_sensor_enable`, `temperature_sensor_disable`, and
       `temperature_sensor_get_celsius`.
   - Include only `<stdint.h>` and `"esp_err.h"`.
-- [ ] Add `components/hal/hal_stub/temperature_sensor_stub.cpp`.
+- [x] Add `components/hal/hal_stub/temperature_sensor_stub.cpp`.
   - Match the real driver's single-install FSM:
     - `install`: null args -> `ESP_ERR_INVALID_ARG`; already installed ->
       `ESP_ERR_INVALID_STATE`; otherwise store the handle and return
@@ -108,7 +108,7 @@ Decisions agreed before implementation:
     state. No heap.
   - Represent enabled/disabled with `enum class` state, not `bool`.
   - Define the C functions with `extern "C"`, following `gpio_stub.cpp`.
-- [ ] Add
+- [x] Add
       `components/hal/hal_stub/include/hal_stub/temperature_sensor_stub.hpp`
       with the test-only hooks:
   - `void temperature_sensor_stub_reset() noexcept;`
@@ -119,9 +119,9 @@ Decisions agreed before implementation:
     makes the next `temperature_sensor_get_celsius` calls return `error`;
     pass `ESP_OK` to clear it. The header includes the wrapped
     `"esp_err.h"` for the type.
-- [ ] Wire the new source into `SRCS` and both headers into
+- [x] Wire the new source into `SRCS` and both headers into
       `target_sources()` in `components/hal/hal_stub/CMakeLists.txt`.
-- [ ] Update the comment block in that CMake file to name the temperature
+- [x] Update the comment block in that CMake file to name the temperature
       driver model alongside the GPIO and WiFi ones.
 
 **Done when:** the host build compiles `hal_stub` with the new model, and the
