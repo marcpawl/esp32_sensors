@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"
+     width="512" height="512" role="img" aria-label="Thermometer on a spreadsheet grid">
+  <title>Thermometer on a spreadsheet grid</title>
+
+  <!-- Tile background -->
+  <rect x="0" y="0" width="512" height="512" rx="96" fill="#0F9D58"/>
+
+  <!-- Spreadsheet grid, inset from the tile -->
+  <g stroke="#FFFFFF" stroke-opacity="0.35" stroke-width="10">
+    <path d="M56 176H456M56 264H456M56 352H456"/>
+    <path d="M176 88V456M304 88V456"/>
+  </g>
+
+  <!-- Bulb -->
+  <circle cx="256" cy="352" r="80" fill="#FFFFFF"/>
+  <circle cx="256" cy="352" r="56" fill="#EA4335"/>
+
+  <!-- Stem -->
+  <rect x="216" y="96" width="80" height="264" rx="40" fill="#FFFFFF"/>
+  <rect x="236" y="176" width="40" height="184" rx="20" fill="#EA4335"/>
+
+  <!-- Scale ticks -->
+  <g stroke="#0F9D58" stroke-width="10" stroke-linecap="round">
+    <path d="M296 152h28M296 200h28M296 248h28"/>
+  </g>
+</svg>

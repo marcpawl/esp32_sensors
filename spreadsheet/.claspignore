@@ -1,10 +1,16 @@
 # Never upload test code or anything that is not part of the script.
 #
 # `clasp push` uploads every file in the project directory that this file does
-# not exclude, so the OAuth client and the documents have to be named here:
-# without them they would be copied into the Apps Script project.
+# not exclude, so the OAuth client, the logo, and the documents have to be
+# named here: without them they would be copied into the Apps Script project.
 test/**
 oauth-client.json
 *.md
+*.png
+*.svg
+*.jpg
+*.jpeg
+*.webp
+*.gif
 .claspignore
 .clasp.json
