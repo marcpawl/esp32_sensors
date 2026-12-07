@@ -126,6 +126,14 @@ services:
       # /tmp as HOME (see scripts/dev.py) would be denied instead of falling
       # back to an ephemeral install. That uid keeps the old behaviour.
       - ${HOME:?HOME must be set to persist the VS Code server}/.cache/esp32dev/vscode-server:/home/dev/.vscode-server
+      # `clasp` keeps its OAuth token in `$HOME/.clasprc.json`. The `dev`
+      # container is recreated for every command, so without this mount the
+      # token would vanish with the container that `clasp login` ran in.
+      # `scripts/dev.py` creates the host file first, because Docker creates a
+      # missing bind source as a root-owned directory that the container user
+      # cannot write. A container uid other than 1000 has `HOME=/tmp` (see
+      # `_container_home`), so for those uids the token stays per container.
+      - ${HOME:?HOME must be set to persist the clasp token}/.cache/esp32dev/clasprc.json:/home/dev/.clasprc.json
       # Share the host's SSH keys, so `git push` over SSH works from inside the
       # container (the key itself never leaves the host filesystem). READ-ONLY
       # on purpose: the container can authenticate but cannot modify or delete

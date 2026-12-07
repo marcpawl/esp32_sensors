@@ -293,6 +293,11 @@ CLION_PROCESS_MARKER = re.compile(r"/clion(?:[0-9]+)?(?:/|$|[\s-])")
 # The directory is relative to the host's home, like HOME_CACHE_DIR.
 VSCODE_SERVER_CACHE = ".cache/esp32dev/vscode-server"
 
+# The `clasp` OAuth token. `clasp` reads `$HOME/.clasprc.json`, and the dev
+# container is recreated per command, so docker-compose.yml binds this host
+# file there; `_ensure_clasp_credentials_file` creates it before the container
+# starts. Relative to the host's home, like VSCODE_SERVER_CACHE.
+CLASP_CREDENTIALS = ".cache/esp32dev/clasprc.json"
 # The commit-specific server archive a VS Code client would download. The
 # quality segment is the CLI's machine name (`quality_download_segment` in
 # vscode's cli/src/update_service.rs); the archive's top-level directory is
@@ -1916,6 +1921,38 @@ def _ensure_vscode_server_host_dir(home: Path | None = None) -> Path | None:
     return path
 
 
+def _clasp_credentials_host_path(home: Path | None = None) -> Path:
+    """Where the host keeps the `clasp` token the container reads.
+
+    Mirrors `_vscode_server_host_dir`: the token lives under the caller's
+    cache, not in the repository, and `docker-compose.yml` binds it to
+    `/home/dev/.clasprc.json`, where `clasp` expects it.
+    """
+    return (home or Path.home()) / CLASP_CREDENTIALS
+
+
+def _ensure_clasp_credentials_file(home: Path | None = None) -> Path | None:
+    """Create the `clasp` token file so Docker does not create a directory.
+
+    A missing bind-mount source is created by Docker as a root-owned
+    directory, and `clasp` would then fail to write its token into it. An
+    empty JSON object is enough for clasp to treat the file as "not logged
+    in". An existing file is left alone, because it holds the token. Returns
+    the path, or None when it cannot be created.
+    """
+    path = _clasp_credentials_host_path(home)
+    if path.exists():
+        return path
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}\n", encoding="utf-8")
+        path.chmod(0o600)
+    except OSError as error:
+        print(f"warning: {path}: {error}", file=sys.stderr)
+        return None
+    return path
+
+
 def compose_run(args: list[str]) -> int:
     """Run a command inside the `dev` service defined by docker-compose.yml.
 
@@ -1935,6 +1972,7 @@ def compose_run(args: list[str]) -> int:
     is lost for an ephemeral `run --rm` container.
     """
     _ensure_vscode_server_host_dir()
+    _ensure_clasp_credentials_file()
     container_user = _container_user()
     command = ["docker", "compose", "-f", "docker/docker-compose.yml"]
     if _QUIET:

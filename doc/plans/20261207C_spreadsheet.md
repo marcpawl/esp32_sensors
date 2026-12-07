@@ -342,6 +342,18 @@ the two URLs.
 
 ## Deviations
 
+### Bucket 4 (in progress) — token persistence landed early
+
+- **What changed:** the `clasp` token mount and
+  `_ensure_clasp_credentials_file` were implemented ahead of the rest of
+  bucket 4, and `spreadsheet/oauth-client.json` is git-ignored for now.
+- **Why:** the manual scratch-sheet run needs a login that outlives the
+  ephemeral `compose run --rm` container that performs it. Committing the
+  OAuth client stays a deliberate decision rather than something a blanket
+  `git add` picks up.
+- **Resolved:** the remainder of bucket 4 (the two commands) is unchanged;
+  committing the OAuth client is revisited when the owner supplies it.
+
 ### Bucket 3 — the target sheet and the manifest's access value
 
 - **What changed:** the script writes to the spreadsheet's first sheet, not

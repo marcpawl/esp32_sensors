@@ -530,6 +530,51 @@ class QuietSummaryTests(unittest.TestCase):
         self.assertNotIn("-v", capture.call_args.args[0])
 
 
+class ClaspCredentialsTests(unittest.TestCase):
+    """The `clasp` token survives the ephemeral container it was created in."""
+
+    def _compose(self) -> str:
+        return (dev.REPO_ROOT / "docker" / "docker-compose.yml").read_text()
+
+    def test_compose_mounts_the_host_file_at_the_image_home(self):
+        self.assertIn(
+            f"{dev.CLASP_CREDENTIALS}:/home/dev/.clasprc.json", self._compose()
+        )
+
+    def test_compose_mounts_it_read_write(self):
+        # `clasp login` writes the token, so a `:ro` mount would break it.
+        for line in self._compose().splitlines():
+            if "/.clasprc.json" in line and line.strip().startswith("- "):
+                self.assertNotIn(":ro", line)
+
+    def test_creates_an_empty_token_file_with_the_callers_ownership(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = dev._ensure_clasp_credentials_file(Path(tmp))
+            self.assertEqual(path, Path(tmp) / dev.CLASP_CREDENTIALS)
+            self.assertEqual(path.read_text(), "{}\n")
+            status = path.stat()
+            self.assertEqual(
+                (status.st_uid, status.st_gid), (os.getuid(), os.getgid())
+            )
+            self.assertEqual(status.st_mode & 0o777, 0o600)
+
+    def test_an_existing_token_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = dev._ensure_clasp_credentials_file(Path(tmp))
+            first.write_text('{"token": "kept"}')
+            second = dev._ensure_clasp_credentials_file(Path(tmp))
+            self.assertEqual(first, second)
+            self.assertEqual(second.read_text(), '{"token": "kept"}')
+
+    def test_compose_run_creates_it_before_starting_a_container(self):
+        with mock.patch.object(dev, "_ensure_vscode_server_host_dir"), \
+                mock.patch.object(
+                    dev, "_ensure_clasp_credentials_file") as ensured, \
+                mock.patch.object(dev, "run", return_value=0):
+            dev.compose_run(["dev.py", "build"])
+        ensured.assert_called_once_with()
+
+
 class QcCommandTests(unittest.TestCase):
     """`qc` runs the local quality gate over the whole tree, in order."""
 
@@ -5065,6 +5110,7 @@ class VscodeServerPersistenceTests(unittest.TestCase):
     def test_compose_run_creates_it_before_starting_a_container(self):
         with mock.patch.object(
                     dev, "_ensure_vscode_server_host_dir") as ensured, \
+                mock.patch.object(dev, "_ensure_clasp_credentials_file"), \
                 mock.patch.object(dev, "run", return_value=0):
             dev.compose_run(["dev.py", "build"])
         ensured.assert_called_once_with()
