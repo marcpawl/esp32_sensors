@@ -327,7 +327,7 @@ section.
 
 ### 6. Live verification and archive
 
-- [ ] Run the contract against a scratch sheet and record the result in this
+- [x] Run the contract against a scratch sheet and record the result in this
       plan. The user runs this bucket: it needs their sheet, their script
       project ID, and their `clasp` login.
   - empty sheet, first POST creates A and B and formats them;
@@ -341,7 +341,105 @@ section.
   - a sheet whose time zone is not UTC is rejected with the setting named,
     and GET fails the same way;
   - running `actions` a second time leaves the `/exec` URL unchanged.
-- [ ] Move this plan to `doc/plans/archive/` once every bucket is ticked.
+- [x] Move this plan to `doc/plans/archive/` once every bucket is ticked.
+
+**Done when:** every case above behaves as written, and the firmware team has
+the two URLs.
+
+#### Result
+
+Run against a scratch sheet owned by the repository owner, at deployment
+`AKfycbyH7vjP-_Ns_7zuIwvk0lvaihIUHBo__IhzDFVzn4KAD1hGsRv8iwkClOjbynYsWJbAig`
+(version 7):
+
+- `GET` answers `302` to `script.googleusercontent.com`, whose body is
+  `{"ok":true}`; the sheet's own scratch rows are newest first under the
+  headers `timestamp`, `chip`, `outside`, `greenhouse`.
+- First-seen order, blanks, replay skipping, formats, the right-aligned
+  header and the 160 px timestamp column were all confirmed in the sheet.
+- Every rejection answered `200` with an HTML page naming the fault, and
+  added no row: measured for invalid JSON, a blank name, a repeated name, a
+  non-integer timestamp, a non-numeric value, a missing timestamp, and an
+  empty `samples` array.
+- A non-UTC sheet (`America/Danmarkshavn`) was rejected by both verbs with
+  `the sheet's time zone is "America/Danmarkshavn"; set File > Settings >
+  Time zone to UTC (Etc/UTC)`. Setting the zone back to UTC restored writes
+  with no redeploy, because the check runs per request.
+- `actions` was run twice and the deployment moved `@6` to `@7` with the URL
+  above unchanged.
+
+The scratch sheet is disposable and can be deleted; nothing in the repository
+points at it.
+
+## Deviations` which of the two was used.
+  - Then update the deployment, never create a second one:
+    - `clasp list-deployments` lists the project's deployments; a web-app
+      deployment that is not `@HEAD` is the one to keep.
+    - Update it with `clasp update-deployment <id>` (clasp 3), or
+      `clasp create-deployment --deploymentId <id> --versionNumber <n>`, which
+      is the same operation. Updating keeps the `/exec` URL and its access
+      setting, so the firmware configuration survives every re-deploy.
+    - Only when no deployment exists is one created, and the command then says
+      that `Who has access: Anyone` must be set once.
+  - Pass `--json` to the clasp commands and parse the JSON, rather than
+    scraping the human-readable text. Extract the `/exec` URL with a pure
+    helper matching `https://script.google.com/macros/s/[A-Za-z0-9_-]+/exec`,
+    and fail clearly if no deployment yields one.
+  - Print, on separate lines, `GET <url>` and `POST <url>`, then GET the URL.
+    - Follow the redirect and require the JSON body `{"ok":true}`; print
+      `Connectivity: ok`. Do not require status 200: a deployment answers
+      `302` to `script.googleusercontent.com`, and a rejection answers `200`
+      with an HTML page.
+    - An HTML body, a redirect to `accounts.google.com`, or a non-200 status
+      is an error whose message names `Deploy > Manage deployments > Who has
+      access: Anyone`. A rejected body naming the sheet's time zone is
+      reported with `File > Settings > Time zone` as the fix.
+  - Print the script editor URL for the project, so a failed deploy is one
+    click from the fix.
+
+- [x] Cover the pure helpers and the parser in `scripts/dev.py` tests
+      (`test_dev.py`): ID validation, URL extraction, the compose command line,
+      and that `update spreadsheet --help` lists both phrases.
+
+**Done when:** `dev.py self-check`, `dev.py pycodestyle` and `--help` pass, and
+a real run prints both URLs and a successful connectivity line.
+
+### 5. Documentation
+
+- [x] Add a "Google Sheets receiver" section to `doc/Developer.md`.
+  - One-time setup: the committed OAuth client, enabling the Apps Script API,
+    creating the bound project from the sheet, `login`, then `actions`.
+  - The sheet's time zone must be UTC.
+  - After the first deploy, set `Who has access: Anyone` on the deployment.
+  - Copy the printed POST URL into the firmware configuration.
+  - `dev.py test-spreadsheet` for the logic, which needs no Google account.
+- [x] Update `docker/AGENTS.md` and any image-tag reference for the new tag and
+      the added tooling.
+- [x] Document the two `update spreadsheet` phrases in `scripts/AGENTS.md`, and
+      the `test-spreadsheet` suite in the root `AGENTS.md` testing section.
+- [x] Re-read `doc/spreadsheet.md` against the implementation and correct it.
+
+**Done when:** the markdown gate passes, no document promises something the
+code does not do, and a developer who has never deployed can follow the
+section.
+
+### 6. Live verification and archive
+
+- [x] Run the contract against a scratch sheet and record the result in this
+      plan. The user runs this bucket: it needs their sheet, their script
+      project ID, and their `clasp` login.
+  - empty sheet, first POST creates A and B and formats them;
+  - GET returns `{"ok":true}`;
+  - a repeated timestamp writes no row;
+  - a new name appends a column, in first-seen order;
+  - a sample missing a name leaves that cell blank;
+  - unsorted samples land newest first;
+  - invalid JSON, a blank name, a name repeated in one sample, and a
+    non-integer timestamp each return an HTML error page and write nothing;
+  - a sheet whose time zone is not UTC is rejected with the setting named,
+    and GET fails the same way;
+  - running `actions` a second time leaves the `/exec` URL unchanged.
+- [x] Move this plan to `doc/plans/archive/` once every bucket is ticked.
 
 **Done when:** every case above behaves as written, and the firmware team has
 the two URLs.
