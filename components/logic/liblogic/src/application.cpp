@@ -243,22 +243,64 @@ void Application::initialize_state() noexcept
     }
 }
 
-[[noreturn]] void Application::run_state() noexcept
+void Application::start_station() noexcept
 {
-    ESP_LOGI(kTag, "run_state");
-    led_task_.set_state(LedState::kRun);
-
     esp_err_t error =
         wifi_radio_.start_station(configuration_data_.wifi_.station_);
     if (error != ESP_OK) {
         char err_buf[64];
         ESP_LOGE(kTag, "Failed to start station %d %s", error,
                  esp_err_to_name_r(error, err_buf, sizeof(err_buf)));
+        logic::reboot();
     }
+    error = wifi_radio_.wait_until_station_ready();
+    ESP_ERROR_CHECK(error);
+}
 
-    do {
+void Application::update_system_time() noexcept
+{
+    espidfcpp::NtpClient ntp;
+
+    auto const& ntp_host = configuration_data_.connectivity_.ntp_host;
+    auto const result = ntp.sync(ntp_host.c_str());
+    if (!result.has_value()) {
+        auto const error = result.error();
+        ESP_LOGE(kTag, "NTP sync failed: %s", ntp_host.c_str());
+        ESP_ERROR_CHECK(error);
+        std::unreachable();
+    }
+    ESP_LOGI(kTag, "NTP sync: %s", ntp_host.data());
+}
+
+[[noreturn]] void Application::run_state() noexcept
+{
+    ESP_LOGI(kTag, "run_state");
+    led_task_.set_state(LedState::kRun);
+
+    start_station();
+    update_system_time();
+
+    // TODO Get the measurements
+
+    // TODO post the measurements.
+    ESP_LOGE(kTag, "BEFORE POST");
+    auto url = configuration_data_.connectivity_.destination.c_str();
+    espidfcpp::HttpClient http;
+    auto probe_result = http.probe(url);
+    if (probe_result.has_value()) {
+        ESP_LOGI(kTag, "HTTP RESULT %d %s", probe_result.value(), url);
+    } else {
+        ESP_LOGE(kTag, "HTTP FAILED %s", url);
+        ESP_ERROR_CHECK(probe_result.error());
+        std::unreachable();
+    }
+    ESP_LOGE(kTag, "AFTER POST");
+
+    while (mode_ == Mode::kRun) {
+        ESP_LOGE(kTag, "sleepimg    ");
         espidfcpp::vTaskDelay(std::chrono::seconds{5});
-    } while (false);
+        update_mode();
+    };
     logic::reboot();
 }
 
