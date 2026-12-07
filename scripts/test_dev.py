@@ -700,6 +700,20 @@ class UpdateSpreadsheetCommandTests(unittest.TestCase):
         self.assertIn("GET  https://script.google.com", out.getvalue())
 
 
+class SpreadsheetTestCommandTests(unittest.TestCase):
+    """`test-spreadsheet` reports like every other test command."""
+
+    def test_counts_the_passes_node_reports(self):
+        self.assertEqual(
+            dev._node_test_summary(["# tests 25", "# pass 25"]), "25 cases"
+        )
+        self.assertEqual(dev._node_test_summary(["# pass 1"]), "1 case")
+
+    def test_falls_back_when_the_output_is_unexpected(self):
+        self.assertEqual(dev._node_test_summary([]), "the suite")
+        self.assertEqual(dev._node_test_summary(["# fail 1"]), "the suite")
+
+
 class _FakeResponse:
     """Minimal stand-in for the object `urlopen` returns."""
 

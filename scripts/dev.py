@@ -4452,7 +4452,31 @@ def cmd_test_spreadsheet() -> int:
     selection to make.
     """
     change_to_container()
-    return run(["node", "--test", "test"], cwd=REPO_ROOT / "spreadsheet")
+    started = time.monotonic()
+    rc, lines = _capture(
+        ["node", "--test", "test"], "test-spreadsheet", cwd=SPREADSHEET_DIR
+    )
+    if rc != 0:
+        print("\n".join(lines), file=sys.stderr)
+        return rc
+    _report_success(
+        "test-spreadsheet", _node_test_summary(lines),
+        time.monotonic() - started,
+    )
+    return 0
+
+
+def _node_test_summary(lines: list[str]) -> str:
+    """The pass count from `node --test`, phrased like the other summaries.
+
+    Node's reporter prints a final `# pass <n>` line. Anything unexpected
+    falls back to naming the suite rather than pretending to count.
+    """
+    for line in lines:
+        match = re.match(r"# pass (\d+)$", line.strip())
+        if match is not None:
+            return _plural(int(match.group(1)), "case")
+    return "the suite"
 
 
 SPREADSHEET_DIR = REPO_ROOT / "spreadsheet"
