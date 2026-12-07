@@ -530,6 +530,206 @@ class QuietSummaryTests(unittest.TestCase):
         self.assertNotIn("-v", capture.call_args.args[0])
 
 
+class ClaspCredentialsTests(unittest.TestCase):
+    """The `clasp` token survives the ephemeral container it was created in."""
+
+    def _compose(self) -> str:
+        return (dev.REPO_ROOT / "docker" / "docker-compose.yml").read_text()
+
+    def test_compose_mounts_the_host_file_at_the_image_home(self):
+        self.assertIn(
+            f"{dev.CLASP_CREDENTIALS}:/home/dev/.clasprc.json", self._compose()
+        )
+
+    def test_compose_mounts_it_read_write(self):
+        # `clasp login` writes the token, so a `:ro` mount would break it.
+        for line in self._compose().splitlines():
+            if "/.clasprc.json" in line and line.strip().startswith("- "):
+                self.assertNotIn(":ro", line)
+
+    def test_creates_an_empty_token_file_with_the_callers_ownership(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = dev._ensure_clasp_credentials_file(Path(tmp))
+            self.assertEqual(path, Path(tmp) / dev.CLASP_CREDENTIALS)
+            self.assertEqual(path.read_text(), "{}\n")
+            status = path.stat()
+            self.assertEqual(
+                (status.st_uid, status.st_gid), (os.getuid(), os.getgid())
+            )
+            self.assertEqual(status.st_mode & 0o777, 0o600)
+
+    def test_an_existing_token_is_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            first = dev._ensure_clasp_credentials_file(Path(tmp))
+            first.write_text('{"token": "kept"}')
+            second = dev._ensure_clasp_credentials_file(Path(tmp))
+            self.assertEqual(first, second)
+            self.assertEqual(second.read_text(), '{"token": "kept"}')
+
+    def test_compose_run_creates_it_before_starting_a_container(self):
+        with mock.patch.object(dev, "_ensure_vscode_server_host_dir"), \
+                mock.patch.object(
+                    dev, "_ensure_clasp_credentials_file") as ensured, \
+                mock.patch.object(dev, "run", return_value=0):
+            dev.compose_run(["dev.py", "build"])
+        ensured.assert_called_once_with()
+
+
+class UpdateSpreadsheetCommandTests(unittest.TestCase):
+    """`update spreadsheet` deploys without naming a project in the repo."""
+
+    PROJECT = "1qcSRstS8Gvb1rCN65vjkEjw_ME8p7iOkIxvn1Wad_oun63oA0AnYI07t"
+    DEPLOYMENT = (
+        "AKfycbyH7vjP-_Ns_7zuIwvk0lvaihIUHBo__IhzDFVzn4KAD1hGsRv8iwk"
+        "ClOjbynYsWJbAig"
+    )
+
+    def test_the_phrase_is_registered_and_discoverable(self):
+        self.assertIn("update", dev.COMMANDS)
+        self.assertEqual(
+            dev.NESTED_COMPLETIONS[("update",)], ("spreadsheet",)
+        )
+        self.assertEqual(
+            dev.NESTED_COMPLETIONS[("update", "spreadsheet")],
+            ("actions", "login"),
+        )
+
+    def test_accepts_a_project_id(self):
+        self.assertTrue(dev._spreadsheet_project_id_valid(self.PROJECT))
+        self.assertTrue(dev._spreadsheet_project_id_valid("abc1234567"))
+
+    def test_rejects_a_url_an_empty_string_and_a_short_token(self):
+        for value in (
+            "https://script.google.com/home/projects/x/edit",
+            "",
+            "short",
+            "has space",
+            "semi;colon",
+        ):
+            self.assertFalse(
+                dev._spreadsheet_project_id_valid(value), value
+            )
+
+    def test_builds_the_exec_url_from_a_deployment_id(self):
+        self.assertEqual(
+            dev._spreadsheet_deployment_url(self.DEPLOYMENT),
+            "https://script.google.com/macros/s/"
+            f"{self.DEPLOYMENT}/exec",
+        )
+
+    def test_finds_the_published_deployment_and_skips_head(self):
+        listing = (
+            "Found 2 deployments.\n"
+            "- AKfycbzHEADalias @HEAD \n"
+            f"- {self.DEPLOYMENT} @6 - dev.py deploy\n"
+        )
+        self.assertEqual(
+            dev._spreadsheet_deployment_id(listing), self.DEPLOYMENT
+        )
+
+    def test_reports_no_deployment_when_only_head_exists(self):
+        listing = "Found 1 deployments.\n- AKfycbzHEADalias @HEAD \n"
+        self.assertIsNone(dev._spreadsheet_deployment_id(listing))
+
+    def test_the_binding_names_the_project_and_the_root(self):
+        binding = json.loads(dev._spreadsheet_binding(self.PROJECT))
+        self.assertEqual(binding, {"scriptId": self.PROJECT, "rootDir": "."})
+
+    def test_connectivity_requires_the_json_body_not_the_status(self):
+        def urlopen(_url, timeout=None):
+            return _FakeResponse('{"ok":true}')
+
+        with mock.patch.object(dev.urllib.request, "urlopen", urlopen):
+            self.assertEqual(
+                dev._spreadsheet_connectivity("https://example/exec"),
+                (True, '{"ok":true}'),
+            )
+
+    def test_connectivity_fails_on_the_html_error_page(self):
+        def urlopen(_url, timeout=None):
+            return _FakeResponse("<html>Error: bad</html>")
+
+        with mock.patch.object(dev.urllib.request, "urlopen", urlopen):
+            ok, body = dev._spreadsheet_connectivity("https://example/exec")
+        self.assertFalse(ok)
+        self.assertIn("Error", body)
+
+    def test_a_bad_project_id_never_starts_a_container(self):
+        err = io.StringIO()
+        with mock.patch.object(dev, "change_to_container") as hop, \
+                redirect_stderr(err):
+            self.assertEqual(dev.cmd_update_spreadsheet_actions("nope"), 1)
+        hop.assert_not_called()
+        self.assertIn("project ID", err.getvalue())
+
+    def test_dry_run_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(dev, "SPREADSHEET_DIR", Path(tmp)), \
+                mock.patch.object(dev, "change_to_container"), \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(
+                dev.cmd_update_spreadsheet_actions(
+                    self.PROJECT, dry_run=True), 0)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+        self.assertIn("clasp update-deployment", out.getvalue())
+
+    def test_an_existing_deployment_is_updated_not_recreated(self):
+        calls = []
+
+        def capture(cmd, label, cwd=None):
+            calls.append((label, cmd))
+            if label == "list-deployments":
+                return 0, [f"- {self.DEPLOYMENT} @6 - dev.py deploy"]
+            return 0, [f"Redeployed {self.DEPLOYMENT} @7"]
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(dev, "SPREADSHEET_DIR", Path(tmp)), \
+                mock.patch.object(dev, "change_to_container"), \
+                mock.patch.object(dev, "run", return_value=0), \
+                mock.patch.object(dev, "_capture", side_effect=capture), \
+                mock.patch.object(
+                    dev, "_spreadsheet_connectivity",
+                    return_value=(True, '{"ok":true}')), \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(
+                dev.cmd_update_spreadsheet_actions(self.PROJECT), 0)
+        labels = [label for label, _ in calls]
+        self.assertIn("update-deployment", labels)
+        self.assertNotIn("create-deployment", labels)
+        self.assertIn("Connectivity: ok", out.getvalue())
+        self.assertIn("GET  https://script.google.com", out.getvalue())
+
+
+class SpreadsheetTestCommandTests(unittest.TestCase):
+    """`test-spreadsheet` reports like every other test command."""
+
+    def test_counts_the_passes_node_reports(self):
+        self.assertEqual(
+            dev._node_test_summary(["# tests 25", "# pass 25"]), "25 cases"
+        )
+        self.assertEqual(dev._node_test_summary(["# pass 1"]), "1 case")
+
+    def test_falls_back_when_the_output_is_unexpected(self):
+        self.assertEqual(dev._node_test_summary([]), "the suite")
+        self.assertEqual(dev._node_test_summary(["# fail 1"]), "the suite")
+
+
+class _FakeResponse:
+    """Minimal stand-in for the object `urlopen` returns."""
+
+    def __init__(self, body: str):
+        self._body = body.encode("utf-8")
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
 class QcCommandTests(unittest.TestCase):
     """`qc` runs the local quality gate over the whole tree, in order."""
 
@@ -554,12 +754,18 @@ class QcCommandTests(unittest.TestCase):
                 dev, "cmd_test_linux", side_effect=recorder("test-linux")
             ),
             mock.patch.object(
+                dev, "cmd_test_spreadsheet",
+                side_effect=recorder("test-spreadsheet"),
+            ),
+            mock.patch.object(
                 dev, "cmd_clang_tidy", side_effect=recorder("clang-tidy")
             ),
         ):
             self.assertEqual(dev.cmd_qc(), 0)
         self.assertEqual(
-            calls, ["format", "build", "test-linux", "clang-tidy"]
+            calls,
+            ["format", "build", "test-linux", "test-spreadsheet",
+             "clang-tidy"],
         )
         hop.assert_called_once_with(["qc"])
 
@@ -571,6 +777,7 @@ class QcCommandTests(unittest.TestCase):
             mock.patch.object(
                 dev, "cmd_test_linux", return_value=0
             ) as test,
+            mock.patch.object(dev, "cmd_test_spreadsheet", return_value=0),
             mock.patch.object(dev, "cmd_clang_tidy", return_value=0) as tidy,
         ):
             self.assertEqual(dev.cmd_qc(), 0)
@@ -598,12 +805,14 @@ class QcCommandTests(unittest.TestCase):
                 dev, "cmd_build", side_effect=recorder("build", 3)
             ),
             mock.patch.object(dev, "cmd_test_linux") as test,
+            mock.patch.object(dev, "cmd_test_spreadsheet") as spreadsheet,
             mock.patch.object(dev, "cmd_clang_tidy") as tidy,
             redirect_stderr(err),
         ):
             self.assertEqual(dev.cmd_qc(), 3)
         self.assertEqual(calls, ["format", "build"])
         test.assert_not_called()
+        spreadsheet.assert_not_called()
         tidy.assert_not_called()
         self.assertIn("qc: failed at build", err.getvalue())
 
@@ -4763,7 +4972,7 @@ class DevImageTests(unittest.TestCase):
     """
 
     def test_dev_image_is_the_pinned_prebuilt_tag(self):
-        self.assertEqual(dev.DEV_IMAGE, "marcpawl/esp-idf:20261130a")
+        self.assertEqual(dev.DEV_IMAGE, "marcpawl/esp-idf:20261207")
 
     def test_compose_pins_the_same_image(self):
         compose = (dev.REPO_ROOT / "docker" / "docker-compose.yml").read_text()
@@ -5056,6 +5265,7 @@ class VscodeServerPersistenceTests(unittest.TestCase):
     def test_compose_run_creates_it_before_starting_a_container(self):
         with mock.patch.object(
                     dev, "_ensure_vscode_server_host_dir") as ensured, \
+                mock.patch.object(dev, "_ensure_clasp_credentials_file"), \
                 mock.patch.object(dev, "run", return_value=0):
             dev.compose_run(["dev.py", "build"])
         ensured.assert_called_once_with()

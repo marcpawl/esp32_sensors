@@ -161,3 +161,9 @@ Thumbs.db
 # Host-side scratch directory bind-mounted as the container /tmp (see
 # docker-compose.yml).
 /tmp/
+
+# Spreadsheet receiver. `clasp` writes a per-user project binding at run time,
+# and the OAuth client is supplied locally; committing it stays a deliberate
+# decision rather than something `git add -A` picks up.
+spreadsheet/.clasp.json
+spreadsheet/oauth-client.json

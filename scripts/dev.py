@@ -224,7 +224,7 @@ STYLE_FILE_NAMES = (".clang-format", ".clang-format-ignore")
 # never moved, so update it in both places (test_dev.py asserts they agree).
 # `LOCAL_IMAGE` is only what `image` (a local rebuild) produces, for trying out
 # Dockerfile changes.
-DEV_IMAGE = "marcpawl/esp-idf:20261130a"
+DEV_IMAGE = "marcpawl/esp-idf:20261207"
 LOCAL_IMAGE = "esp32-sensors-dev:local"
 
 # The image's Dockerfile and its build context. Both live in `docker/`, next to
@@ -293,6 +293,11 @@ CLION_PROCESS_MARKER = re.compile(r"/clion(?:[0-9]+)?(?:/|$|[\s-])")
 # The directory is relative to the host's home, like HOME_CACHE_DIR.
 VSCODE_SERVER_CACHE = ".cache/esp32dev/vscode-server"
 
+# The `clasp` OAuth token. `clasp` reads `$HOME/.clasprc.json`, and the dev
+# container is recreated per command, so docker-compose.yml binds this host
+# file there; `_ensure_clasp_credentials_file` creates it before the container
+# starts. Relative to the host's home, like VSCODE_SERVER_CACHE.
+CLASP_CREDENTIALS = ".cache/esp32dev/clasprc.json"
 # The commit-specific server archive a VS Code client would download. The
 # quality segment is the CLI's machine name (`quality_download_segment` in
 # vscode's cli/src/update_service.rs); the archive's top-level directory is
@@ -1916,6 +1921,38 @@ def _ensure_vscode_server_host_dir(home: Path | None = None) -> Path | None:
     return path
 
 
+def _clasp_credentials_host_path(home: Path | None = None) -> Path:
+    """Where the host keeps the `clasp` token the container reads.
+
+    Mirrors `_vscode_server_host_dir`: the token lives under the caller's
+    cache, not in the repository, and `docker-compose.yml` binds it to
+    `/home/dev/.clasprc.json`, where `clasp` expects it.
+    """
+    return (home or Path.home()) / CLASP_CREDENTIALS
+
+
+def _ensure_clasp_credentials_file(home: Path | None = None) -> Path | None:
+    """Create the `clasp` token file so Docker does not create a directory.
+
+    A missing bind-mount source is created by Docker as a root-owned
+    directory, and `clasp` would then fail to write its token into it. An
+    empty JSON object is enough for clasp to treat the file as "not logged
+    in". An existing file is left alone, because it holds the token. Returns
+    the path, or None when it cannot be created.
+    """
+    path = _clasp_credentials_host_path(home)
+    if path.exists():
+        return path
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("{}\n", encoding="utf-8")
+        path.chmod(0o600)
+    except OSError as error:
+        print(f"warning: {path}: {error}", file=sys.stderr)
+        return None
+    return path
+
+
 def compose_run(args: list[str]) -> int:
     """Run a command inside the `dev` service defined by docker-compose.yml.
 
@@ -1935,6 +1972,7 @@ def compose_run(args: list[str]) -> int:
     is lost for an ephemeral `run --rm` container.
     """
     _ensure_vscode_server_host_dir()
+    _ensure_clasp_credentials_file()
     container_user = _container_user()
     command = ["docker", "compose", "-f", "docker/docker-compose.yml"]
     if _QUIET:
@@ -4400,6 +4438,261 @@ def cmd_test_esp32(arguments: list[str] | None = None) -> int:
     return 0
 
 
+def cmd_test_spreadsheet() -> int:
+    """Run the spreadsheet receiver's pure-logic tests under Node.
+
+    The receiver's decisions (validation, duplicate detection, ordering, and
+    column placement) live in `spreadsheet/src/logic.js` with no Google
+    dependency, so Node's built-in test runner exercises them in the container
+    without a sheet, a script project, or an Apps Script login. The files that
+    talk to the sheet are exercised by `dev.py update spreadsheet actions`
+    against a scratch sheet, not here.
+
+    Always the whole `spreadsheet/` suite: it is one directory, so there is no
+    selection to make.
+    """
+    change_to_container()
+    started = time.monotonic()
+    rc, lines = _capture(
+        ["node", "--test", "test"], "test-spreadsheet", cwd=SPREADSHEET_DIR
+    )
+    if rc != 0:
+        print("\n".join(lines), file=sys.stderr)
+        return rc
+    _report_success(
+        "test-spreadsheet", _node_test_summary(lines),
+        time.monotonic() - started,
+    )
+    return 0
+
+
+def _node_test_summary(lines: list[str]) -> str:
+    """The pass count from `node --test`, phrased like the other summaries.
+
+    Node's reporter prints a final `# pass <n>` line. Anything unexpected
+    falls back to naming the suite rather than pretending to count.
+    """
+    for line in lines:
+        match = re.match(r"# pass (\d+)$", line.strip())
+        if match is not None:
+            return _plural(int(match.group(1)), "case")
+    return "the suite"
+
+
+SPREADSHEET_DIR = REPO_ROOT / "spreadsheet"
+
+
+def _spreadsheet_project_id_valid(project_id: str) -> bool:
+    """Whether `project_id` looks like an Apps Script project ID.
+
+    The ID is the token in the editor URL
+    `script.google.com/home/projects/<id>/edit`. It is URL-safe and far longer
+    than ten characters, so validating it here turns a pasted whole URL or a
+    typo into a clear message instead of a confusing clasp error.
+    """
+    return re.fullmatch(r"[A-Za-z0-9_-]{10,}", project_id) is not None
+
+
+def _spreadsheet_deployment_url(deployment_id: str) -> str:
+    """The `/exec` URL of a web-app deployment.
+
+    The mapping is fixed, so the command can report the URL even when clasp
+    answers only `Redeployed <id> @<n>`, which is what `update-deployment`
+    prints.
+    """
+    return f"https://script.google.com/macros/s/{deployment_id}/exec"
+
+
+def _spreadsheet_deployment_id(text: str) -> str | None:
+    """The deployment clasp's output names, or None.
+
+    A `list-deployments` line looks like `- AKfycb... @4 (web app)`. The
+    `@HEAD` entry is skipped: it is clasp's moving alias, not the published
+    deployment the firmware is configured with.
+    """
+    for line in text.splitlines():
+        if "@HEAD" in line:
+            continue
+        match = re.search(r"AKfyc[A-Za-z0-9_-]+", line)
+        if match is not None:
+            return match.group(0)
+    return None
+
+
+def _spreadsheet_binding(project_id: str) -> str:
+    """The `.clasp.json` binding `spreadsheet/` to a script project.
+
+    Written at run time and git-ignored: the project belongs to whoever
+    deploys, and a committed binding would let one user's deploy overwrite
+    another's script project.
+    """
+    return json.dumps(
+        {"scriptId": project_id, "rootDir": "."}, indent=2
+    ) + "\n"
+
+
+def _spreadsheet_connectivity(url: str) -> tuple[bool, str]:
+    """GET `url` and report whether it answered the JSON success body.
+
+    The status code is deliberately not the test: a deployment answers `302`
+    to `script.googleusercontent.com`, and a rejected request answers `200`
+    with an HTML page. See `doc/spreadsheet.md`.
+    """
+    try:
+        with urllib.request.urlopen(url, timeout=60) as response:
+            body = response.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as error:
+        body = error.read().decode("utf-8", "replace")
+    except (urllib.error.URLError, OSError) as error:
+        return False, str(error)
+    return body.strip() == '{"ok":true}', body
+
+
+def cmd_update_spreadsheet_login() -> int:
+    """Authenticate clasp for the spreadsheet receiver, once.
+
+    Runs the copy-and-paste OAuth flow inside the container, because a
+    forwarded port is not available there: the printed URL is opened on the
+    host and the code is pasted back. The token lands in
+    `~/.cache/esp32dev/clasprc.json` on the host, so it survives the
+    ephemeral container; see `compose_run`.
+    """
+    change_to_container(["update", "spreadsheet", "login"])
+
+    credentials = SPREADSHEET_DIR / "oauth-client.json"
+    if not credentials.is_file():
+        print(
+            f"update spreadsheet login: {credentials.name} is missing.\n"
+            "\n"
+            "Create a desktop OAuth client in the Google Cloud console\n"
+            "(APIs & Services > Credentials) and save its JSON there.",
+            file=sys.stderr,
+        )
+        return 1
+    if shutil.which("clasp") is None:
+        print(
+            "update spreadsheet login: clasp is not on PATH; rebuild the "
+            "dev image",
+            file=sys.stderr,
+        )
+        return 1
+    print(
+        "A URL will be printed. Open it, approve the client, then paste the\n"
+        "code Google shows back here."
+    )
+    return run(
+        ["clasp", "login", "--no-localhost", "--creds", credentials.name],
+        cwd=SPREADSHEET_DIR,
+    )
+
+
+def cmd_update_spreadsheet_actions(project_id: str,
+                                   dry_run: bool = False) -> int:
+    """Push the Apps Script and update its web-app deployment.
+
+    The deployment is updated in place, never recreated: each deployment has
+    its own `/exec` URL and its own access setting, so a second deployment
+    would break the URL configured in the firmware and repeat the manual
+    "Who has access: Anyone" step.
+
+    The project ID is an argument rather than a file, so nothing in the
+    repository names a user's project.
+    """
+    if not _spreadsheet_project_id_valid(project_id):
+        print(
+            "update spreadsheet actions: expected the project ID from "
+            "script.google.com/home/projects/<id>/edit",
+            file=sys.stderr,
+        )
+        return 1
+    trailing = ["update", "spreadsheet", "actions", project_id]
+    if dry_run:
+        trailing.append("--dry-run")
+    change_to_container(trailing)
+
+    binding = SPREADSHEET_DIR / ".clasp.json"
+    if dry_run:
+        for step in (
+            f"write {_repo_relative(binding)}",
+            "clasp push --force",
+            "clasp update-deployment <existing>",
+            "create the deployment only if there is none",
+            "GET the deployment URL and require {\"ok\":true}",
+        ):
+            print(f"would {step}")
+        return 0
+
+    binding.write_text(_spreadsheet_binding(project_id), encoding="utf-8")
+    rc = run(["clasp", "push", "--force"], cwd=SPREADSHEET_DIR)
+    if rc != 0:
+        return rc
+
+    rc, lines = _capture(
+        ["clasp", "list-deployments"],
+        "list-deployments",
+        cwd=SPREADSHEET_DIR,
+    )
+    if rc != 0:
+        print("\n".join(lines), file=sys.stderr)
+        return rc
+    existing = _spreadsheet_deployment_id("\n".join(lines))
+    if existing is None:
+        rc, lines = _capture(
+            ["clasp", "create-deployment", "--description", "dev.py deploy"],
+            "create-deployment",
+            cwd=SPREADSHEET_DIR,
+        )
+    else:
+        rc, lines = _capture(
+            ["clasp", "update-deployment", existing,
+             "--description", "dev.py deploy"],
+            "update-deployment",
+            cwd=SPREADSHEET_DIR,
+        )
+    if rc != 0:
+        print("\n".join(lines), file=sys.stderr)
+        return rc
+    deployment = existing or _spreadsheet_deployment_id("\n".join(lines))
+    if deployment is None:
+        print(
+            "update spreadsheet actions: clasp named no deployment",
+            file=sys.stderr,
+        )
+        return 1
+
+    print(f"Deployment {deployment}")
+    url = _spreadsheet_deployment_url(deployment)
+    print(f"GET  {url}")
+    print(f"POST {url}")
+    print(
+        "Editor "
+        f"https://script.google.com/home/projects/{project_id}/edit"
+    )
+    if existing is None:
+        print(
+            "Set Deploy > Manage deployments > Who has access: Anyone, then "
+            "re-run the connectivity check."
+        )
+
+    ok, body = _spreadsheet_connectivity(url)
+    if ok:
+        print("Connectivity: ok")
+        return 0
+    print(f"Connectivity: failed: {body[:200]}", file=sys.stderr)
+    if "time zone" in body:
+        print(
+            "Fix the sheet's File > Settings > Time zone (it must be UTC).",
+            file=sys.stderr,
+        )
+    elif "ok" not in body:
+        print(
+            "If the body is Google's HTML, set Deploy > Manage deployments >\n"
+            "Who has access: Anyone.",
+            file=sys.stderr,
+        )
+    return 1
+
+
 def cmd_ci_skip(base: str, head: str) -> int:
     """Report whether CI can skip the expensive steps for a change.
 
@@ -5171,11 +5464,11 @@ def _run_steps(
 def cmd_qc() -> int:
     """Run the local quality gate over the whole repository.
 
-    Runs, in order, `format`, `build`, `test-linux`, and `clang-tidy`, each
-    over the repository root, and stops at the first failure. It always uses
-    the whole tree, so it behaves the same from any subdirectory. Run it from
-    the host; the first step hops into the dev container once and the rest run
-    there.
+    Runs, in order, `format`, `build`, `test-linux`, `test-spreadsheet`, and
+    `clang-tidy`, each over the repository root, and stops at the first
+    failure. It always uses the whole tree, so it behaves the same from any
+    subdirectory. Run it from the host; the first step hops into the dev
+    container once and the rest run there.
 
     The privileged `wifi test-linux` run is deliberately not included:
     `test-linux` discovers only projects under `tests/` and `unit-tests/`,
@@ -5187,6 +5480,7 @@ def cmd_qc() -> int:
         ("format", lambda: cmd_format([str(REPO_ROOT)])),
         ("build", lambda: cmd_build([str(REPO_ROOT)])),
         ("test-linux", lambda: cmd_test_linux([str(REPO_ROOT)])),
+        ("test-spreadsheet", cmd_test_spreadsheet),
         ("clang-tidy", lambda: cmd_clang_tidy([REPO_ROOT])),
     ])
 
@@ -6716,6 +7010,8 @@ NESTED_COMPLETIONS: dict[tuple[str, ...], tuple[str, ...]] = {
     ("git",): ("remove", "ship"),
     ("git", "remove"): ("stale",),
     ("git", "remove", "stale"): ("branches",),
+    ("update",): ("spreadsheet",),
+    ("update", "spreadsheet"): ("actions", "login"),
 }
 
 
@@ -6932,6 +7228,7 @@ COMMANDS = {
     "wifi": cmd_wifi,
     "submodules": cmd_submodules,
     "git": cmd_git_remove_stale_branches,
+    "update": cmd_update_spreadsheet_actions,
     "clean": cmd_clean,
     "build": cmd_build,
     "flash": cmd_flash,
@@ -6940,6 +7237,7 @@ COMMANDS = {
     "menuconfig": cmd_menuconfig,
     "test-linux": cmd_test_linux,
     "test-esp32": cmd_test_esp32,
+    "test-spreadsheet": cmd_test_spreadsheet,
     "self-check": cmd_self_check,
     "ci-skip": cmd_ci_skip,
     "format": cmd_format,
@@ -7050,6 +7348,48 @@ def _build_parser() -> argparse.ArgumentParser:
              "handover files without changing anything",
     )
     ship_parser.set_defaults(handler=cmd_git_ship)
+
+    # `update` groups the phrases that push project state outside the
+    # repository. The full command is `update spreadsheet login` or
+    # `update spreadsheet actions ID`, so each word is a real subparser and
+    # completion can walk the phrase, like `git remove stale branches`.
+    update_parser = subparsers.choices["update"]
+    update_commands = update_parser.add_subparsers(
+        dest="update_command", metavar="object"
+    )
+    update_commands.required = True
+    spreadsheet_parser = update_commands.add_parser(
+        "spreadsheet",
+        help="push the spreadsheet receiver's Apps Script",
+        description="Push the spreadsheet receiver's Apps Script.",
+    )
+    spreadsheet_commands = spreadsheet_parser.add_subparsers(
+        dest="spreadsheet_command", metavar="command"
+    )
+    spreadsheet_commands.required = True
+    login_parser = spreadsheet_commands.add_parser(
+        "login",
+        help="authenticate clasp once, in the container",
+        description=cmd_update_spreadsheet_login.__doc__,
+    )
+    login_parser.set_defaults(handler=cmd_update_spreadsheet_login)
+    actions_parser = spreadsheet_commands.add_parser(
+        "actions",
+        help="push the script and update its deployment in place",
+        description=cmd_update_spreadsheet_actions.__doc__,
+    )
+    actions_parser.add_argument(
+        "project_id",
+        metavar="project-id",
+        help="Apps Script project ID, from the editor URL "
+             "(script.google.com/home/projects/<id>/edit)",
+    )
+    actions_parser.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="report the steps without pushing or deploying",
+    )
+    actions_parser.set_defaults(handler=cmd_update_spreadsheet_actions)
 
     # `shell` accepts arbitrary trailing arguments to run in the container
     # shell. REMAINDER captures them verbatim (including flags and shell
@@ -7322,6 +7662,12 @@ def _dispatch(args: argparse.Namespace) -> int:
         return cmd_ci_skip(args.base, args.head)
     if args.command == "git" and args.git_command == "ship":
         return cmd_git_ship(args.dry_run)
+    if args.command == "update" and args.update_command == "spreadsheet":
+        if args.spreadsheet_command == "login":
+            return cmd_update_spreadsheet_login()
+        return cmd_update_spreadsheet_actions(
+            args.project_id, dry_run=args.dry_run
+        )
     return args.handler()
 
 

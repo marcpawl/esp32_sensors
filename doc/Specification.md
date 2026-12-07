@@ -33,13 +33,13 @@ cache live in **RTC memory** so they survive sleep and backoff reboots.
 |---|---|
 | Host OS | Linux Mint |
 | Container runtime | Docker |
-| Container image | `marcpawl/esp-idf:20261130a` (prebuilt) |
+| Container image | `marcpawl/esp-idf:20261207` (prebuilt) |
 | Source language | **C++26** (GNU extensions, `-std=gnu++26`) |
 | Target framework | ESP-IDF v6.1 |
 
 ### Why This Image
 
-`marcpawl/esp-idf:20261130a` is the **prebuilt, published** development image.
+`marcpawl/esp-idf:20261207` is the **prebuilt, published** development image.
 It extends the official `espressif/idf:release-v6.1` image (the officially
 supported build environment for ESP-IDF: cross-compiler toolchain, CMake,
 Ninja, Python virtual environment, and all required packages) with this
@@ -63,7 +63,7 @@ supplies the user mapping and environment flags described below:
 
 ```bash
 # Pull the pinned image (host only; not run inside a container)
-./scripts/dev.py pull       # == docker pull marcpawl/esp-idf:20261130a
+./scripts/dev.py pull       # == docker pull marcpawl/esp-idf:20261207
 
 # Build the firmware, run the host tests, check formatting
 ./scripts/dev.py build
@@ -82,7 +82,7 @@ The equivalent ad-hoc form, if a command must bypass `dev.py`:
 ```bash
 docker run --rm -v $PWD:/project -w /project -u "$(id -u):$(id -g)" \
   -e HOME=/tmp -e CCACHE_DIR=/tmp/.cache/ccache \
-  marcpawl/esp-idf:20261130a idf.py build
+  marcpawl/esp-idf:20261207 idf.py build
 ```
 
 > **Docker note (Linux):** Your user must have access to the Docker daemon
@@ -113,7 +113,7 @@ defines its own image). CLion pulls the pinned image when it is not cached and
 starts the container on demand.
 
 - Point CLion at the standard Docker socket (`unix:///var/run/docker.sock`).
-- Select the `marcpawl/esp-idf:20261130a` image (or open the repo as a Dev
+- Select the `marcpawl/esp-idf:20261207` image (or open the repo as a Dev
   Container, which takes it from `docker-compose.yml`).
 - CLion will run commands inside the container transparently.
 
@@ -671,62 +671,9 @@ verbatim from the previous boot.
 
 ## 9. Payload Format
 
-### 9.1 Batched Upload (N ≥ 1)
+The samples are posted to a Google spreadsheet described in
+[spreadsheet.md](spreadsheet.md)
 
-```json
-{
-  "device": "esp32-thermo",
-  "unit": "C",
-  "batt_unit": "mV",
-  "batch_size": 24,
-  "samples": [
-    { "age_s": 82800, "batt_mv": 3712, "outside": 12.4, "greenhouse": 24.1, "water_tank": 18.7 },
-    { "age_s": 79200, "batt_mv": 3708, "outside": 12.6, "greenhouse": 24.3, "water_tank": 18.6 },
-    { "age_s":     0, "batt_mv": 3745, "outside": 13.1, "greenhouse": 24.5, "water_tank": 18.5 }
-  ]
-}
-```
-
-- `batt_unit: "mV"` — battery voltage integer millivolts.
-- Temperatures: one decimal, round-half-away-from-zero (§9.3).
-- Keys are friendly names from the mapping.
-- Missing sensor → `null`.
-
-### 9.2 Google Sheets Column Layout
-
-| Col | Field | Source | Format |
-|---|---|---|---|
-| A | UTC date-time | `receive_time − age_s` | `yyyy-mm-dd hh:mm:ss` UTC |
-| **B** | **Battery voltage (mV)** | `batt_mv` | integer |
-| C | Thermometer 1 | first named sensor | one decimal, °C |
-| D | Thermometer 2 | second named sensor | one decimal, °C |
-| E | Thermometer 3 | third named sensor | one decimal, °C |
-
-### 9.3 Temperature Serialization
-
-- Internal: °C × 100 (int16).
-- Output: one decimal, **round-half-away-from-zero**:
-
-```
-sign = (v < 0) ? -1 : 1
-a    = abs(v)
-q    = a / 10
-r    = a % 10
-if (r >= 5) q += 1
-result = sign * q
-```
-
-- Emit as `%.1f` JSON numbers so `24.0` retains its trailing zero.
-
-### 9.4 Spreadsheet Receiver Action
-
-For each sample:
-
-```
-sample_time    = receive_time − age_s      → column A (UTC)
-battery_mv     = batt_mv                   → column B
-temp_1..temp_N = named sensor values       → columns C…
-```
 
 ---
 
@@ -798,8 +745,6 @@ Panel ≈ 8 / 0.504 / 3 ≈ 5.3 mW
    confirm.
 10. ~~Divider gating~~ — **resolved: gating recommended; configurable flag
     default false.** Confirm MOSFET in hardware.
-11. **Sensor column order** — spreadsheet columns C… assigned in mapping-table
-    order; confirm stable.
 12. **Battery voltage in `/scan`** — raw mV only, or add derived percentage?
 13. **Absolute scheduling** — track `next_sample_at` in RTC to avoid
     drift? **Recommendation: yes.**

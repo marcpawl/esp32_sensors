@@ -3,7 +3,7 @@
 # ESP32 Solar-Powered Thermometer Logger — development container.
 #
 # NOTE: this image is normally NOT built. `docker-compose.yml` pins the
-# prebuilt, published image `marcpawl/esp-idf:20261130a`, and both developers
+# prebuilt, published image `marcpawl/esp-idf:20261207`, and both developers
 # and CI pull it. Build this Dockerfile only when changing it, then publish the
 # result under a NEW date-stamped tag (see Developer.md).
 #
@@ -177,6 +177,38 @@ RUN PYTHON="$(ls -d "${IDF_PATH%/idf}"/python_env/idf*_py*/bin/python | head -n 
         "pycodestyle==${PYCODESTYLE_VERSION}" \
     && "$PYTHON" -m pycodestyle --version \
     && test "$("$PYTHON" -m pycodestyle --version)" = "${PYCODESTYLE_VERSION}"
+
+# ---------------------------------------------------------------------------
+# Node.js 20 and `@google/clasp`, which deploys the spreadsheet receiver's
+# Apps Script (`scripts/dev.py update spreadsheet ...`) and runs its pure-logic
+# tests with the built-in `node --test` runner.
+#
+# Node comes from NodeSource, not the base image's apt: Ubuntu 22.04 ships
+# Node 12, which has no usable `node --test`, and clasp requires 20 or newer.
+# The major is an argument so the version requirement is stated once; the
+# build fails if the installed Node is older rather than deferring the fault
+# to the first test run.
+#
+# `clasp` is pinned exactly for the same reason as pycodestyle: a rebuild must
+# not silently change deploy behaviour. The npm cache is discarded in the same
+# layer, since nothing later can reuse it, and `clasp --version` is the
+# self-check that a broken global install fails the build.
+#
+# This sits after the esp-clang layer: Node changes must not invalidate that
+# ~3 GB layer, and the handful of layers below it are trivial.
+# ---------------------------------------------------------------------------
+ARG NODE_MAJOR=20
+ARG CLASP_VERSION=3.4.1
+RUN curl -fsSL "https://deb.nodesource.com/setup_${NODE_MAJOR}.x" | bash - \
+    && apt-get install -y --no-install-recommends nodejs \
+    && rm -rf /var/lib/apt/lists/* \
+    && test "$(node -p 'process.versions.node.split(".")[0]')" \
+        -ge "${NODE_MAJOR}" \
+    && npm install --global --no-fund --no-audit \
+        "@google/clasp@${CLASP_VERSION}" \
+    && npm cache clean --force \
+    && node --version \
+    && clasp --version
 
 # Ensure a `dialout` group exists with the requested GID (create/skip safely).
 RUN getent group "${DIALOUT_GID}" >/dev/null 2>&1 \
