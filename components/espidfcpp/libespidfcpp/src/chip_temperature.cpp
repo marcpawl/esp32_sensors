@@ -1,8 +1,8 @@
 // ESP-IDF wrapper: the ESP32's on-die temperature sensor (§2.1, §10).
 //
-// Install the driver in init(), then read the die temperature in hundredths of
-// a degree Celsius. A driver error is returned from read(), never mapped to a
-// temperature value.
+// Install the driver in init(), then read the die temperature as a
+// `utility::CentiCelsius`. A driver error is returned from read(), never mapped
+// to a temperature value.
 #include "espidfcpp/chip_temperature.hpp"
 
 // NOLINTBEGIN

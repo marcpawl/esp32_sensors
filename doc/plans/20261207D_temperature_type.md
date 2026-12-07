@@ -72,7 +72,7 @@ downward on it.
   - **Done when:** `./scripts/dev.py test-linux unit-tests/unit-tests-linux`
     passes, and no `int16_t` is returned from `read()`.
 
-- [ ] **3. Comments and quality gates**
+- [x] **3. Comments and quality gates**
   - Update `components/logic/liblogic/include/logic/sensor_readings.hpp`'s
     `chip_temperature` comment so it names
     `utility::CentiCelsius`/`ChipTemperature::read()` without changing the
@@ -85,4 +85,10 @@ downward on it.
   - **Done when:** every gate passes with no new warnings.
 
 ## Deviations
+
+- **Bucket 3:** `logic::SensorReadings` was created in the stashed working
+  tree, not on `v0.1`, so its header does not exist on this branch. The comment
+  edit was skipped and `src/chip_temperature.cpp`'s header comment was updated
+  to name `utility::CentiCelsius` instead. The `SensorReadings` comment can be
+  updated when that file lands on a branch with the rest of its work.
 
