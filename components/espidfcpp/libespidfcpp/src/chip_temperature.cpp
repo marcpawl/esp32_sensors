@@ -15,6 +15,8 @@
 #include <cmath>
 #include <expected>
 
+#include "utility/temperature.hpp"
+
 namespace thermo::espidfcpp {
 namespace {
 
@@ -25,9 +27,10 @@ constexpr int kRangeMinC = -10;
 constexpr int kRangeMaxC = 80;
 
 // Converts a float Celsius reading to hundredths, rounded to nearest.
-[[nodiscard]] std::int16_t to_x100(float celsius) noexcept
+[[nodiscard]] utility::CentiCelsius to_x100(float celsius) noexcept
 {
-    return static_cast<std::int16_t>(std::lround(celsius * 100.0f));
+    return utility::CentiCelsius{
+        static_cast<std::int16_t>(std::lround(celsius * 100.0f))};
 }
 
 }  // namespace
@@ -66,7 +69,7 @@ esp_err_t ChipTemperature::init() noexcept
     return ESP_OK;
 }
 
-std::expected<std::int16_t, esp_err_t> ChipTemperature::read() noexcept
+std::expected<utility::CentiCelsius, esp_err_t> ChipTemperature::read() noexcept
 {
     assert(sensor_ != nullptr &&
            "ChipTemperature::init() must be called before read()");

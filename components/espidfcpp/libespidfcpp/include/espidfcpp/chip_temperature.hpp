@@ -15,8 +15,9 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
-#include <cstdint>
 #include <expected>
+
+#include "utility/temperature.hpp"
 
 namespace thermo::espidfcpp {
 
@@ -36,9 +37,10 @@ class ChipTemperature {
     // before read().
     [[nodiscard]] esp_err_t init() noexcept;
 
-    // Returns the die temperature in hundredths of a degree Celsius (e.g. 2350
-    // == 23.50 °C), or the driver error that prevented the read.
-    [[nodiscard]] std::expected<std::int16_t, esp_err_t> read() noexcept;
+    // Returns the die temperature tagged with its hundredths-of-a-degree
+    // scale, or the driver error that prevented the read.
+    [[nodiscard]] std::expected<utility::CentiCelsius, esp_err_t>
+    read() noexcept;
 
   private:
     // Opaque handle for the installed ESP-IDF temperature sensor; null until

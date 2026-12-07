@@ -56,7 +56,7 @@ downward on it.
   - **Done when:** `./scripts/dev.py test-linux unit-tests/unit-tests-linux`
     passes.
 
-- [ ] **2. Adopt the type in `ChipTemperature`**
+- [x] **2. Adopt the type in `ChipTemperature`**
   - `components/espidfcpp/libespidfcpp/include/espidfcpp/chip_temperature.hpp`:
     include `"utility/temperature.hpp"` in the project include group; change
     `read()` to return `std::expected<utility::CentiCelsius, esp_err_t>` and

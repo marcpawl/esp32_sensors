@@ -25,6 +25,6 @@ TEST_CASE("espidfcpp ChipTemperature: the real sensor reads a die temperature",
     // The sensor's accuracy is a few degrees near room temperature. This
     // window only catches a wildly wrong sample or a conversion in the wrong
     // unit, not a small error.
-    TEST_ASSERT_GREATER_OR_EQUAL_INT(-4000, reading.value());
-    TEST_ASSERT_LESS_OR_EQUAL_INT(12500, reading.value());
+    TEST_ASSERT_GREATER_OR_EQUAL_INT(-4000, reading.value().raw());
+    TEST_ASSERT_LESS_OR_EQUAL_INT(12500, reading.value().raw());
 }
