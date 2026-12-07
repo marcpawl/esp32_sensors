@@ -49,7 +49,8 @@ implementation; see `driver/gpio.h` and `gpio_stub.cpp`.
 
 Decisions agreed before implementation:
 
-- The wrapper exposes `create` / `init` / `read`; no `set_celsius()` on it.
+- The wrapper is default-constructed, then `init()` / `read()`; there is no
+  `create()` factory and no `set_celsius()` on it.
 - `read()` returns `std::expected<std::int16_t, esp_err_t>`; a driver failure
   becomes `std::unexpected(err)`, never an in-band `0`.
 - `init()` stays `esp_err_t`: it returns no value and already has a dedicated
@@ -129,20 +130,24 @@ mirrored header satisfies the include spelling `driver/temperature_sensor.h`.
 
 ### 2. `espidfcpp::ChipTemperature` wrapper
 
-- [ ] Add the wrapper header
+- [x] Add the wrapper header
       `components/espidfcpp/libespidfcpp/include/espidfcpp/chip_temperature.hpp`
   - Copy the `hal_board` header; change the namespace to
     `thermo::espidfcpp`.
   - Remove `#include "hal/chip_temperature_types.hpp"` and the
     `static_assert(ChipTemperatureLike<...>)`.
-  - Keep the wrapped `"esp_err.h"` include, the deleted copy operations, the
-    defaulted move, `create()`, `init()`, and the opaque `void* sensor_`.
+  - Keep the wrapped `"esp_err.h"` include, the deleted copy operations,
+    `init()`, and the opaque `void* sensor_`.
+  - Do not keep the `hal_board` defaulted move: it copies the owning handle,
+    so both objects would uninstall it. Delete the move constructor.
+  - Drop `create()`: the class is default-constructed, so the factory adds
+    nothing.
   - Add `<cstdint>` and `<expected>`.
   - Change the `read()` declaration to
     `[[nodiscard]] std::expected<std::int16_t, esp_err_t> read() noexcept;`.
   - Update the file comment: it is the ESP-IDF wrapper, not the HAL device,
     and `read()` reports failures out of band.
-- [ ] Add `components/espidfcpp/libespidfcpp/src/chip_temperature.cpp`.
+- [x] Add `components/espidfcpp/libespidfcpp/src/chip_temperature.cpp`.
   - Copy the `hal_board` source; change the namespace to
     `thermo::espidfcpp`.
   - Keep `kRangeMinC = -10`, `kRangeMaxC = 80`, `to_x100()`, the destructor,
@@ -151,7 +156,7 @@ mirrored header satisfies the include spelling `driver/temperature_sensor.h`.
     `std::expected<std::int16_t, esp_err_t>`: on a driver error return
     `std::unexpected(err)`, never `0`; on success return the value.
   - Add `<expected>` to the standard include group.
-- [ ] Update `components/espidfcpp/libespidfcpp/CMakeLists.txt`.
+- [x] Update `components/espidfcpp/libespidfcpp/CMakeLists.txt`.
   - Add `"src/chip_temperature.cpp"` to `ESPIDFCPP_SRCS`.
   - Add the new header to `target_sources(${COMPONENT_LIB} PRIVATE ...)`.
   - Add `set(TSENS_DEPENDENCY "")` in the `linux` block and
@@ -172,10 +177,11 @@ warnings.
     `components/espidfcpp/tests/libespidfcpptestcases/CMakeLists.txt`.
   - Include `espidfcpp/chip_temperature.hpp`,
     `hal_stub/temperature_sensor_stub.hpp`, and `unity.h`.
-  - `make_sensor()` resets the mocked driver, then `create()` and `init()`,
-    and asserts `ESP_OK`.
+  - `make_sensor()` resets the mocked driver, constructs a `ChipTemperature`,
+    calls `init()`, and asserts `ESP_OK`.
   - Port the existing cases with these adaptations:
-    - `create()` takes no arguments and returns `ChipTemperature`.
+    - The sensor is a default-constructed `ChipTemperature`; the class has
+      no factory.
     - `init()` installs once; a second `init()` returns
       `ESP_ERR_INVALID_STATE` (replaces the stub-only idempotence case).
     - The default reading is `2500` after reset: assert
@@ -189,9 +195,9 @@ warnings.
       `temperature_sensor_stub_set_read_error(ESP_FAIL)`, then assert
       `read()` has no value and `.error()` is `ESP_FAIL`. This is the case
       that used to be an in-band `0`.
-    - A test-local concept checks `create`, `init`, and a `read()` that
-      yields exactly `std::expected<std::int16_t, esp_err_t>`; do not
-      include `hal_common`.
+    - A test-local concept checks that the type is default-constructible and
+      not movable, has `init()`, and has a `read()` that yields exactly
+      `std::expected<std::int16_t, esp_err_t>`; do not include `hal_common`.
   - Use a non-const `ChipTemperature` in the reading cases because
     `read()` is non-const. Tag every case `[espidfcpp_chip_temperature]`.
 - [ ] Add the chip smoke case file

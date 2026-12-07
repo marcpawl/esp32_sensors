@@ -21,6 +21,11 @@
 # `esp_driver_gpio`; on `linux` that component is empty, so the mock header
 # and definitions come from `hal_stub`.
 #
+# `chip_temperature.cpp` includes the internal temperature-sensor driver header.
+# On the chip it needs `esp_driver_tsens`; on `linux` that component is empty,
+# so the mirrored header comes from `hal_stub`, which the GPIO dependency
+# already requires.
+#
 # `wifi.cpp` calls the WiFi driver and the default WiFi netif API, and
 # `wifi.hpp` names `esp_netif_t`, so `esp_netif` is a public requirement. On the
 # chip the driver and netif come from `esp_wifi`, `esp_event` and `esp_netif`;
@@ -29,6 +34,7 @@
 # selects `hal_hwsim` instead with `THERMO_WIFI_BACKEND=HWSIM`.
 
 set(ESPIDFCPP_SRCS
+    "src/chip_temperature.cpp"
     "src/http_client.cpp"
     "src/http_server.cpp"
     "src/interrupt_handle.cpp"
@@ -46,6 +52,8 @@ if(IDF_TARGET STREQUAL "linux")
     # that is not duplicated by a HAL backend.
     list(APPEND ESPIDFCPP_SRCS "src/wifi_event_linux.cpp")
     set(GPIO_DEPENDENCY hal_stub)
+    # esp_driver_tsens is empty on linux; `hal_stub` supplies the mirror.
+    set(TSENS_DEPENDENCY "")
     # SNTP lives in lwip, which the host does not build; `hal_stub` mirrors the
     # header and supplies the C calls.
     set(SNTP_DEPENDENCY "")
@@ -56,6 +64,7 @@ if(IDF_TARGET STREQUAL "linux")
     endif()
 else()
     set(GPIO_DEPENDENCY esp_driver_gpio)
+    set(TSENS_DEPENDENCY esp_driver_tsens)
     set(SNTP_DEPENDENCY lwip)
     set(WIFI_DEPENDENCY esp_wifi)
 endif()
@@ -81,11 +90,13 @@ idf_component_register(
         mbedtls
         ${SNTP_DEPENDENCY}
         ${WIFI_DEPENDENCY}
+        ${TSENS_DEPENDENCY}
 )
 
 # Headers are target sources so a CMake file-API client (CLion) attaches them
 # to this target; CMake adds no compile step for a header.
 target_sources(${COMPONENT_LIB} PRIVATE
+    "include/espidfcpp/chip_temperature.hpp"
     "include/espidfcpp/gpio.hpp"
     "include/espidfcpp/handle.hpp"
     "include/espidfcpp/http_client.hpp"
