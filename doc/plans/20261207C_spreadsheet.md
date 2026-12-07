@@ -23,13 +23,15 @@ In scope:
 - The Apps Script in `spreadsheet/`, with pure logic that runs under Node.
 - Node and `clasp` in the dev image, and a rebuilt, republished image tag.
 - `dev.py update spreadsheet login` and `dev.py update spreadsheet actions`.
+- The device payload format, documented in `doc/spreadsheet.md`.
 - `doc/spreadsheet.md`, the `Specification.md` reference to it, and the
   developer setup notes.
 
 Out of scope:
 
-- Firmware changes. The device still sends `age_s`, not epoch seconds, and
-  naming its readings is a separate plan.
+- Firmware changes. Producing the payload documented in `spreadsheet.md` —
+  epoch seconds instead of `age_s`, the name/value list, no envelope, and no
+  battery field — is a separate plan.
 - Changing the sheet by hand, or migrating data between sheets.
 - Any credential in the repository other than the shared, non-confidential
   desktop OAuth client described in bucket 4.
@@ -38,9 +40,13 @@ Out of scope:
 
 ### Existing documents
 
-- `doc/spreadsheet.md` — the receiver contract, written before this plan.
+- `doc/spreadsheet.md` — the receiver contract, and the device payload format.
 - `doc/Specification.md` §9 is now a pointer to it; the old payload example,
-  column table, and receiver action are gone.
+  column table, and receiver action are gone. Their removal also deleted the
+  device's payload envelope and the temperature rounding rule, so
+  `spreadsheet.md` carries a `## Device payload` section instead: no envelope
+  keys, temperatures only, one decimal with round-half-away-from-zero. The
+  firmware that must produce that payload is out of scope here.
 
 ### Why the sensors are a list
 
@@ -56,6 +62,15 @@ Apps Script has no API that maps a spreadsheet to its bound script project, and
 the Drive query `'<fileId>' in parents` with the script MIME type fails for
 bound projects. `clasp` needs the project ID, so the caller supplies it: it is
 in the editor URL, `script.google.com/home/projects/<id>`.
+
+### Why a deployment is updated, not recreated
+
+Each Apps Script deployment has its own `/exec` URL and its own access
+setting. Creating one per `actions` run would change the URL the firmware is
+configured with, and would repeat the manual `Anyone` step every time. clasp 3
+updates a deployment in place (`update-deployment`, or `create-deployment
+--deploymentId`), so the plan does that and creates one only when the project
+has none.
 
 ### Why the container needs Node
 
@@ -87,9 +102,10 @@ POSTs cannot both conclude that a timestamp is new. A lock timeout is an error.
 ### 1. Node and `clasp` in the dev image
 
 - [ ] Update `docker/Dockerfile`.
-  - Install `nodejs` and `npm` with the existing `apt-get` block. Check the
-    version the base image's apt provides; if it is below 20, add NodeSource's
-    20.x repository with a pinned setup script instead.
+  - Install Node 20 from NodeSource with a pinned setup script, not from the
+    base image's apt: Ubuntu 22.04 ships Node 12, which has no usable
+    `node --test`. Add the repository key and source list, then `apt-get
+    install nodejs`, which also provides `npm`.
   - `npm install -g @google/clasp@<exact version>` with the version pinned, not
     a range, then remove the npm cache in the same layer.
   - Add both to the comment block that lists the project tooling.
@@ -113,10 +129,14 @@ and the existing gates pass unchanged.
     `{samples: [{timestamp, sensors: [{name, value}]}]}`.
     - Reject text that is not JSON, an object without a `samples` array, and an
       empty array, each with a message naming the fault.
-    - `timestamp` must be an integer number of seconds; reject a string, a
-      float, and a missing value.
+    - `timestamp` must be an integer number of seconds inside JavaScript's
+      safe-integer range; reject a string, a float, an out-of-range value, and
+      a missing value. Every sample must be an object.
     - `sensors` must be an array when present; a missing or empty array means a
-      sample with no values.
+      sample with no values. A non-array value is rejected.
+    - A pair is an object with exactly the fields `name` and `value`; an extra
+      or missing field is rejected.
+    - Names are compared case-sensitively everywhere.
     - A name must be a non-empty string with at least one non-whitespace
       character, must not be `timestamp`, and must not repeat within one
       sample.
@@ -182,31 +202,40 @@ and the existing gates pass unchanged.
   - `readHeaders_(sheet)` returns the header row up to the last non-empty cell.
   - `readTimestamps_(sheet)` returns a `Set` of integer seconds, converting
     each date-time value in column A with `Math.floor(date.getTime() / 1000)`.
+    Skip the header cell and any cell that is not a date, so a hand-edited row
+    cannot be read as epoch zero.
   - `applyPlan_(sheet, plan)`, in this order:
     - append headers with `setValue` and apply `VALUE_FORMAT` to their data
       columns, `TIME_FORMAT` to the timestamp column;
-    - insert `plan.rows.length` rows at row 2 with `insertRowsBefore`;
-    - write each row with one `setValues` call at A2: a `Date` built from
-      `timestamp * 1000` in column A, the value or `''` for each header;
+    - insert `plan.rows.length` rows at row 2 with `insertRowsBefore`, and do
+      nothing when that count is zero;
+    - write the block with one `setValues` call at A2 covering every row: a
+      `Date` built from `timestamp * 1000` in column A, the value or `''` for
+      each header;
     - apply `TIME_FORMAT` to A2:A and `VALUE_FORMAT` to the rest of the
       written range, so a later manual edit cannot inherit General format.
   - Keep every range computed from the header list, never hard-coded to
     columns A and B.
 
 - [ ] Add `spreadsheet/src/main.js`.
-  - `doGet` returns `ContentService.createTextOutput('{"ok":true}')` with
+  - Both handlers open the active spreadsheet and call `assertUtc_` first, so
+    GET fails on a non-UTC sheet just as POST does. GET never writes.
+  - `doGet` then returns `ContentService.createTextOutput('{"ok":true}')` with
     `MimeType.JSON`.
-  - `doPost(e)`: take the script lock with a 30 s timeout, run
-    `parsePayload`, the two reads, `planWrite`, and `applyPlan_`, release the
-    lock in `finally`, and return the same body as `doGet`.
+  - `doPost(e)` takes the script lock with a 30 s timeout, runs
+    `parsePayload`, the two reads, `planWrite`, and `applyPlan_`, releases the
+    lock in `finally`, and returns the same body as `doGet`.
   - Never catch an error: an uncaught throw is the documented 500.
 
-- [ ] Add `spreadsheet/.claspignore` excluding `test/**`, so the test file is
-      never pushed to the script project.
+- [ ] Add `spreadsheet/.claspignore` excluding `test/**`, `oauth-client.json`,
+      and `*.md`. `clasp push` uploads everything else in `spreadsheet/`, so
+      the OAuth client must be named explicitly; leaving it out would copy it
+      into the script project.
 
-**Done when:** `clasp push` accepts the project without warnings, the editor
-shows no syntax errors, and a single POST against a scratch sheet produces the
-layout in `doc/spreadsheet.md`.
+**Done when:** `clasp push` accepts the project without warnings and the
+editor shows no syntax errors. This DoD needs a scratch script project, which
+the user supplies; it is checked by hand with `clasp` before bucket 4 exists,
+and the full contract is exercised again in bucket 6.
 
 ### 4. `dev.py update spreadsheet ...`
 
@@ -239,18 +268,28 @@ layout in `doc/spreadsheet.md`.
 
 - [ ] Implement `cmd_update_spreadsheet_actions(project_id, dry_run)`.
   - Validate the ID with a pure helper, `^[A-Za-z0-9_-]{10,}$`.
-  - In `spreadsheet/`, run `clasp push --force`, `clasp create-version`, and
-    `clasp create-deployment`; write a project-scoped `.clasp.json` at run time
-    if the pinned `clasp` has no `--project` option. Record in `## Deviations`
-    which of the two was used.
-  - Extract the `/exec` URL with a pure helper that matches
-    `https://script.google.com/macros/s/[A-Za-z0-9_-]+/exec`, from the
-    deployment output.
+  - In `spreadsheet/`, run `clasp push --force` and `clasp create-version`;
+    write a project-scoped `.clasp.json` at run time if the pinned `clasp` has
+    no `--project` option. Record in `## Deviations` which of the two was used.
+  - Then update the deployment, never create a second one:
+    - `clasp list-deployments` lists the project's deployments; a web-app
+      deployment that is not `@HEAD` is the one to keep.
+    - Update it with `clasp update-deployment <id>` (clasp 3), or
+      `clasp create-deployment --deploymentId <id> --versionNumber <n>`, which
+      is the same operation. Updating keeps the `/exec` URL and its access
+      setting, so the firmware configuration survives every re-deploy.
+    - Only when no deployment exists is one created, and the command then says
+      that `Who has access: Anyone` must be set once.
+  - Pass `--json` to the clasp commands and parse the JSON, rather than
+    scraping the human-readable text. Extract the `/exec` URL with a pure
+    helper matching `https://script.google.com/macros/s/[A-Za-z0-9_-]+/exec`,
+    and fail clearly if no deployment yields one.
   - Print, on separate lines, `GET <url>` and `POST <url>`, then GET the URL.
     - Body `{"ok":true}` and status 200 is success; print `Connectivity: ok`.
     - An HTML body, a redirect to `accounts.google.com`, or a non-200 status
       is an error whose message names `Deploy > Manage deployments > Who has
-      access: Anyone`.
+      access: Anyone`. A `500` naming the sheet's time zone is reported with
+      `File > Settings > Time zone` as the fix.
   - Print the script editor URL for the project, so a failed deploy is one
     click from the fix.
 
@@ -272,6 +311,8 @@ a real run prints both URLs and a successful connectivity line.
   - `dev.py test-spreadsheet` for the logic, which needs no Google account.
 - [ ] Update `docker/AGENTS.md` and any image-tag reference for the new tag and
       the added tooling.
+- [ ] Document the two `update spreadsheet` phrases in `scripts/AGENTS.md`, and
+      the `test-spreadsheet` suite in the root `AGENTS.md` testing section.
 - [ ] Re-read `doc/spreadsheet.md` against the implementation and correct it.
 
 **Done when:** the markdown gate passes, no document promises something the
@@ -281,7 +322,8 @@ section.
 ### 6. Live verification and archive
 
 - [ ] Run the contract against a scratch sheet and record the result in this
-      plan:
+      plan. The user runs this bucket: it needs their sheet, their script
+      project ID, and their `clasp` login.
   - empty sheet, first POST creates A and B and formats them;
   - GET returns `{"ok":true}`;
   - a repeated timestamp writes no row;
@@ -290,7 +332,9 @@ section.
   - unsorted samples land newest first;
   - invalid JSON, a blank name, a name repeated in one sample, and a
     non-integer timestamp each return 500 and write nothing;
-  - a sheet whose time zone is not UTC returns 500 with the setting named.
+  - a sheet whose time zone is not UTC returns 500 with the setting named,
+    and GET fails the same way;
+  - running `actions` a second time leaves the `/exec` URL unchanged.
 - [ ] Move this plan to `doc/plans/archive/` once every bucket is ticked.
 
 **Done when:** every case above behaves as written, and the firmware team has

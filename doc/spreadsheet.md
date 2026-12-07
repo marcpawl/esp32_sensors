@@ -44,12 +44,16 @@ One deployment URL answers both GET and POST and returns JSON through
 
 ### GET
 
-GET verifies that the sheet is reachable and that the deployment is public. It
-reads nothing and returns:
+GET verifies that the deployment is reachable, public, and attached to a sheet
+the script can use. It performs the same read-only checks as POST — the sheet
+is openable and is in UTC — writes nothing, and returns:
 
 ```json
 {"ok":true}
 ```
+
+A non-UTC sheet therefore fails the connectivity check as well as the first
+write, instead of looking healthy until data is lost.
 
 Deployment access is not part of the script, so a GET that returns Google's
 HTML login page instead of this body means the deployment is not shared with
@@ -82,15 +86,19 @@ POST adds samples. The body is JSON carrying one or more of them:
 }
 ```
 
-- `timestamp` is an integer number of seconds since the Unix epoch, UTC.
+- `timestamp` is an integer number of seconds since the Unix epoch, UTC, in
+  JavaScript's safe-integer range.
+- Each sample is an object with a `timestamp` and an optional `sensors`.
 - `sensors` is a list of `name`/`value` objects, in the order the readings
   were observed. It is a list rather than an object because that order decides
   where a new column goes, and the order of an object's members is not part of
   its meaning.
+- A pair carries exactly `name` and `value`; anything else is an error.
 - A `name` may not appear twice in one sample.
 - A value is a finite number, or a string that parses as one; it is written as
   a number so the column format applies.
-- A name may not be empty, or consist entirely of whitespace.
+- A name may not be empty, or consist entirely of whitespace. Names are
+  compared case-sensitively, so `Chip` and `chip` would be two columns.
 - A name may be omitted from any sample; the corresponding cell is then left
   blank.
 - `timestamp` is reserved: a name equal to it is an error, because it would
@@ -116,12 +124,51 @@ POST adds samples. The body is JSON carrying one or more of them:
 Each of these is an error, so the request returns 500 and writes nothing:
 
 - the body is not JSON, or has no `samples` array, or an empty one;
-- a sample has no `timestamp`, or one that is not an integer;
+- a sample is not an object, has no `timestamp`, or has one that is not an
+  integer in the safe-integer range;
+- a sample's `sensors` is present but not an array;
 - a name is empty, all whitespace, or `timestamp`, or appears twice in one
   sample;
+- a pair has fields other than `name` and `value`;
 - a value is not numeric;
 - the sheet is not in the UTC time zone;
 - the script lock is not obtained within 30 seconds.
+
+## Device payload
+
+The device posts exactly the body described under `### POST`, with no other
+top-level key. The envelope that used to carry `device`, `unit`, `batt_unit`,
+and `batch_size` is gone: the receiver reads only `samples`, so those fields
+would be payload that nothing uses.
+
+The readings are temperatures only:
+
+- `chip`, the processor's own temperature;
+- one name per DS18B20 sensor, from the mapping table.
+
+Battery voltage is not reported. It has no column, and `batt_mv` is not part of
+this payload; whether and how the device reports its battery is a question for
+the firmware, not for the receiver.
+
+Values are sent in degrees Celsius, as JSON numbers with one decimal place, so
+`24.0` keeps its trailing zero. Internally a temperature is °C × 100 in an
+int16, and the conversion rounds half away from zero:
+
+```
+sign = (v < 0) ? -1 : 1
+a    = abs(v)
+q    = a / 10
+r    = a % 10
+if (r >= 5) q += 1
+result = sign * q
+```
+
+`timestamp` is an epoch second, computed on the device. The older `age_s` form
+is not accepted by the receiver.
+
+The device does not yet send this payload. Producing it, and removing the old
+payload builder, is a separate firmware plan; this section is the format that
+plan must implement.
 
 ## Code storage
 
@@ -162,9 +209,18 @@ dev.py update spreadsheet actions <project-id>
 
 - `login` authenticates `clasp` once, with the repository's shared OAuth
   client. The token is kept outside the repository.
-- `actions` pushes `spreadsheet/`, creates a version, deploys it, and prints
-  the GET and POST URLs plus the result of a GET, so a deployment that is not
-  shared with anyone fails immediately with the setting to change.
+- `actions` pushes `spreadsheet/`, creates a version, and points the project's
+  web-app deployment at it. When the project has no deployment yet, one is
+  created; afterwards the existing deployment is updated in place, so the
+  `/exec` URL never changes and the firmware configuration does not have to be
+  revisited.
+- `actions` then prints the GET and POST URLs and the result of a GET, so a
+  deployment that is not shared with anyone, or a sheet that is not in UTC,
+  fails immediately with the setting to change.
+
+A deployment is created once, not on every run: each new deployment has its own
+URL and its own access setting, so creating one per run would both break the
+configured URL and repeat the manual `Anyone` step.
 
 Both commands run in the dev container, which is why the image carries Node
 and `clasp`. See `Developer.md` for the one-time setup.
