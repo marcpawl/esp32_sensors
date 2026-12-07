@@ -21,6 +21,11 @@ value is written to the column whose header equals that name.
 Data starts at row 2 and is kept in reverse chronological order: the newest
 sample is row 2, the next newest is row 3, and so on.
 
+The header row is right-aligned, and column A is wide enough to show the whole
+date-time without truncation. Both are applied by the script on every write,
+so a sheet that starts empty ends up looking the same as one that has been in
+use for weeks.
+
 The script writes to the spreadsheet's first sheet. Which sheet a browser
 last had open is not part of the contract, so the target does not depend on
 it.

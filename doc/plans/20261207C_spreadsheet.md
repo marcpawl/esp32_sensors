@@ -213,7 +213,9 @@ and the existing gates pass unchanged.
       `Date` built from `timestamp * 1000` in column A, the value or `''` for
       each header;
     - apply `TIME_FORMAT` to A2:A and `VALUE_FORMAT` to the rest of the
-      written range, so a later manual edit cannot inherit General format.
+      written range, so a later manual edit cannot inherit General format;
+    - right-align the header row and set column A to 160 px, which is what
+      the scratch run asked for once it could see the sheet.
   - Keep every range computed from the header list, never hard-coded to
     columns A and B.
 
@@ -345,6 +347,17 @@ section.
 the two URLs.
 
 ## Deviations
+
+### Scratch run — header alignment and column width
+
+- **What changed:** `applyFormats_` now right-aligns the header row and sets
+  column A to 160 px; the plan only asked for number formats.
+- **Why:** the first real sheet showed a left-aligned header and a timestamp
+  column too narrow to read. Sheets has no auto-fit callable from Apps Script,
+  so the width is explicit, and putting both in the script means a fresh sheet
+  is never wrong.
+- **Resolved:** accepted; `doc/spreadsheet.md` states both rules, and the
+  redeploy reuses the same deployment so the URL is unchanged.
 
 ### Scratch run — the web app does not use error status codes
 

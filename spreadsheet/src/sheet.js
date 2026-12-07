@@ -11,6 +11,9 @@
 /** Time-zone spellings that mean UTC. */
 const UTC_TIME_ZONES = ['Etc/UTC', 'UTC', 'GMT', 'Etc/GMT'];
 
+/** Width in pixels that shows a whole `yyyy-mm-dd hh:mm:ss` timestamp. */
+const TIMESTAMP_COLUMN_WIDTH = 160;
+
 /**
  * Reject a sheet whose time zone is not UTC.
  *
@@ -93,7 +96,8 @@ function readTimestamps_(sheet) {
 }
 
 /**
- * Apply the two column formats to every used row.
+ * Apply the presentation rules: both column formats, a right-aligned header,
+ * and a timestamp column wide enough for the whole date-time.
  *
  * Applied after the write, over the whole used range, so a later manual edit
  * inherits the format instead of reverting the column to General.
@@ -108,6 +112,8 @@ function applyFormats_(sheet, headers) {
     sheet.getRange(1, 2, rows, headers.length - 1)
         .setNumberFormat(VALUE_FORMAT);
   }
+  sheet.getRange(1, 1, 1, headers.length).setHorizontalAlignment('right');
+  sheet.setColumnWidth(1, TIMESTAMP_COLUMN_WIDTH);
 }
 
 /**
