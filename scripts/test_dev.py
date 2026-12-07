@@ -575,6 +575,147 @@ class ClaspCredentialsTests(unittest.TestCase):
         ensured.assert_called_once_with()
 
 
+class UpdateSpreadsheetCommandTests(unittest.TestCase):
+    """`update spreadsheet` deploys without naming a project in the repo."""
+
+    PROJECT = "1qcSRstS8Gvb1rCN65vjkEjw_ME8p7iOkIxvn1Wad_oun63oA0AnYI07t"
+    DEPLOYMENT = (
+        "AKfycbyH7vjP-_Ns_7zuIwvk0lvaihIUHBo__IhzDFVzn4KAD1hGsRv8iwk"
+        "ClOjbynYsWJbAig"
+    )
+
+    def test_the_phrase_is_registered_and_discoverable(self):
+        self.assertIn("update", dev.COMMANDS)
+        self.assertEqual(
+            dev.NESTED_COMPLETIONS[("update",)], ("spreadsheet",)
+        )
+        self.assertEqual(
+            dev.NESTED_COMPLETIONS[("update", "spreadsheet")],
+            ("actions", "login"),
+        )
+
+    def test_accepts_a_project_id(self):
+        self.assertTrue(dev._spreadsheet_project_id_valid(self.PROJECT))
+        self.assertTrue(dev._spreadsheet_project_id_valid("abc1234567"))
+
+    def test_rejects_a_url_an_empty_string_and_a_short_token(self):
+        for value in (
+            "https://script.google.com/home/projects/x/edit",
+            "",
+            "short",
+            "has space",
+            "semi;colon",
+        ):
+            self.assertFalse(
+                dev._spreadsheet_project_id_valid(value), value
+            )
+
+    def test_builds_the_exec_url_from_a_deployment_id(self):
+        self.assertEqual(
+            dev._spreadsheet_deployment_url(self.DEPLOYMENT),
+            "https://script.google.com/macros/s/"
+            f"{self.DEPLOYMENT}/exec",
+        )
+
+    def test_finds_the_published_deployment_and_skips_head(self):
+        listing = (
+            "Found 2 deployments.\n"
+            "- AKfycbzHEADalias @HEAD \n"
+            f"- {self.DEPLOYMENT} @6 - dev.py deploy\n"
+        )
+        self.assertEqual(
+            dev._spreadsheet_deployment_id(listing), self.DEPLOYMENT
+        )
+
+    def test_reports_no_deployment_when_only_head_exists(self):
+        listing = "Found 1 deployments.\n- AKfycbzHEADalias @HEAD \n"
+        self.assertIsNone(dev._spreadsheet_deployment_id(listing))
+
+    def test_the_binding_names_the_project_and_the_root(self):
+        binding = json.loads(dev._spreadsheet_binding(self.PROJECT))
+        self.assertEqual(binding, {"scriptId": self.PROJECT, "rootDir": "."})
+
+    def test_connectivity_requires_the_json_body_not_the_status(self):
+        def urlopen(_url, timeout=None):
+            return _FakeResponse('{"ok":true}')
+
+        with mock.patch.object(dev.urllib.request, "urlopen", urlopen):
+            self.assertEqual(
+                dev._spreadsheet_connectivity("https://example/exec"),
+                (True, '{"ok":true}'),
+            )
+
+    def test_connectivity_fails_on_the_html_error_page(self):
+        def urlopen(_url, timeout=None):
+            return _FakeResponse("<html>Error: bad</html>")
+
+        with mock.patch.object(dev.urllib.request, "urlopen", urlopen):
+            ok, body = dev._spreadsheet_connectivity("https://example/exec")
+        self.assertFalse(ok)
+        self.assertIn("Error", body)
+
+    def test_a_bad_project_id_never_starts_a_container(self):
+        err = io.StringIO()
+        with mock.patch.object(dev, "change_to_container") as hop, \
+                redirect_stderr(err):
+            self.assertEqual(dev.cmd_update_spreadsheet_actions("nope"), 1)
+        hop.assert_not_called()
+        self.assertIn("project ID", err.getvalue())
+
+    def test_dry_run_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(dev, "SPREADSHEET_DIR", Path(tmp)), \
+                mock.patch.object(dev, "change_to_container"), \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(
+                dev.cmd_update_spreadsheet_actions(
+                    self.PROJECT, dry_run=True), 0)
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+        self.assertIn("clasp update-deployment", out.getvalue())
+
+    def test_an_existing_deployment_is_updated_not_recreated(self):
+        calls = []
+
+        def capture(cmd, label, cwd=None):
+            calls.append((label, cmd))
+            if label == "list-deployments":
+                return 0, [f"- {self.DEPLOYMENT} @6 - dev.py deploy"]
+            return 0, [f"Redeployed {self.DEPLOYMENT} @7"]
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(dev, "SPREADSHEET_DIR", Path(tmp)), \
+                mock.patch.object(dev, "change_to_container"), \
+                mock.patch.object(dev, "run", return_value=0), \
+                mock.patch.object(dev, "_capture", side_effect=capture), \
+                mock.patch.object(
+                    dev, "_spreadsheet_connectivity",
+                    return_value=(True, '{"ok":true}')), \
+                redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(
+                dev.cmd_update_spreadsheet_actions(self.PROJECT), 0)
+        labels = [label for label, _ in calls]
+        self.assertIn("update-deployment", labels)
+        self.assertNotIn("create-deployment", labels)
+        self.assertIn("Connectivity: ok", out.getvalue())
+        self.assertIn("GET  https://script.google.com", out.getvalue())
+
+
+class _FakeResponse:
+    """Minimal stand-in for the object `urlopen` returns."""
+
+    def __init__(self, body: str):
+        self._body = body.encode("utf-8")
+
+    def read(self) -> bytes:
+        return self._body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        return False
+
+
 class QcCommandTests(unittest.TestCase):
     """`qc` runs the local quality gate over the whole tree, in order."""
 

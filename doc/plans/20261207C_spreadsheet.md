@@ -242,12 +242,12 @@ and the full contract is exercised again in bucket 6.
 
 ### 4. `dev.py update spreadsheet ...`
 
-- [ ] Add the nested subcommands.
+- [x] Add the nested subcommands.
   - `update` -> `spreadsheet` -> `login` and `actions <project-id>`, plus the
     `NESTED_COMPLETIONS` entries so bash completion walks the phrase.
   - `actions` takes `--dry-run`, which reports the steps without pushing.
 
-- [ ] Add `spreadsheet/oauth-client.json`, the shared desktop OAuth client.
+- [x] Add `spreadsheet/oauth-client.json`, the shared desktop OAuth client.
   - The repository owner supplies the file from the Google Cloud console; the
     implementation cannot create it. It is not a confidential secret for an
     installed app, which is why it is committed.
@@ -256,20 +256,20 @@ and the full contract is exercised again in bucket 6.
   - Add `spreadsheet/.clasp.json` to `.gitignore`, along with any deployment
     output file, if the pinned `clasp` needs one.
 
-- [ ] Persist the `clasp` token.
+- [x] Persist the `clasp` token.
   - Add `${HOME}/.cache/esp32dev/clasprc.json:/home/dev/.clasprc.json` to
     `docker/docker-compose.yml`, and create the host file when it is missing,
     the way the VS Code server cache is created.
   - Document that a container running with a different uid has `HOME=/tmp`, so
     the token is then per container.
 
-- [ ] Implement `cmd_update_spreadsheet_login()`.
+- [x] Implement `cmd_update_spreadsheet_login()`.
   - Check `clasp` and the client file exist, then run
     `clasp login --no-localhost --creds oauth-client.json` in the container, so
     the copy-and-paste flow works without a forwarded port.
   - Print the URL it expects the user to open and where the token is stored.
 
-- [ ] Implement `cmd_update_spreadsheet_actions(project_id, dry_run)`.
+- [x] Implement `cmd_update_spreadsheet_actions(project_id, dry_run)`.
   - Validate the ID with a pure helper, `^[A-Za-z0-9_-]{10,}$`.
   - In `spreadsheet/`, run `clasp push --force` and `clasp create-version`;
     write a project-scoped `.clasp.json` at run time if the pinned `clasp` has
@@ -299,7 +299,7 @@ and the full contract is exercised again in bucket 6.
   - Print the script editor URL for the project, so a failed deploy is one
     click from the fix.
 
-- [ ] Cover the pure helpers and the parser in `scripts/dev.py` tests
+- [x] Cover the pure helpers and the parser in `scripts/dev.py` tests
       (`test_dev.py`): ID validation, URL extraction, the compose command line,
       and that `update spreadsheet --help` lists both phrases.
 
@@ -347,6 +347,19 @@ section.
 the two URLs.
 
 ## Deviations
+
+### Bucket 4 — one version per run, and a run-time binding
+
+- **What changed:** `actions` no longer runs `clasp create-version`. It uses a
+  run-time `spreadsheet/.clasp.json` rather than a `--project` flag, and
+  `spreadsheet/oauth-client.json` stays untracked.
+- **Why:** `update-deployment` creates a version of its own, so the explicit
+  step produced two versions per run, the first of them orphaned. A
+  `.clasp.json` is the form clasp 3.4.1 is known to honour here; the
+  `--project` fallback was never needed. The owner's client is a real
+  credential and committing it should not happen as a side effect.
+- **Resolved:** the deployment moved from `@6` to `@7` with one new version.
+  Committing the OAuth client remains an explicit decision.
 
 ### Scratch run — header alignment and column width
 
