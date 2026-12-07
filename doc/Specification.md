@@ -671,62 +671,9 @@ verbatim from the previous boot.
 
 ## 9. Payload Format
 
-### 9.1 Batched Upload (N ≥ 1)
+The samples are posted to a Google spreadsheet described in
+[spreadsheet.md](spreadsheet.md)
 
-```json
-{
-  "device": "esp32-thermo",
-  "unit": "C",
-  "batt_unit": "mV",
-  "batch_size": 24,
-  "samples": [
-    { "age_s": 82800, "batt_mv": 3712, "outside": 12.4, "greenhouse": 24.1, "water_tank": 18.7 },
-    { "age_s": 79200, "batt_mv": 3708, "outside": 12.6, "greenhouse": 24.3, "water_tank": 18.6 },
-    { "age_s":     0, "batt_mv": 3745, "outside": 13.1, "greenhouse": 24.5, "water_tank": 18.5 }
-  ]
-}
-```
-
-- `batt_unit: "mV"` — battery voltage integer millivolts.
-- Temperatures: one decimal, round-half-away-from-zero (§9.3).
-- Keys are friendly names from the mapping.
-- Missing sensor → `null`.
-
-### 9.2 Google Sheets Column Layout
-
-| Col | Field | Source | Format |
-|---|---|---|---|
-| A | UTC date-time | `receive_time − age_s` | `yyyy-mm-dd hh:mm:ss` UTC |
-| **B** | **Battery voltage (mV)** | `batt_mv` | integer |
-| C | Thermometer 1 | first named sensor | one decimal, °C |
-| D | Thermometer 2 | second named sensor | one decimal, °C |
-| E | Thermometer 3 | third named sensor | one decimal, °C |
-
-### 9.3 Temperature Serialization
-
-- Internal: °C × 100 (int16).
-- Output: one decimal, **round-half-away-from-zero**:
-
-```
-sign = (v < 0) ? -1 : 1
-a    = abs(v)
-q    = a / 10
-r    = a % 10
-if (r >= 5) q += 1
-result = sign * q
-```
-
-- Emit as `%.1f` JSON numbers so `24.0` retains its trailing zero.
-
-### 9.4 Spreadsheet Receiver Action
-
-For each sample:
-
-```
-sample_time    = receive_time − age_s      → column A (UTC)
-battery_mv     = batt_mv                   → column B
-temp_1..temp_N = named sensor values       → columns C…
-```
 
 ---
 
@@ -798,8 +745,6 @@ Panel ≈ 8 / 0.504 / 3 ≈ 5.3 mW
    confirm.
 10. ~~Divider gating~~ — **resolved: gating recommended; configurable flag
     default false.** Confirm MOSFET in hardware.
-11. **Sensor column order** — spreadsheet columns C… assigned in mapping-table
-    order; confirm stable.
 12. **Battery voltage in `/scan`** — raw mV only, or add derived percentage?
 13. **Absolute scheduling** — track `next_sample_at` in RTC to avoid
     drift? **Recommendation: yes.**

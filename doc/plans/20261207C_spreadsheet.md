@@ -1,0 +1,299 @@
+# Spreadsheet receiver: Apps Script, deployment, and docs
+
+## Goal
+
+Turn a Google Sheet into the device's data store through an Apps Script web app
+whose contract is defined in `doc/spreadsheet.md`, and add the `dev.py`
+commands that deploy it to a script project the caller names, so no deployment
+identifier is ever committed.
+
+## Core decision
+
+The script, not its callers, owns the sheet contract: it validates a whole
+batch before writing, sorts it newest first, ignores duplicate timestamps,
+creates columns for new names, and fails loudly (HTTP 500) instead of
+repairing bad input. The script project ID is supplied per run, because
+Google exposes no API to find a bound project from its spreadsheet and a
+committed ID would let one user's deploy overwrite another's sheet.
+
+## Scope
+
+In scope:
+
+- The Apps Script in `spreadsheet/`, with pure logic that runs under Node.
+- Node and `clasp` in the dev image, and a rebuilt, republished image tag.
+- `dev.py update spreadsheet login` and `dev.py update spreadsheet actions`.
+- `doc/spreadsheet.md`, the `Specification.md` reference to it, and the
+  developer setup notes.
+
+Out of scope:
+
+- Firmware changes. The device still sends `age_s`, not epoch seconds, and
+  naming its readings is a separate plan.
+- Changing the sheet by hand, or migrating data between sheets.
+- Any credential in the repository other than the shared, non-confidential
+  desktop OAuth client described in bucket 4.
+
+## Background
+
+### Existing documents
+
+- `doc/spreadsheet.md` — the receiver contract, written before this plan.
+- `doc/Specification.md` §9 is now a pointer to it; the old payload example,
+  column table, and receiver action are gone.
+
+### Why the sensors are a list
+
+A batch names its readings in a list of `name`/`value` objects, not an object,
+because a column's position is decided by the order a name is first seen, and
+member order carries no meaning in a JSON object. A list makes the order
+explicit, and it lets a firmware payload builder keep the observation order
+without relying on a JSON library's map ordering.
+
+### Why a bound project is not discoverable
+
+Apps Script has no API that maps a spreadsheet to its bound script project, and
+the Drive query `'<fileId>' in parents` with the script MIME type fails for
+bound projects. `clasp` needs the project ID, so the caller supplies it: it is
+in the editor URL, `script.google.com/home/projects/<id>`.
+
+### Why the container needs Node
+
+`clasp` is a Node CLI and the pinned image has no Node. The logic tests use
+Node's built-in runner, so the same dependency serves both.
+
+### Sheet time zone
+
+Sheets renders a date-time value in the *sheet's* time zone. Apps Script cannot
+set it, so the script checks `Spreadsheet.getSpreadsheetTimeZone()` and throws
+when it is not UTC, naming `File > Settings > Time zone`. Accept `Etc/UTC`,
+`UTC`, `GMT`, and `Etc/GMT` as UTC.
+
+### Concurrency
+
+`LockService.getScriptLock()` serialises executions of one script. A POST takes
+the lock with a 30 s timeout before reading column A, so two simultaneous
+POSTs cannot both conclude that a timestamp is new. A lock timeout is an error.
+
+## Setup
+
+- [x] Cut `devpy/spreadsheet` from `v0.1`.
+- [x] Write `doc/spreadsheet.md` with the contract.
+- [x] Trim `Specification.md` §9 to a pointer at it, and remove open question
+      11, which the contract answers.
+
+## Buckets
+
+### 1. Node and `clasp` in the dev image
+
+- [ ] Update `docker/Dockerfile`.
+  - Install `nodejs` and `npm` with the existing `apt-get` block. Check the
+    version the base image's apt provides; if it is below 20, add NodeSource's
+    20.x repository with a pinned setup script instead.
+  - `npm install -g @google/clasp@<exact version>` with the version pinned, not
+    a range, then remove the npm cache in the same layer.
+  - Add both to the comment block that lists the project tooling.
+- [ ] Rebuild and publish the image.
+  - Bump `image:` in `docker/docker-compose.yml` to
+    `marcpawl/esp-idf:20261207`.
+  - Rebuild with `docker compose build`, push the tag, and update every
+    document that names the image tag.
+- [ ] Confirm a fresh container reports a Node version of 20 or newer,
+      `clasp --version`, and `node --test --help`.
+
+**Done when:** a pulled container built from the new image runs both commands,
+and the existing gates pass unchanged.
+
+### 2. Pure logic and Node tests
+
+- [ ] Add `spreadsheet/src/logic.js` with no Google dependency.
+  - Constants: `TIMESTAMP_KEY = 'timestamp'`, `CHIP_KEY = 'chip'`,
+    `TIME_FORMAT = 'yyyy-mm-dd hh:mm:ss'`, `VALUE_FORMAT = '0.0'`.
+  - `parsePayload(text)` returns
+    `{samples: [{timestamp, sensors: [{name, value}]}]}`.
+    - Reject text that is not JSON, an object without a `samples` array, and an
+      empty array, each with a message naming the fault.
+    - `timestamp` must be an integer number of seconds; reject a string, a
+      float, and a missing value.
+    - `sensors` must be an array when present; a missing or empty array means a
+      sample with no values.
+    - A name must be a non-empty string with at least one non-whitespace
+      character, must not be `timestamp`, and must not repeat within one
+      sample.
+    - A value must be a finite number or a numeric string; store it as a
+      number. Reject `null`, booleans, and non-numeric strings.
+    - Preserve the order of the pairs in each sample.
+  - `planWrite(headers, existingTimestamps, samples)` is pure and returns
+    `{headers, rows, skipped}`.
+    - `headers` is the full header row after any appends; an empty input means
+      the bootstrap headers `['timestamp', 'chip']`.
+    - A new name is appended after the last non-empty header cell, in the order
+      it first appears while walking the batch, sample by sample and pair by
+      pair.
+    - `rows` is newest first, regardless of the order received, and each row
+      maps each name that sample carries to its value, leaving an unmentioned
+      name absent.
+    - A sample whose timestamp is in `existingTimestamps` is counted in
+      `skipped` and omitted; duplicate timestamps later in the batch are
+      skipped too.
+    - `existingTimestamps` is a `Set` of integer seconds.
+  - Export only when `module` exists, so the same file runs as an Apps Script
+    file:
+
+    ```js
+    if (typeof module !== 'undefined') {
+      module.exports = { parsePayload, planWrite, /* ... */ };
+    }
+    ```
+
+- [ ] Add `spreadsheet/test/logic.test.js` using `node:test` and
+      `node:assert/strict`, covering at least:
+  - a valid body with several samples;
+  - numeric strings coerced to numbers;
+  - each rejection listed above;
+  - an empty sheet bootstrapping `timestamp`, `chip`;
+  - a new name appended after the last filled header;
+  - a missing name leaving that sample's value absent;
+  - a name repeated within one sample rejected;
+  - unsorted input producing newest-first rows;
+  - a timestamp already in the sheet, and one repeated inside the batch.
+
+- [ ] Add `dev.py test-spreadsheet`.
+  - Run `node --test test` in `spreadsheet/` inside the container, through the
+    existing `compose_run` helper.
+  - Register it in `COMMANDS`, give it a one-line docstring, and add it to the
+    bash completion if the script enumerates commands separately.
+  - Call it from `qc` after the host suites.
+
+**Done when:** `dev.py test-spreadsheet` passes, and removing a rule from
+`logic.js` makes the matching case fail.
+
+### 3. Sheet I/O and the web app handlers
+
+- [ ] Add `spreadsheet/appsscript.json`.
+  - `runtimeVersion: "V8"`, `timeZone: "Etc/UTC"`,
+    `exceptionLogging: "STACKDRIVER"`.
+  - Web app: `executeAs: "USER_DEPLOYING"`. Do not rely on an `access` value in
+    the manifest; deployment access is set in the UI and verified in bucket 4.
+
+- [ ] Add `spreadsheet/src/sheet.js`, the only file that touches `Spreadsheet`.
+  - `assertUtc_(spreadsheet)` throws when the sheet's time zone is not one of
+    the accepted UTC spellings, naming the setting to change.
+  - `readHeaders_(sheet)` returns the header row up to the last non-empty cell.
+  - `readTimestamps_(sheet)` returns a `Set` of integer seconds, converting
+    each date-time value in column A with `Math.floor(date.getTime() / 1000)`.
+  - `applyPlan_(sheet, plan)`, in this order:
+    - append headers with `setValue` and apply `VALUE_FORMAT` to their data
+      columns, `TIME_FORMAT` to the timestamp column;
+    - insert `plan.rows.length` rows at row 2 with `insertRowsBefore`;
+    - write each row with one `setValues` call at A2: a `Date` built from
+      `timestamp * 1000` in column A, the value or `''` for each header;
+    - apply `TIME_FORMAT` to A2:A and `VALUE_FORMAT` to the rest of the
+      written range, so a later manual edit cannot inherit General format.
+  - Keep every range computed from the header list, never hard-coded to
+    columns A and B.
+
+- [ ] Add `spreadsheet/src/main.js`.
+  - `doGet` returns `ContentService.createTextOutput('{"ok":true}')` with
+    `MimeType.JSON`.
+  - `doPost(e)`: take the script lock with a 30 s timeout, run
+    `parsePayload`, the two reads, `planWrite`, and `applyPlan_`, release the
+    lock in `finally`, and return the same body as `doGet`.
+  - Never catch an error: an uncaught throw is the documented 500.
+
+- [ ] Add `spreadsheet/.claspignore` excluding `test/**`, so the test file is
+      never pushed to the script project.
+
+**Done when:** `clasp push` accepts the project without warnings, the editor
+shows no syntax errors, and a single POST against a scratch sheet produces the
+layout in `doc/spreadsheet.md`.
+
+### 4. `dev.py update spreadsheet ...`
+
+- [ ] Add the nested subcommands.
+  - `update` -> `spreadsheet` -> `login` and `actions <project-id>`, plus the
+    `NESTED_COMPLETIONS` entries so bash completion walks the phrase.
+  - `actions` takes `--dry-run`, which reports the steps without pushing.
+
+- [ ] Add `spreadsheet/oauth-client.json`, the shared desktop OAuth client.
+  - The repository owner supplies the file from the Google Cloud console; the
+    implementation cannot create it. It is not a confidential secret for an
+    installed app, which is why it is committed.
+  - The Apps Script API must be enabled on that Cloud project; `login` fails
+    with a message naming that switch when it is not.
+  - Add `spreadsheet/.clasp.json` to `.gitignore`, along with any deployment
+    output file, if the pinned `clasp` needs one.
+
+- [ ] Persist the `clasp` token.
+  - Add `${HOME}/.cache/esp32dev/clasprc.json:/home/dev/.clasprc.json` to
+    `docker/docker-compose.yml`, and create the host file when it is missing,
+    the way the VS Code server cache is created.
+  - Document that a container running with a different uid has `HOME=/tmp`, so
+    the token is then per container.
+
+- [ ] Implement `cmd_update_spreadsheet_login()`.
+  - Check `clasp` and the client file exist, then run
+    `clasp login --no-localhost --creds oauth-client.json` in the container, so
+    the copy-and-paste flow works without a forwarded port.
+  - Print the URL it expects the user to open and where the token is stored.
+
+- [ ] Implement `cmd_update_spreadsheet_actions(project_id, dry_run)`.
+  - Validate the ID with a pure helper, `^[A-Za-z0-9_-]{10,}$`.
+  - In `spreadsheet/`, run `clasp push --force`, `clasp create-version`, and
+    `clasp create-deployment`; write a project-scoped `.clasp.json` at run time
+    if the pinned `clasp` has no `--project` option. Record in `## Deviations`
+    which of the two was used.
+  - Extract the `/exec` URL with a pure helper that matches
+    `https://script.google.com/macros/s/[A-Za-z0-9_-]+/exec`, from the
+    deployment output.
+  - Print, on separate lines, `GET <url>` and `POST <url>`, then GET the URL.
+    - Body `{"ok":true}` and status 200 is success; print `Connectivity: ok`.
+    - An HTML body, a redirect to `accounts.google.com`, or a non-200 status
+      is an error whose message names `Deploy > Manage deployments > Who has
+      access: Anyone`.
+  - Print the script editor URL for the project, so a failed deploy is one
+    click from the fix.
+
+- [ ] Cover the pure helpers and the parser in `scripts/dev.py` tests
+      (`test_dev.py`): ID validation, URL extraction, the compose command line,
+      and that `update spreadsheet --help` lists both phrases.
+
+**Done when:** `dev.py self-check`, `dev.py pycodestyle` and `--help` pass, and
+a real run prints both URLs and a successful connectivity line.
+
+### 5. Documentation
+
+- [ ] Add a "Google Sheets receiver" section to `doc/Developer.md`.
+  - One-time setup: the committed OAuth client, enabling the Apps Script API,
+    creating the bound project from the sheet, `login`, then `actions`.
+  - The sheet's time zone must be UTC.
+  - After the first deploy, set `Who has access: Anyone` on the deployment.
+  - Copy the printed POST URL into the firmware configuration.
+  - `dev.py test-spreadsheet` for the logic, which needs no Google account.
+- [ ] Update `docker/AGENTS.md` and any image-tag reference for the new tag and
+      the added tooling.
+- [ ] Re-read `doc/spreadsheet.md` against the implementation and correct it.
+
+**Done when:** the markdown gate passes, no document promises something the
+code does not do, and a developer who has never deployed can follow the
+section.
+
+### 6. Live verification and archive
+
+- [ ] Run the contract against a scratch sheet and record the result in this
+      plan:
+  - empty sheet, first POST creates A and B and formats them;
+  - GET returns `{"ok":true}`;
+  - a repeated timestamp writes no row;
+  - a new name appends a column, in first-seen order;
+  - a sample missing a name leaves that cell blank;
+  - unsorted samples land newest first;
+  - invalid JSON, a blank name, a name repeated in one sample, and a
+    non-integer timestamp each return 500 and write nothing;
+  - a sheet whose time zone is not UTC returns 500 with the setting named.
+- [ ] Move this plan to `doc/plans/archive/` once every bucket is ticked.
+
+**Done when:** every case above behaves as written, and the firmware team has
+the two URLs.
+
+## Deviations

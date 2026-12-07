@@ -1,0 +1,170 @@
+# Spreadsheet Receiver
+
+A Google sheet is the data store for the observed values. An Apps Script web
+app, published from the sheet itself, is the only backend: the device needs no
+credentials, because the deployment accepts anonymous GET and POST.
+
+The receiver URL is a configured value in the firmware. Only the sheet's owner
+needs Google credentials, and only in order to deploy the script.
+
+## Sheet layout
+
+Row 1 is the header row. Each header is a unique name, and a sample's named
+value is written to the column whose header equals that name.
+
+- Column A holds the timestamp of the reading, as a real date-time value whose
+  display format is `yyyy-mm-dd hh:mm:ss`, 24-hour.
+- Column B holds the reading named `chip`, number format `0.0`.
+- Columns C onwards hold the other readings, number format `0.0`, in the order
+  in which their names were first seen.
+
+Data starts at row 2 and is kept in reverse chronological order: the newest
+sample is row 2, the next newest is row 3, and so on.
+
+The sheet's time zone must be UTC (`File > Settings > Time zone`). The script
+refuses to write to a sheet in any other zone: Sheets renders a date-time in
+the sheet's own zone, so a non-UTC sheet would display a time that does not
+match the value stored.
+
+## Bootstrap
+
+The sheet may be entirely empty when the first POST arrives. The script then
+creates the header row with `timestamp` in A1 and `chip` in B1, applies both
+formats, and writes the sample. Columns C onwards are created only when a
+sample carries a name that is not already a header.
+
+## Actions
+
+One deployment URL answers both GET and POST and returns JSON through
+`ContentService`. Apps Script cannot choose an HTTP status code, so:
+
+- Success is `200` with `{"ok":true}`.
+- A rejected request is an uncaught exception, which Apps Script reports as
+  HTTP 500 with an HTML error page.
+
+### GET
+
+GET verifies that the sheet is reachable and that the deployment is public. It
+reads nothing and returns:
+
+```json
+{"ok":true}
+```
+
+Deployment access is not part of the script, so a GET that returns Google's
+HTML login page instead of this body means the deployment is not shared with
+anyone.
+
+### POST
+
+POST adds samples. The body is JSON carrying one or more of them:
+
+```json
+{
+  "samples": [
+    {
+      "timestamp": 1765065600,
+      "sensors": [
+        { "name": "chip", "value": "121.3" },
+        { "name": "outside", "value": 12.4 },
+        { "name": "greenhouse", "value": 24.1 }
+      ]
+    },
+    {
+      "timestamp": 1765058400,
+      "sensors": [
+        { "name": "chip", "value": "121.4" },
+        { "name": "outside", "value": 13.4 },
+        { "name": "greenhouse", "value": 20.1 }
+      ]
+    }
+  ]
+}
+```
+
+- `timestamp` is an integer number of seconds since the Unix epoch, UTC.
+- `sensors` is a list of `name`/`value` objects, in the order the readings
+  were observed. It is a list rather than an object because that order decides
+  where a new column goes, and the order of an object's members is not part of
+  its meaning.
+- A `name` may not appear twice in one sample.
+- A value is a finite number, or a string that parses as one; it is written as
+  a number so the column format applies.
+- A name may not be empty, or consist entirely of whitespace.
+- A name may be omitted from any sample; the corresponding cell is then left
+  blank.
+- `timestamp` is reserved: a name equal to it is an error, because it would
+  collide with column A.
+
+#### Order of operations
+
+1. Take the script lock, so two concurrent POSTs cannot both decide that a
+   timestamp is new.
+2. Parse and validate the whole body. Nothing is written unless every sample
+   is valid.
+3. Read the header row, and the set of timestamps already in column A.
+4. Sort the batch newest first, whatever order it arrived in.
+5. Drop every sample whose timestamp is already in the sheet, and every
+   duplicate later in the same batch.
+6. Append a header for each new name, after the last filled header cell,
+   in the order the names first appear across the batch.
+7. Insert the remaining samples at row 2, newest first, so the sheet stays in
+   reverse chronological order.
+
+#### Failures
+
+Each of these is an error, so the request returns 500 and writes nothing:
+
+- the body is not JSON, or has no `samples` array, or an empty one;
+- a sample has no `timestamp`, or one that is not an integer;
+- a name is empty, all whitespace, or `timestamp`, or appears twice in one
+  sample;
+- a value is not numeric;
+- the sheet is not in the UTC time zone;
+- the script lock is not obtained within 30 seconds.
+
+## Code storage
+
+The script is stored in the repository under `spreadsheet/`, in the layout
+`clasp` expects:
+
+- `spreadsheet/appsscript.json` — the manifest, including the UTC script time
+  zone and the web-app entry point.
+- `spreadsheet/src/logic.js` — the pure decisions: validation, duplicate
+  detection, ordering, and the header and column plan.
+- `spreadsheet/src/sheet.js` — the sheet I/O that applies a plan.
+- `spreadsheet/src/main.js` — `doGet` and `doPost`, the lock, and the JSON
+  response.
+- `spreadsheet/test/logic.test.js` — Node's built-in test runner over
+  `logic.js`, which has no Google dependency.
+
+`logic.js` is written so that it both runs as a plain Apps Script file and can
+be `require`d by the tests: it declares functions at the top level and exports
+them only when `module` exists.
+
+## Deployment
+
+A container-bound Apps Script project cannot be found from its spreadsheet's
+ID: Google exposes no API for that relation, and the Drive query for it fails
+for bound projects. The project ID is therefore supplied by whoever deploys,
+never committed, so that one user's deployment cannot overwrite another's.
+
+The project is created once, by hand, from the sheet: `Extensions > Apps
+Script`. Its ID is in the editor URL, `script.google.com/home/projects/<id>`.
+
+Deployment is then done by `dev.py`, which reports the URLs to configure in
+the firmware:
+
+```
+dev.py update spreadsheet login
+dev.py update spreadsheet actions <project-id>
+```
+
+- `login` authenticates `clasp` once, with the repository's shared OAuth
+  client. The token is kept outside the repository.
+- `actions` pushes `spreadsheet/`, creates a version, deploys it, and prints
+  the GET and POST URLs plus the result of a GET, so a deployment that is not
+  shared with anyone fails immediately with the setting to change.
+
+Both commands run in the dev container, which is why the image carries Node
+and `clasp`. See `Developer.md` for the one-time setup.
