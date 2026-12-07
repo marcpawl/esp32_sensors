@@ -40,11 +40,19 @@ sample carries a name that is not already a header.
 ## Actions
 
 One deployment URL answers both GET and POST and returns JSON through
-`ContentService`. Apps Script cannot choose an HTTP status code, so:
+`ContentService`. Two Apps Script behaviours shape the contract:
 
-- Success is `200` with `{"ok":true}`.
-- A rejected request is an uncaught exception, which Apps Script reports as
-  HTTP 500 with an HTML error page.
+- A successful request is answered with a `302` to
+  `script.googleusercontent.com`, and the JSON body is on that redirect
+  target. A caller has to follow the redirect to read it.
+- A rejected request is answered with HTTP `200` and an HTML page, not with an
+  error status: Apps Script cannot set a status code, and an uncaught
+  exception does not produce a `500` here.
+
+So the only reliable success test is the body. A caller succeeds when it reads
+`{"ok":true}` as JSON, and treats anything else as a failure whatever the
+status says. The HTML page names the fault, for example
+`Error: sample 1 "chip": value must be a finite number`, which is what to log.
 
 ### GET
 
@@ -125,7 +133,7 @@ POST adds samples. The body is JSON carrying one or more of them:
 
 #### Failures
 
-Each of these is an error, so the request returns 500 and writes nothing:
+Each of these is an error, so the request is rejected and writes nothing:
 
 - the body is not JSON, or has no `samples` array, or an empty one;
 - a sample is not an object, has no `timestamp`, or has one that is not an

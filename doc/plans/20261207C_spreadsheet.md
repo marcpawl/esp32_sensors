@@ -11,10 +11,10 @@ identifier is ever committed.
 
 The script, not its callers, owns the sheet contract: it validates a whole
 batch before writing, sorts it newest first, ignores duplicate timestamps,
-creates columns for new names, and fails loudly (HTTP 500) instead of
-repairing bad input. The script project ID is supplied per run, because
-Google exposes no API to find a bound project from its spreadsheet and a
-committed ID would let one user's deploy overwrite another's sheet.
+creates columns for new names, and fails loudly with an HTML error page
+instead of repairing bad input. The script project ID is supplied per run,
+because Google exposes no API to find a bound project from its spreadsheet and
+a committed ID would let one user's deploy overwrite another's sheet.
 
 ## Scope
 
@@ -225,7 +225,8 @@ and the existing gates pass unchanged.
   - `doPost(e)` takes the script lock with a 30 s timeout, runs
     `parsePayload`, the two reads, `planWrite`, and `applyPlan_`, releases the
     lock in `finally`, and returns the same body as `doGet`.
-  - Never catch an error: an uncaught throw is the documented 500.
+  - Never catch an error: an uncaught throw is the documented rejection
+    (an HTML page with the message, not an error status).
 
 - [x] Add `spreadsheet/.claspignore` excluding `test/**`, `oauth-client.json`,
       and `*.md`. `clasp push` uploads everything else in `spreadsheet/`, so
@@ -285,11 +286,14 @@ and the full contract is exercised again in bucket 6.
     helper matching `https://script.google.com/macros/s/[A-Za-z0-9_-]+/exec`,
     and fail clearly if no deployment yields one.
   - Print, on separate lines, `GET <url>` and `POST <url>`, then GET the URL.
-    - Body `{"ok":true}` and status 200 is success; print `Connectivity: ok`.
+    - Follow the redirect and require the JSON body `{"ok":true}`; print
+      `Connectivity: ok`. Do not require status 200: a deployment answers
+      `302` to `script.googleusercontent.com`, and a rejection answers `200`
+      with an HTML page.
     - An HTML body, a redirect to `accounts.google.com`, or a non-200 status
       is an error whose message names `Deploy > Manage deployments > Who has
-      access: Anyone`. A `500` naming the sheet's time zone is reported with
-      `File > Settings > Time zone` as the fix.
+      access: Anyone`. A rejected body naming the sheet's time zone is
+      reported with `File > Settings > Time zone` as the fix.
   - Print the script editor URL for the project, so a failed deploy is one
     click from the fix.
 
@@ -331,8 +335,8 @@ section.
   - a sample missing a name leaves that cell blank;
   - unsorted samples land newest first;
   - invalid JSON, a blank name, a name repeated in one sample, and a
-    non-integer timestamp each return 500 and write nothing;
-  - a sheet whose time zone is not UTC returns 500 with the setting named,
+    non-integer timestamp each return an HTML error page and write nothing;
+  - a sheet whose time zone is not UTC is rejected with the setting named,
     and GET fails the same way;
   - running `actions` a second time leaves the `/exec` URL unchanged.
 - [ ] Move this plan to `doc/plans/archive/` once every bucket is ticked.
@@ -341,6 +345,20 @@ section.
 the two URLs.
 
 ## Deviations
+
+### Scratch run — the web app does not use error status codes
+
+- **What changed:** the contract said success is `200` and a rejected request
+  is HTTP `500`. Measured against the scratch deployment, success is a `302`
+  to `script.googleusercontent.com` whose target carries `{"ok":true}`, and a
+  rejection is HTTP `200` with an HTML page reading
+  `Error: sample 1 "chip": value must be a finite number`.
+- **Why:** Apps Script cannot set a status code, and an uncaught exception
+  from a web app is rendered as a `200` page rather than a `500`.
+- **Resolved:** `doc/spreadsheet.md` now makes the body the only success test
+  and says to follow the redirect; bucket 4 verifies the body, not the status;
+  bucket 6 checks for an HTML error page instead of a 500. The follow-on
+  firmware plan has to parse the body rather than trust the HTTP status.
 
 ### Bucket 4 (in progress) — token persistence landed early
 
