@@ -190,13 +190,13 @@ and the existing gates pass unchanged.
 
 ### 3. Sheet I/O and the web app handlers
 
-- [ ] Add `spreadsheet/appsscript.json`.
+- [x] Add `spreadsheet/appsscript.json`.
   - `runtimeVersion: "V8"`, `timeZone: "Etc/UTC"`,
     `exceptionLogging: "STACKDRIVER"`.
   - Web app: `executeAs: "USER_DEPLOYING"`. Do not rely on an `access` value in
     the manifest; deployment access is set in the UI and verified in bucket 4.
 
-- [ ] Add `spreadsheet/src/sheet.js`, the only file that touches `Spreadsheet`.
+- [x] Add `spreadsheet/src/sheet.js`, the only file that touches `Spreadsheet`.
   - `assertUtc_(spreadsheet)` throws when the sheet's time zone is not one of
     the accepted UTC spellings, naming the setting to change.
   - `readHeaders_(sheet)` returns the header row up to the last non-empty cell.
@@ -217,7 +217,7 @@ and the existing gates pass unchanged.
   - Keep every range computed from the header list, never hard-coded to
     columns A and B.
 
-- [ ] Add `spreadsheet/src/main.js`.
+- [x] Add `spreadsheet/src/main.js`.
   - Both handlers open the active spreadsheet and call `assertUtc_` first, so
     GET fails on a non-UTC sheet just as POST does. GET never writes.
   - `doGet` then returns `ContentService.createTextOutput('{"ok":true}')` with
@@ -227,7 +227,7 @@ and the existing gates pass unchanged.
     lock in `finally`, and returns the same body as `doGet`.
   - Never catch an error: an uncaught throw is the documented 500.
 
-- [ ] Add `spreadsheet/.claspignore` excluding `test/**`, `oauth-client.json`,
+- [x] Add `spreadsheet/.claspignore` excluding `test/**`, `oauth-client.json`,
       and `*.md`. `clasp push` uploads everything else in `spreadsheet/`, so
       the OAuth client must be named explicitly; leaving it out would copy it
       into the script project.
@@ -341,6 +341,30 @@ section.
 the two URLs.
 
 ## Deviations
+
+### Bucket 3 — the target sheet and the manifest's access value
+
+- **What changed:** the script writes to the spreadsheet's first sheet, not
+  the active one, and `doc/spreadsheet.md` now says so. `appsscript.json`
+  also carries `webapp.access: ANYONE_ANONYMOUS`, although the plan said not
+  to rely on a manifest value.
+- **Why:** the active sheet is whatever the owner last viewed, so writing
+  there would make the target drift; the first sheet is deterministic. The
+  manifest value may save a manual step when `clasp` creates the deployment,
+  and bucket 4 still verifies access with a GET either way.
+- **Resolved:** accepted; the manifest's value is a convenience, not the
+  contract.
+
+### Bucket 3 — definition of done deferred
+
+- **What changed:** `clasp push` and a hand POST against a scratch sheet were
+  not run, because they need a script project and a login that belong to the
+  user.
+- **Why:** the bucket's DoD names a scratch script project supplied by the
+  user.
+- **Resolved:** the syntax of every script file is checked with `node
+  --check`, and the full contract is exercised in bucket 6, which is already
+  the user's run.
 
 ### Bucket 2 — cell layout and header validation
 

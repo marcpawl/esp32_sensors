@@ -21,6 +21,10 @@ value is written to the column whose header equals that name.
 Data starts at row 2 and is kept in reverse chronological order: the newest
 sample is row 2, the next newest is row 3, and so on.
 
+The script writes to the spreadsheet's first sheet. Which sheet a browser
+last had open is not part of the contract, so the target does not depend on
+it.
+
 The sheet's time zone must be UTC (`File > Settings > Time zone`). The script
 refuses to write to a sheet in any other zone: Sheets renders a date-time in
 the sheet's own zone, so a non-UTC sheet would display a time that does not
