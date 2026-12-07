@@ -113,15 +113,15 @@ build and the `hal_common` / `hal_stub` suites pass.
 
 ### 3. Quality gates
 
-- [ ] Run `./scripts/dev.py pycodestyle`.
-- [ ] Run `./scripts/dev.py format`.
-- [ ] Run `./scripts/dev.py format-check`.
-- [ ] Run `./scripts/dev.py build`.
-- [ ] Run `./scripts/dev.py build --analyzer`.
-- [ ] Run `./scripts/dev.py clang-tidy`.
-- [ ] Run `./scripts/dev.py test-linux`.
-- [ ] Run `./scripts/dev.py test-esp32 unit-tests/unit-tests-esp32` if the
-      board is attached; note it in the bucket result if it was skipped.
+- [x] Run `./scripts/dev.py pycodestyle`.
+- [x] Run `./scripts/dev.py format`.
+- [x] Run `./scripts/dev.py format-check`.
+- [x] Run `./scripts/dev.py build`.
+- [x] Run `./scripts/dev.py build --analyzer`.
+- [x] Run `./scripts/dev.py clang-tidy`.
+- [x] Run `./scripts/dev.py test-linux`.
+- [x] Run `./scripts/dev.py test-esp32 unit-tests/unit-tests-esp32`; a board
+      was attached, and the on-target suite passed.
 
 **Done when:** every available gate passes and no unrelated files changed.
 
