@@ -130,7 +130,7 @@ stub and their tests.
     >= 2s sleep then exit 0; the negative-duration case confirms abort. The
     espidfcpp wrapper contains no target-conditional deep-sleep logic.
 
-- [ ] **Bucket 2 — Switch `run_mode` to `espidfcpp::deep_sleep`.**
+- [x] **Bucket 2 — Switch `run_mode` to `espidfcpp::deep_sleep`.**
   - In `mcgowan/src/run_mode.cpp`, replace the call
     `board.deep_sleep_start(std::chrono::seconds{sleep_s});` with
     `thermo::espidfcpp::deep_sleep(std::chrono::seconds{sleep_s});` and add the

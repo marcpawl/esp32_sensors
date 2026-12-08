@@ -35,6 +35,7 @@
 #include "app_config_store.hpp"
 #include "battery_monitor.hpp"
 #include "constants.hpp"
+#include "espidfcpp/deep_sleep.hpp"
 #include "logic/limits.hpp"
 #include "logic/payload.hpp"
 #include "logic/rom_id.hpp"  // logic::rom_id_to_hex
@@ -250,10 +251,10 @@ template<hal::BoardLike Board>
     // §8: track absolute next sample time (drift avoidance).
     st.next_sample_at += sleep_s;
 
-    // §3.8: the board owns deep sleep, so this is the same call on the real
-    // board and on the stub (which records it and returns).
+    // §3.8: enter deep sleep for the interval (reboots on wake; on linux the
+    // stub exits the process).
     ESP_LOGI(kTag, "deep sleep for %u s", static_cast<unsigned>(sleep_s));
-    board.deep_sleep_start(std::chrono::seconds{sleep_s});
+    thermo::espidfcpp::deep_sleep(std::chrono::seconds{sleep_s});
 
     // Only reachable if sleep is disabled for debugging (§3.8): the cycle is
     // one wake's worth of work, so running it again is pointless.
