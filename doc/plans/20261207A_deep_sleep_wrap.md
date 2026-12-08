@@ -55,7 +55,7 @@ stub and their tests.
 
 ## Buckets
 
-- [ ] **Bucket 1 — Add `espidfcpp::deep_sleep` wrapper (shared impl) + hal_stub
+- [x] **Bucket 1 — Add `espidfcpp::deep_sleep` wrapper (shared impl) + hal_stub
   linux C API + tests.**
   - Add the linux deep-sleep C API to `hal_stub` (layer 2), mirroring ESP-IDF:
     - Add `components/hal/hal_stub/include/esp_sleep.h` with the minimal
@@ -186,4 +186,11 @@ stub and their tests.
 
 ## Deviations
 
-(none)
+- **Bucket 1 (build wiring):** Added a linux-only
+  `target_include_directories(... BEFORE PRIVATE ...)` in
+  `components/espidfcpp/libespidfcpp/CMakeLists.txt` so `hal_stub`'s mirrored
+  `esp_sleep.h` is found before ESP-IDF's real `esp_sleep.h`. The real header
+  exists on the linux target but includes a chip-only `hal/gpio_types.h` that is
+  not available there, which broke the build. The espidfcpp source still has no
+  target-conditional logic and uses the same `#include`/API call on both
+  targets; only the include search order was adjusted.

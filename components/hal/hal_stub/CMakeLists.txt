@@ -39,6 +39,7 @@ idf_component_register(
         "temperature_sensor_stub.cpp"
         ${WIFI_DRIVER_SOURCE}
         "board_stub.cpp"
+        "deep_sleep_stub.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES
@@ -59,6 +60,7 @@ idf_component_register(
 target_sources(${COMPONENT_LIB} PRIVATE
     "include/driver/gpio.h"
     "include/driver/temperature_sensor.h"
+    "include/esp_sleep.h"
     "include/esp_sntp.h"
     "include/esp_wifi.h"
     "include/esp_wifi_default.h"

@@ -35,6 +35,7 @@
 
 set(ESPIDFCPP_SRCS
     "src/chip_temperature.cpp"
+    "src/deep_sleep.cpp"
     "src/http_client.cpp"
     "src/http_server.cpp"
     "src/interrupt_handle.cpp"
@@ -93,10 +94,18 @@ idf_component_register(
         ${TSENS_DEPENDENCY}
 )
 
+if(IDF_TARGET STREQUAL "linux")
+    # hal_stub's mirrored esp_sleep.h must be found before ESP-IDF's header,
+    # which includes a chip-only hal/gpio_types.h on this linux target.
+    idf_component_get_property(hal_stub_dir hal_stub COMPONENT_DIR)
+    target_include_directories(${COMPONENT_LIB} BEFORE PRIVATE "${hal_stub_dir}/include")
+endif()
+
 # Headers are target sources so a CMake file-API client (CLion) attaches them
 # to this target; CMake adds no compile step for a header.
 target_sources(${COMPONENT_LIB} PRIVATE
     "include/espidfcpp/chip_temperature.hpp"
+    "include/espidfcpp/deep_sleep.hpp"
     "include/espidfcpp/gpio.hpp"
     "include/espidfcpp/handle.hpp"
     "include/espidfcpp/http_client.hpp"

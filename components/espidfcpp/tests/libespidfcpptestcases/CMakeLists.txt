@@ -33,6 +33,7 @@ set(test_srcs
 if(IDF_TARGET STREQUAL "linux")
     list(APPEND test_srcs
         "src/test_chip_temperature.cpp"
+        "src/test_deep_sleep.cpp"
         "src/test_http_client.cpp"
         "src/test_http_server.cpp"
         "src/test_ntp_client.cpp"
@@ -68,6 +69,7 @@ idf_component_register(
 # Headers are target sources so a CMake file-API client (CLion) attaches them
 # to this target; CMake adds no compile step for a header.
 target_sources(${COMPONENT_LIB} PRIVATE
+    "src/deep_sleep_assert_cases.hpp"
     "src/fake_esp_timer.hpp"
     "src/wifi_radio_assert_cases.hpp"
 )
@@ -113,4 +115,24 @@ if(IDF_TARGET STREQUAL "linux")
     thermo_enable_compiler_warnings(wifi_radio_assert)
     thermo_enable_ubsan(wifi_radio_assert)
     thermo_enable_asan(wifi_radio_assert)
+
+    # The Unity cases fork+exec this program to verify deep_sleep's linux
+    # simulation (sleep then exit 0) and its abort cases, without terminating
+    # the runner itself.
+    add_executable(deep_sleep_assert "src/test_deep_sleep_assert.cpp")
+    target_link_libraries(deep_sleep_assert PRIVATE
+        idf::libespidfcpp
+        idf::hal_stub
+        idf::libutilitytestcases
+    )
+    target_include_directories(deep_sleep_assert PRIVATE
+        "${CMAKE_CURRENT_LIST_DIR}/src"
+    )
+    set_target_properties(deep_sleep_assert PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+    )
+    thermo_enable_gcc_analyzer(deep_sleep_assert)
+    thermo_enable_compiler_warnings(deep_sleep_assert)
+    thermo_enable_ubsan(deep_sleep_assert)
+    thermo_enable_asan(deep_sleep_assert)
 endif()
