@@ -147,7 +147,7 @@ stub and their tests.
     `mcgowan/src/` (or `run_mode` code); `./scripts/dev.py build mcgowan` succeeds
     and the relevant host tests pass.
 
-- [ ] **Bucket 3 — Remove `deep_sleep_start` from the Board seam.**
+- [x] **Bucket 3 — Remove `deep_sleep_start` from the Board seam.**
   - Remove `deep_sleep_start` from the `BoardLike` concept in
     `components/hal/hal_common/include/hal/board_types.hpp` (and update the
     concept comment to reflect that deep sleep is no longer a board

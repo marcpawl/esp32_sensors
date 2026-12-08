@@ -9,9 +9,9 @@
 // aggregate-board header (`hal_board/board.hpp` or `hal_stub/board_stub.hpp`).
 //
 // The board owns the HAL devices it exposes (the 1-Wire bus) and carries no
-// behaviour of its own beyond delegating `init_all()` to them, plus deep sleep
-// (§3.8), which belongs to the board rather than to a peripheral because it
-// powers the whole board down.
+// behaviour of its own beyond delegating `init_all()` to them. It also reports
+// why the last wake happened (§3.8); deep sleep itself is provided by
+// `thermo::espidfcpp::deep_sleep()`.
 #pragma once
 
 // NOLINTBEGIN
@@ -19,8 +19,6 @@
 #include "esp_err.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
-
-#include <chrono>
 
 #include "hal/board_types.hpp"
 #include "hal/sleep_types.hpp"
@@ -58,15 +56,6 @@ class Board {
     [[nodiscard]] OneWire& one_wire() noexcept { return one_wire_; }
 
     [[nodiscard]] OneWire const& one_wire() const noexcept { return one_wire_; }
-
-    // Enters deep sleep for `duration` (§3.8): enables the RTC timer as the
-    // wake source and then sleeps, so the next boot happens `duration` later.
-    //
-    // Does not return: `esp_deep_sleep_start()` restarts the MCU, and this
-    // function is therefore `[[noreturn]]` here even though `BoardLike` can
-    // only require that it is callable (the stub must return). Callers may not
-    // rely on control coming back.
-    [[noreturn]] void deep_sleep_start(std::chrono::seconds duration) noexcept;
 
     // The wake sources that caused the last wake from sleep (§3.8), as the
     // ESP-IDF bitmap. Consulted on boot; a cold boot reports only

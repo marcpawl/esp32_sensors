@@ -5,9 +5,9 @@
 // These tests cover the *aggregate* contract — construction from `BoardPins`,
 // `init_all()`, that the accessor returns a live, usable device, that the
 // underlying stub controls (`set_sensors()`) remain reachable through the
-// board, and the board-wide deep sleep (§3.8). The device's own behaviour is
-// covered by its dedicated tests (test_hal_onewire.cpp); here we only verify
-// the wiring.
+// board, and the board-wide wake-cause reporting (§3.8). The device's own
+// behaviour is covered by its dedicated tests (test_hal_onewire.cpp); here we
+// only verify the wiring.
 //
 // They run on the ESP-IDF `linux` target with Unity and link the pin-free
 // `hal_stub` component (never `hal_board`). Every device is deterministic, so
@@ -17,7 +17,6 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
-#include <chrono>
 #include <concepts>
 #include <utility>
 
@@ -124,33 +123,6 @@ TEST_CASE("hal board: a fresh stub reports a cold boot, not a wake",
         woke_from(b.sleep_get_wakeup_causes(), WakeCause::kUndefined));
     TEST_ASSERT_FALSE(
         woke_from(b.sleep_get_wakeup_causes(), WakeCause::kTimer));
-    // Nothing has been asked for yet.
-    TEST_ASSERT_FALSE(b.last_deep_sleep().has_value());
-}
-
-TEST_CASE("hal board: deep_sleep_start() records the duration and returns",
-          "[hal_board]")
-{
-    BoardStub b = make_board();
-
-    // The stub returns (the hardware board does not), which is what makes the
-    // sleep/backoff decision host-testable.
-    b.deep_sleep_start(std::chrono::seconds{60});
-    TEST_ASSERT_TRUE(b.last_deep_sleep().has_value());
-    TEST_ASSERT_EQUAL(60, b.last_deep_sleep()->count());
-
-    // A later request overwrites the earlier one.
-    b.deep_sleep_start(std::chrono::seconds{3600});
-    TEST_ASSERT_TRUE(b.last_deep_sleep().has_value());
-    TEST_ASSERT_EQUAL(3600, b.last_deep_sleep()->count());
-
-    // Sleeping arms the wake the real board would see: it enables the RTC
-    // timer (§3.8), so the next boot reports a timer wake.
-    TEST_ASSERT_EQUAL_UINT32(wake_cause_bit(WakeCause::kTimer),
-                             b.sleep_get_wakeup_causes());
-    TEST_ASSERT_TRUE(woke_from(b.sleep_get_wakeup_causes(), WakeCause::kTimer));
-    TEST_ASSERT_FALSE(
-        woke_from(b.sleep_get_wakeup_causes(), WakeCause::kUndefined));
 }
 
 TEST_CASE("hal board: set_wakeup_causes() overrides the modelled wake",
@@ -176,11 +148,6 @@ TEST_CASE("hal board: set_wakeup_causes() overrides the modelled wake",
     TEST_ASSERT_TRUE(
         woke_from(b.sleep_get_wakeup_causes(), WakeCause::kUndefined));
 
-    // ...but sleeping again re-arms the timer wake the board would produce.
-    b.deep_sleep_start(std::chrono::seconds{5});
-    TEST_ASSERT_EQUAL_UINT32(wake_cause_bit(WakeCause::kTimer),
-                             b.sleep_get_wakeup_causes());
-
     b.set_wakeup_causes(0);
     TEST_ASSERT_EQUAL_UINT32(0, b.sleep_get_wakeup_causes());
 }
@@ -204,13 +171,6 @@ TEST_CASE("hal board: stub BoardStub models BoardLike", "[hal_board]")
     static_assert(thermo::hal::BoardLike<BoardStub>);
     // create() must return the same concrete type (part of the concept).
     static_assert(std::same_as<decltype(BoardStub::create(kPins)), BoardStub>);
-    // Deep sleep is part of the contract, so the concept covers it. The stub
-    // returns from it while the hardware board does not, which is why the
-    // concept only requires that the call is well-formed.
-    static_assert(
-        std::same_as<decltype(std::declval<BoardStub&>().deep_sleep_start(
-                         std::chrono::seconds{1})),
-                     void>);
     static_assert(std::same_as<decltype(std::declval<BoardStub const&>()
                                             .sleep_get_wakeup_causes()),
                                WakeCauses>);

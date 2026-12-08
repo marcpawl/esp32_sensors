@@ -18,8 +18,6 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
-#include <chrono>
-
 #include "hal/board_types.hpp"
 #include "hal/pin_map.hpp"
 #include "hal/sleep_types.hpp"
@@ -41,8 +39,6 @@ struct NotABoard {};
 // it; this type lets the concept tests check that the factory is required.
 struct BoardDeviceSet {
     esp_err_t init_all() noexcept { return ESP_OK; }
-
-    void deep_sleep_start(std::chrono::seconds /*duration*/) noexcept {}
 
     [[nodiscard]] WakeCauses sleep_get_wakeup_causes() const noexcept
     {
