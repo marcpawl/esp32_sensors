@@ -99,7 +99,7 @@ TEST_CASE("configuration data: an empty namespace reads the factory defaults",
     TEST_ASSERT_EQUAL_STRING("", data.wifi_.station_.password.data());
     TEST_ASSERT_EQUAL_STRING("time.nrc.ca",
                              data.connectivity_.ntp_host.c_str());
-    TEST_ASSERT_EQUAL_STRING("https://drive.google.com",
+    TEST_ASSERT_EQUAL_STRING(thermo::logic::kDefaultDestination,
                              data.connectivity_.destination.c_str());
 
     // The read must leave the namespace present and openable in Read mode.
@@ -135,7 +135,8 @@ TEST_CASE("configuration data: write and read round trip", "[configuration]")
     written.wifi_.access_point_.visibility = SsidVisibility::hidden;
     set_station_credentials(written, "HomeNetwork", "station1234");
     written.connectivity_.ntp_host = "pool.example.org";
-    written.connectivity_.destination = "https://example.org/upload";
+    written.connectivity_.destination =
+        "https://script.google.com/macros/s/ROUNDTRIP/exec";
     write_configuration_data(written);
 
     const auto read_back = read_configuration_data();
@@ -153,8 +154,9 @@ TEST_CASE("configuration data: write and read round trip", "[configuration]")
                              read_back.wifi_.station_.password.data());
     TEST_ASSERT_EQUAL_STRING("pool.example.org",
                              read_back.connectivity_.ntp_host.c_str());
-    TEST_ASSERT_EQUAL_STRING("https://example.org/upload",
-                             read_back.connectivity_.destination.c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "https://script.google.com/macros/s/ROUNDTRIP/exec",
+        read_back.connectivity_.destination.c_str());
 }
 
 TEST_CASE("configuration data: a second write replaces stored values",

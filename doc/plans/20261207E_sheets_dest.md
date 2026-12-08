@@ -72,7 +72,7 @@
 
 ## Buckets
 
-- [ ] **1. Sheets-only destination validation and default**
+- [x] **1. Sheets-only destination validation and default**
   - **Work:** Make destination validation Sheets-only. Accept an empty
     destination (means "not configured") and a non-empty destination only when
     it is an `https://script.google.com/.../exec` URL. Reject:
@@ -138,3 +138,15 @@
 - RUN-mode upload using the configured destination (later work).
 
 ## Deviations
+
+- **Bucket 1 — validation tolerance:** The bucket said a non-empty destination
+  must be an `https://script.google.com/.../exec` URL. The implementation
+  accepts an optional `?`/`#` suffix after `/exec` (the path must still end in
+  `/exec` once the suffix is removed). Why: the browser trims on save, but a
+  messy value already in NVS must not block saving an unrelated field, which
+  the agreed brief explicitly allows. Resolved in `valid_destination()` and its
+  tests.
+- **Bucket 1 — specification updated:** `doc/Specification.md` §5.1.1 and the
+  factory-default table now describe the Sheets-only destination and the
+  `DEPLOYMENT_ID` placeholder default. Why: the specification is the product
+  contract. Not called out in the bucket; recorded here.

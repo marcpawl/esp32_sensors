@@ -270,27 +270,39 @@ TEST_CASE("configuration validation: an empty or malformed NTP host fails",
     TEST_ASSERT_TRUE(validate_configuration(data).ok());
 }
 
-TEST_CASE("configuration validation: the destination must be an https URL",
+TEST_CASE("configuration validation: the destination is a Sheets /exec URL",
           "[configuration_validation]")
 {
+    // Empty means "not configured" and must be allowed to save.
     auto data = make_valid();
-    data.connectivity_.destination = "http://drive.google.com";
-    TEST_ASSERT_TRUE(has_error(validate_configuration(data),
-                               ConfigurationField::kDestination));
-
-    data = make_valid();
-    data.connectivity_.destination = "https://";
-    TEST_ASSERT_TRUE(has_error(validate_configuration(data),
-                               ConfigurationField::kDestination));
-
-    data = make_valid();
-    data.connectivity_.destination = "https://drive.google.com/a b";
-    TEST_ASSERT_TRUE(has_error(validate_configuration(data),
-                               ConfigurationField::kDestination));
-
-    data = make_valid();
-    data.connectivity_.destination = "https://drive.google.com/upload";
+    data.connectivity_.destination = "";
     TEST_ASSERT_TRUE(validate_configuration(data).ok());
+
+    data = make_valid();
+    data.connectivity_.destination =
+        "https://script.google.com/macros/s/DEPLOYMENT/exec";
+    TEST_ASSERT_TRUE(validate_configuration(data).ok());
+
+    // A query/fragment suffix is tolerated: the browser trims it on save, and
+    // a messy stored value must not block saving another field.
+    data = make_valid();
+    data.connectivity_.destination =
+        "https://script.google.com/macros/s/DEPLOYMENT/exec?x=1#gid=0";
+    TEST_ASSERT_TRUE(validate_configuration(data).ok());
+
+    for (char const* const rejected :
+         {"http://script.google.com/macros/s/DEPLOYMENT/exec",
+          "https://drive.google.com",
+          "https://docs.google.com/spreadsheets/d/x/edit?gid=0#gid=0",
+          "https://script.google.com", "https://script.google.com/",
+          "https://script.google.com/macros/s/DEPLOYMENT/exec-dev",
+          "https://script.google.com.evil.test/macros/s/x/exec",
+          "https://script.google.com/macros/s/x/exec a"}) {
+        auto bad = make_valid();
+        bad.connectivity_.destination = rejected;
+        TEST_ASSERT_TRUE(has_error(validate_configuration(bad),
+                                   ConfigurationField::kDestination));
+    }
 }
 
 // --- Multiple failures -------------------------------------------------------

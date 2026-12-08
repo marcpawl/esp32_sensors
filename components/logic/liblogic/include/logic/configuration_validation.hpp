@@ -43,7 +43,7 @@ inline constexpr std::string_view kVisibilityMessage =
 inline constexpr std::string_view kNtpHostMessage =
     "NTP host must be 1-64 characters without spaces or ':'";
 inline constexpr std::string_view kDestinationMessage =
-    "Destination must be an https:// URL";
+    "Destination must be a Google Apps Script /exec URL";
 
 // The editable configuration fields, in page order. The form renderer and the
 // submission parser both key their per-field data off this enum.
@@ -103,12 +103,38 @@ constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
     });
 }
 
+// An empty destination means "not configured". A non-empty one must be the
+// Apps Script web-app receiver the device posts samples to. A query or
+// fragment suffix is tolerated: the config page trims it in the browser, and a
+// messy value that already reached NVS must not block a save of another field.
 [[nodiscard]] constexpr bool valid_destination(std::string_view url) noexcept
 {
+    if (url.empty()) {
+        return true;
+    }
+    if (has_space_or_control(url)) {
+        return false;
+    }
+
     constexpr std::string_view kScheme = "https://";
-    return url.size() > kScheme.size() &&
-           url.substr(0, kScheme.size()) == kScheme &&
-           !has_space_or_control(url);
+    constexpr std::string_view kHost = "script.google.com";
+    if (url.substr(0, kScheme.size()) != kScheme) {
+        return false;
+    }
+    std::string_view path = url.substr(kScheme.size());
+    if (path.size() < kHost.size() || path.substr(0, kHost.size()) != kHost) {
+        return false;
+    }
+    path.remove_prefix(kHost.size());
+    if (path.empty() || path.front() != '/') {
+        return false;
+    }
+
+    const std::size_t suffix = path.find_first_of("?#");
+    if (suffix != std::string_view::npos) {
+        path = path.substr(0, suffix);
+    }
+    return path.ends_with("/exec");
 }
 
 [[nodiscard]] constexpr std::string_view text_of(auto const& value) noexcept
@@ -129,8 +155,9 @@ constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
 //   * station password: 8-63 characters, or empty when the station SSID is
 //     empty (the password is then optional);
 //   * NTP host: 1-64 characters, no spaces or ':' (the SNTP port is fixed);
-//   * destination: an `https://` URL with a host, no spaces or control
-//     characters.
+//   * destination: empty ("not configured"), or an
+//     `https://script.google.com/.../exec` Apps Script URL, with no spaces or
+//     control characters.
 //
 // Unrepresentable values (longer than a field's capacity) cannot reach this
 // function: `static_string` asserts on assignment instead.

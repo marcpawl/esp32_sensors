@@ -511,7 +511,7 @@ It does **not** survive:
 | AP Password | string | Yes | 8–63 chars |
 | Station SSID | string | Yes | 0–32 chars; empty means no station |
 | Station Password | string | Yes | 8–63 chars, or empty for an open network |
-| Data Destination URL | string | Yes | `https://` URL, 1–1024 chars |
+| Data Destination URL | string | Yes | Empty, or a Google Apps Script `https://script.google.com/.../exec` URL, 1–1024 chars |
 | Data Collection Interval | integer seconds | Yes | > 0 |
 | Error Retry Interval (base) | integer seconds | Yes | > 0 |
 | Error Retry Interval (max cap) | integer seconds | Yes | ≥ base |
@@ -553,7 +553,7 @@ Namespace: `thermo_cfg`
 | `ap_visibility` | u8 | `1` (visible; `0` is hidden) |
 | `sta_ssid` | string | `""` |
 | `sta_pass` | string | `""` |
-| `dest_url` | string | `https://drive.google.com` |
+| `dest_url` | string | `https://script.google.com/macros/s/DEPLOYMENT_ID/exec` |
 | `ntp_host` | string | `time.nrc.ca` |
 | `interval_s` | u32 | `3600` |
 | `retry_base_s` | u32 | `60` |

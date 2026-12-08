@@ -10,6 +10,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <string>
 #include <string_view>
 
 #include <cstddef>
@@ -85,7 +86,9 @@ TEST_CASE("configuration page: current values are prefilled",
     TEST_ASSERT_TRUE(contains(page, R"(name="ntp_host")"));
     TEST_ASSERT_TRUE(contains(page, R"(value="time.nrc.ca")"));
     TEST_ASSERT_TRUE(contains(page, R"(name="dest_url")"));
-    TEST_ASSERT_TRUE(contains(page, R"(value="https://drive.google.com")"));
+    TEST_ASSERT_TRUE(contains(
+        page,
+        std::string{"value=\""} + thermo::logic::kDefaultDestination + '"'));
     // The test button and its result rows follow the destination field.
     TEST_ASSERT_TRUE(contains(page, R"(id="test-connectivity")"));
     TEST_ASSERT_TRUE(contains(page, R"(id="test-station")"));

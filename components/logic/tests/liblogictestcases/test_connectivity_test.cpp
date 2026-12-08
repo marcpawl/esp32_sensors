@@ -94,7 +94,7 @@ ConnectivityTestRequest make_request(char const* ssid = "HomeNet",
     request.station.ssid = ssid;
     request.station.password = password;
     request.ntp_host = "time.example";
-    request.destination = "https://example.org/upload";
+    request.destination = "https://script.google.com/macros/s/TEST/exec";
     return request;
 }
 
@@ -321,42 +321,49 @@ TEST_CASE("connectivity test: cancel stops stepping", "[connectivity]")
 TEST_CASE("connectivity test: the request needs exactly the four fields",
           "[connectivity]")
 {
-    TEST_ASSERT_TRUE(parses({{"sta_ssid", "HomeNet"},
-                             {"sta_password", "password1"},
-                             {"ntp_host", "time.example"},
-                             {"dest_url", "https://example.org"}}));
+    TEST_ASSERT_TRUE(
+        parses({{"sta_ssid", "HomeNet"},
+                {"sta_password", "password1"},
+                {"ntp_host", "time.example"},
+                {"dest_url", "https://script.google.com/macros/s/TEST/exec"}}));
 
     // An empty password is an open network; an empty SSID skips the station.
-    TEST_ASSERT_TRUE(parses({{"sta_ssid", "HomeNet"},
-                             {"sta_password", ""},
-                             {"ntp_host", "time.example"},
-                             {"dest_url", "https://example.org"}}));
-    TEST_ASSERT_TRUE(parses({{"sta_ssid", ""},
-                             {"sta_password", ""},
-                             {"ntp_host", "time.example"},
-                             {"dest_url", "https://example.org"}}));
+    TEST_ASSERT_TRUE(
+        parses({{"sta_ssid", "HomeNet"},
+                {"sta_password", ""},
+                {"ntp_host", "time.example"},
+                {"dest_url", "https://script.google.com/macros/s/TEST/exec"}}));
+    TEST_ASSERT_TRUE(
+        parses({{"sta_ssid", ""},
+                {"sta_password", ""},
+                {"ntp_host", "time.example"},
+                {"dest_url", "https://script.google.com/macros/s/TEST/exec"}}));
 
     TEST_ASSERT_FALSE(parses({{"sta_ssid", "HomeNet"},
                               {"sta_password", "password1"},
                               {"ntp_host", "time.example"}}));
-    TEST_ASSERT_FALSE(parses({{"sta_ssid", "HomeNet"},
-                              {"sta_password", "password1"},
-                              {"ntp_host", "time.example"},
-                              {"dest_url", "https://example.org"},
-                              {"extra", "x"}}));
-    TEST_ASSERT_FALSE(parses({{"sta_ssid", "HomeNet"},
-                              {"sta_password", "password1"},
-                              {"ntp_host", "time.example"},
-                              {"dest_url", "https://example.org"},
-                              {"ntp_host", "other.example"}}));
-    TEST_ASSERT_FALSE(parses({{"sta_ssid", "HomeNet"},
-                              {"sta_password", "short"},
-                              {"ntp_host", "time.example"},
-                              {"dest_url", "https://example.org"}}));
-    TEST_ASSERT_FALSE(parses({{"sta_ssid", "HomeNet"},
-                              {"sta_password", "password1"},
-                              {"ntp_host", "time:123"},
-                              {"dest_url", "https://example.org"}}));
+    TEST_ASSERT_FALSE(
+        parses({{"sta_ssid", "HomeNet"},
+                {"sta_password", "password1"},
+                {"ntp_host", "time.example"},
+                {"dest_url", "https://script.google.com/macros/s/TEST/exec"},
+                {"extra", "x"}}));
+    TEST_ASSERT_FALSE(
+        parses({{"sta_ssid", "HomeNet"},
+                {"sta_password", "password1"},
+                {"ntp_host", "time.example"},
+                {"dest_url", "https://script.google.com/macros/s/TEST/exec"},
+                {"ntp_host", "other.example"}}));
+    TEST_ASSERT_FALSE(
+        parses({{"sta_ssid", "HomeNet"},
+                {"sta_password", "short"},
+                {"ntp_host", "time.example"},
+                {"dest_url", "https://script.google.com/macros/s/TEST/exec"}}));
+    TEST_ASSERT_FALSE(
+        parses({{"sta_ssid", "HomeNet"},
+                {"sta_password", "password1"},
+                {"ntp_host", "time:123"},
+                {"dest_url", "https://script.google.com/macros/s/TEST/exec"}}));
     TEST_ASSERT_FALSE(parses({{"sta_ssid", "HomeNet"},
                               {"sta_password", "password1"},
                               {"ntp_host", "time.example"},
