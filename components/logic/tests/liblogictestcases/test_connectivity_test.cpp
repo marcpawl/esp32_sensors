@@ -27,6 +27,8 @@ using thermo::espidfcpp::HttpRequest;
 using thermo::espidfcpp::StationStatus;
 using thermo::logic::ConnectivityTest;
 using thermo::logic::ConnectivityTestRequest;
+using thermo::logic::DestinationFailure;
+using thermo::logic::kDefaultDestination;
 using thermo::logic::kStationReadyTimeoutMs;
 using thermo::logic::OperationalData;
 using thermo::logic::OperationalDataLock;
@@ -71,17 +73,22 @@ struct FakeNtp {
 };
 
 struct FakeHttp {
-    bool succeeds = true;
-    int status = 204;
+    bool transport_ok = true;
+    int status = 200;
+    espidfcpp::ProbeBody body = espidfcpp::ProbeBody::ok;
     std::uint32_t calls = 0;
 
-    std::expected<int, esp_err_t> probe(char const*, std::chrono::milliseconds)
+    std::expected<espidfcpp::HttpProbeResult, esp_err_t> probe(
+        char const*, std::chrono::milliseconds)
     {
         ++calls;
-        if (succeeds) {
-            return status;
+        if (!transport_ok) {
+            return std::unexpected(ESP_FAIL);
         }
-        return std::unexpected(ESP_FAIL);
+        espidfcpp::HttpProbeResult result;
+        result.http_status = status;
+        result.body = body;
+        return result;
     }
 };
 
@@ -94,7 +101,7 @@ ConnectivityTestRequest make_request(char const* ssid = "HomeNet",
     request.station.ssid = ssid;
     request.station.password = password;
     request.ntp_host = "time.example";
-    request.destination = "https://example.org/upload";
+    request.destination = "https://script.google.com/macros/s/TEST/exec";
     return request;
 }
 
@@ -161,7 +168,8 @@ TEST_CASE("connectivity test: the three stages run in order", "[connectivity]")
     test.step(100);
     snapshot = lock.read().model;
     TEST_ASSERT_TRUE(snapshot.destination.state == TestState::success);
-    TEST_ASSERT_EQUAL_UINT16(204, snapshot.destination.http_status);
+    TEST_ASSERT_EQUAL_UINT16(200, snapshot.destination.http_status);
+    TEST_ASSERT_TRUE(snapshot.destination.failure == DestinationFailure::none);
     TEST_ASSERT_TRUE(snapshot.phase == TestPhase::complete);
     TEST_ASSERT_TRUE(snapshot.is_upload_ready());
     TEST_ASSERT_FALSE(test.running());
@@ -242,13 +250,13 @@ TEST_CASE("connectivity test: NTP gets two attempts before the run fails",
     TEST_ASSERT_EQUAL_UINT32(0, http.calls);
 }
 
-TEST_CASE("connectivity test: a failed destination completes the run",
+TEST_CASE("connectivity test: an unreachable destination fails the run",
           "[connectivity]")
 {
     FakeRadio radio;
     FakeNtp ntp;
     FakeHttp http;
-    http.succeeds = false;
+    http.transport_ok = false;
     OperationalDataLock lock;
     Test test(radio, ntp, http, lock);
 
@@ -262,8 +270,89 @@ TEST_CASE("connectivity test: a failed destination completes the run",
     TEST_ASSERT_TRUE(snapshot.station.state == TestState::success);
     TEST_ASSERT_TRUE(snapshot.ntp.state == TestState::success);
     TEST_ASSERT_TRUE(snapshot.destination.state == TestState::failure);
+    TEST_ASSERT_TRUE(snapshot.destination.failure ==
+                     DestinationFailure::connectivity);
     TEST_ASSERT_TRUE(snapshot.phase == TestPhase::complete);
     TEST_ASSERT_FALSE(snapshot.is_upload_ready());
+}
+
+TEST_CASE("connectivity test: a non-200 destination answer is an API failure",
+          "[connectivity]")
+{
+    FakeRadio radio;
+    FakeNtp ntp;
+    FakeHttp http;
+    http.status = 404;
+    http.body = espidfcpp::ProbeBody::not_ok;
+    OperationalDataLock lock;
+    Test test(radio, ntp, http, lock);
+
+    TEST_ASSERT_TRUE(test.start(make_request(), 0) ==
+                     Test::StartResult::started);
+    connect(test, radio, 0);
+    test.step(0);  // NTP succeeds.
+    test.step(0);  // Destination answers but is not healthy.
+
+    const auto snapshot = lock.read().model;
+    TEST_ASSERT_TRUE(snapshot.destination.state == TestState::failure);
+    TEST_ASSERT_TRUE(snapshot.destination.failure == DestinationFailure::api);
+    TEST_ASSERT_EQUAL_UINT16(404, snapshot.destination.http_status);
+    TEST_ASSERT_FALSE(snapshot.is_upload_ready());
+}
+
+TEST_CASE(
+    "connectivity test: a 200 without the success body is an API "
+    "failure",
+    "[connectivity]")
+{
+    FakeRadio radio;
+    FakeNtp ntp;
+    FakeHttp http;
+    http.status = 200;
+    http.body = espidfcpp::ProbeBody::not_ok;
+    OperationalDataLock lock;
+    Test test(radio, ntp, http, lock);
+
+    TEST_ASSERT_TRUE(test.start(make_request(), 0) ==
+                     Test::StartResult::started);
+    connect(test, radio, 0);
+    test.step(0);  // NTP succeeds.
+    test.step(0);  // Destination answers with an error page.
+
+    const auto snapshot = lock.read().model;
+    TEST_ASSERT_TRUE(snapshot.destination.state == TestState::failure);
+    TEST_ASSERT_TRUE(snapshot.destination.failure == DestinationFailure::api);
+    TEST_ASSERT_EQUAL_UINT16(200, snapshot.destination.http_status);
+    TEST_ASSERT_FALSE(snapshot.is_upload_ready());
+}
+
+TEST_CASE("connectivity test: an unset destination is not probed",
+          "[connectivity]")
+{
+    for (char const* const unset : {"", kDefaultDestination}) {
+        FakeRadio radio;
+        FakeNtp ntp;
+        FakeHttp http;
+        OperationalDataLock lock;
+        Test test(radio, ntp, http, lock);
+
+        auto request = make_request();
+        request.destination = unset;
+        TEST_ASSERT_TRUE(test.start(request, 0) == Test::StartResult::started);
+        connect(test, radio, 0);
+        test.step(0);  // NTP succeeds.
+        test.step(0);  // Destination is skipped.
+
+        const auto snapshot = lock.read().model;
+        TEST_ASSERT_TRUE(snapshot.ntp.state == TestState::success);
+        TEST_ASSERT_TRUE(snapshot.destination.state == TestState::failure);
+        TEST_ASSERT_TRUE(snapshot.destination.failure ==
+                         DestinationFailure::not_configured);
+        TEST_ASSERT_EQUAL_UINT16(0, snapshot.destination.http_status);
+        TEST_ASSERT_EQUAL_UINT32(0, http.calls);
+        TEST_ASSERT_TRUE(snapshot.phase == TestPhase::complete);
+        TEST_ASSERT_FALSE(snapshot.is_upload_ready());
+    }
 }
 
 TEST_CASE("connectivity test: an empty SSID finishes with nothing tested",
@@ -321,42 +410,49 @@ TEST_CASE("connectivity test: cancel stops stepping", "[connectivity]")
 TEST_CASE("connectivity test: the request needs exactly the four fields",
           "[connectivity]")
 {
-    TEST_ASSERT_TRUE(parses({{"sta_ssid", "HomeNet"},
-                             {"sta_password", "password1"},
-                             {"ntp_host", "time.example"},
-                             {"dest_url", "https://example.org"}}));
+    TEST_ASSERT_TRUE(
+        parses({{"sta_ssid", "HomeNet"},
+                {"sta_password", "password1"},
+                {"ntp_host", "time.example"},
+                {"dest_url", "https://script.google.com/macros/s/TEST/exec"}}));
 
     // An empty password is an open network; an empty SSID skips the station.
-    TEST_ASSERT_TRUE(parses({{"sta_ssid", "HomeNet"},
-                             {"sta_password", ""},
-                             {"ntp_host", "time.example"},
-                             {"dest_url", "https://example.org"}}));
-    TEST_ASSERT_TRUE(parses({{"sta_ssid", ""},
-                             {"sta_password", ""},
-                             {"ntp_host", "time.example"},
-                             {"dest_url", "https://example.org"}}));
+    TEST_ASSERT_TRUE(
+        parses({{"sta_ssid", "HomeNet"},
+                {"sta_password", ""},
+                {"ntp_host", "time.example"},
+                {"dest_url", "https://script.google.com/macros/s/TEST/exec"}}));
+    TEST_ASSERT_TRUE(
+        parses({{"sta_ssid", ""},
+                {"sta_password", ""},
+                {"ntp_host", "time.example"},
+                {"dest_url", "https://script.google.com/macros/s/TEST/exec"}}));
 
     TEST_ASSERT_FALSE(parses({{"sta_ssid", "HomeNet"},
                               {"sta_password", "password1"},
                               {"ntp_host", "time.example"}}));
-    TEST_ASSERT_FALSE(parses({{"sta_ssid", "HomeNet"},
-                              {"sta_password", "password1"},
-                              {"ntp_host", "time.example"},
-                              {"dest_url", "https://example.org"},
-                              {"extra", "x"}}));
-    TEST_ASSERT_FALSE(parses({{"sta_ssid", "HomeNet"},
-                              {"sta_password", "password1"},
-                              {"ntp_host", "time.example"},
-                              {"dest_url", "https://example.org"},
-                              {"ntp_host", "other.example"}}));
-    TEST_ASSERT_FALSE(parses({{"sta_ssid", "HomeNet"},
-                              {"sta_password", "short"},
-                              {"ntp_host", "time.example"},
-                              {"dest_url", "https://example.org"}}));
-    TEST_ASSERT_FALSE(parses({{"sta_ssid", "HomeNet"},
-                              {"sta_password", "password1"},
-                              {"ntp_host", "time:123"},
-                              {"dest_url", "https://example.org"}}));
+    TEST_ASSERT_FALSE(
+        parses({{"sta_ssid", "HomeNet"},
+                {"sta_password", "password1"},
+                {"ntp_host", "time.example"},
+                {"dest_url", "https://script.google.com/macros/s/TEST/exec"},
+                {"extra", "x"}}));
+    TEST_ASSERT_FALSE(
+        parses({{"sta_ssid", "HomeNet"},
+                {"sta_password", "password1"},
+                {"ntp_host", "time.example"},
+                {"dest_url", "https://script.google.com/macros/s/TEST/exec"},
+                {"ntp_host", "other.example"}}));
+    TEST_ASSERT_FALSE(
+        parses({{"sta_ssid", "HomeNet"},
+                {"sta_password", "short"},
+                {"ntp_host", "time.example"},
+                {"dest_url", "https://script.google.com/macros/s/TEST/exec"}}));
+    TEST_ASSERT_FALSE(
+        parses({{"sta_ssid", "HomeNet"},
+                {"sta_password", "password1"},
+                {"ntp_host", "time:123"},
+                {"dest_url", "https://script.google.com/macros/s/TEST/exec"}}));
     TEST_ASSERT_FALSE(parses({{"sta_ssid", "HomeNet"},
                               {"sta_password", "password1"},
                               {"ntp_host", "time.example"},
@@ -375,6 +471,7 @@ TEST_CASE("connectivity test: the JSON snapshot carries every stage",
     data.ntp.state = TestState::success;
     data.ntp.epoch = 1780000000;
     data.destination.state = TestState::failure;
+    data.destination.failure = DestinationFailure::api;
 
     thermo::utility::static_string<512> json;
     write_operational_json(data, json);
@@ -382,7 +479,7 @@ TEST_CASE("connectivity test: the JSON snapshot carries every stage",
         R"({"run":3,"running":false,"station":{"state":"success",)"
         R"("ip":"192.168.1.20","rssi":-57,"reason":0,"reason_text":""},)"
         R"("ntp":{"state":"success","epoch":1780000000},)"
-        R"("destination":{"state":"failure","http_status":0}})",
+        R"("destination":{"state":"failure","failure":"api","http_status":0}})",
         json.c_str());
 }
 

@@ -10,6 +10,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <string>
 #include <string_view>
 
 #include <cstddef>
@@ -85,7 +86,9 @@ TEST_CASE("configuration page: current values are prefilled",
     TEST_ASSERT_TRUE(contains(page, R"(name="ntp_host")"));
     TEST_ASSERT_TRUE(contains(page, R"(value="time.nrc.ca")"));
     TEST_ASSERT_TRUE(contains(page, R"(name="dest_url")"));
-    TEST_ASSERT_TRUE(contains(page, R"(value="https://drive.google.com")"));
+    TEST_ASSERT_TRUE(contains(
+        page,
+        std::string{"value=\""} + thermo::logic::kDefaultDestination + '"'));
     // The test button and its result rows follow the destination field.
     TEST_ASSERT_TRUE(contains(page, R"(id="test-connectivity")"));
     TEST_ASSERT_TRUE(contains(page, R"(id="test-station")"));
@@ -113,6 +116,43 @@ TEST_CASE("configuration page: the test button talks to /test",
     TEST_ASSERT_TRUE(js.find("reason_text") != std::string_view::npos);
     TEST_ASSERT_TRUE(js.find("test-ntp") != std::string_view::npos);
     TEST_ASSERT_TRUE(js.find("test-destination") != std::string_view::npos);
+}
+
+TEST_CASE("configuration page: the browser trims the destination",
+          "[configuration_page]")
+{
+    const std::string_view js = script();
+    const auto definition = js.find("function trimDestination()");
+    TEST_ASSERT_TRUE(definition != std::string_view::npos);
+    // Drops everything from the first '?' onward.
+    TEST_ASSERT_TRUE(js.find("indexOf('?')") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find(".slice(0, cut)") != std::string_view::npos);
+
+    // Called before the Test request is built and again before the Save
+    // changed-field comparison, so both paths use the trimmed value.
+    const auto first_call = js.find("trimDestination();");
+    const auto test_destination = js.find("params.set('dest_url'");
+    const auto save_form = js.find("var changedForm");
+    TEST_ASSERT_TRUE(first_call != std::string_view::npos);
+    TEST_ASSERT_TRUE(test_destination != std::string_view::npos);
+    TEST_ASSERT_TRUE(save_form != std::string_view::npos);
+    TEST_ASSERT_TRUE(first_call < test_destination);
+    TEST_ASSERT_TRUE(js.rfind("trimDestination();") < save_form);
+    TEST_ASSERT_TRUE(js.rfind("trimDestination();") > test_destination);
+}
+
+TEST_CASE("configuration page: the destination row explains each outcome",
+          "[configuration_page]")
+{
+    const std::string_view js = script();
+    // The destination stage names why it failed, because HTTP 200 alone does
+    // not distinguish a healthy receiver from an Apps Script error page.
+    TEST_ASSERT_TRUE(js.find("destination.failure") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("'not configured'") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("'connectivity failure'") !=
+                     std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("'API failure'") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("'success - HTTP '") != std::string_view::npos);
 }
 
 TEST_CASE("configuration page: the channel limits are rendered",

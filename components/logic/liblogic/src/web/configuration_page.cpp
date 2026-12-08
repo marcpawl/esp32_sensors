@@ -302,6 +302,16 @@ constexpr std::string_view kScript = R"js((function () {
     if (element) { element.textContent = text; }
   }
 
+  // The destination is the Apps Script /exec URL. Anything from '?' onward is
+  // query/fragment junk a browser address bar adds; drop it before the value
+  // is tested or saved.
+  function trimDestination() {
+    var input = form.elements.namedItem('dest_url');
+    if (!input) { return; }
+    var cut = input.value.indexOf('?');
+    if (cut !== -1) { input.value = input.value.slice(0, cut); }
+  }
+
   function renderTest(data) {
     var station = data.station || {};
     var stationText = stateText(station.state);
@@ -321,7 +331,18 @@ constexpr std::string_view kScript = R"js((function () {
     var destination = data.destination || {};
     var destinationText = stateText(destination.state);
     if (destination.state === 'success') {
-      destinationText += ' - HTTP ' + destination.http_status;
+      destinationText = 'success - HTTP ' + destination.http_status;
+    } else if (destination.state === 'failure') {
+      if (destination.failure === 'not_configured') {
+        destinationText = 'not configured';
+      } else if (destination.failure === 'connectivity') {
+        destinationText = 'connectivity failure';
+      } else if (destination.failure === 'api') {
+        destinationText = 'API failure';
+        if (destination.http_status) {
+          destinationText += ' (HTTP ' + destination.http_status + ')';
+        }
+      }
     }
     setRow('test-destination', destinationText);
   }
@@ -361,6 +382,7 @@ constexpr std::string_view kScript = R"js((function () {
     }
 
     testButton.addEventListener('click', function () {
+      trimDestination();
       var params = new URLSearchParams();
       params.set('sta_ssid', form.elements.namedItem('sta_ssid').value);
       params.set('sta_password',
@@ -410,6 +432,10 @@ constexpr std::string_view kScript = R"js((function () {
       stationPassword.reportValidity();
       return;
     }
+
+    // Trim before the changed-field comparison, so a pasted URL with junk is
+    // saved in its clean form and still counts as a change.
+    trimDestination();
 
     // Post only the fields the user changed: the server treats an absent field
     // as "keep the current value".

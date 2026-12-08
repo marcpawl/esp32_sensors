@@ -22,7 +22,12 @@ inline constexpr std::size_t kMaxNtpHostLength = 64;
 inline constexpr std::size_t kMaxDestinationLength = 1024;
 
 inline constexpr char kDefaultNtpHost[] = "time.nrc.ca";
-inline constexpr char kDefaultDestination[] = "https://drive.google.com";
+
+// Placeholder Sheets receiver URL. It is a valid URL but not a real
+// deployment, so it doubles as the "not configured" marker the connectivity
+// test and the config page can recognise.
+inline constexpr char kDefaultDestination[] =
+    "https://script.google.com/macros/s/DEPLOYMENT_ID/exec";
 
 struct ConfigurationData {
     using AccessPoint = espidfcpp::AccessPointConfig;

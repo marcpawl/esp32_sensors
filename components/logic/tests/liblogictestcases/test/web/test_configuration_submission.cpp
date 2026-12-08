@@ -165,15 +165,17 @@ TEST_CASE("configuration submission: the connectivity targets are replaced",
 {
     const auto current = make_current();
     const auto result = apply_submission(
-        current, request_with({{"ntp_host", "pool.example.org"},
-                               {"dest_url", "https://example.org/upload"}}));
+        current,
+        request_with({{"ntp_host", "pool.example.org"},
+                      {"dest_url",
+                       "https://script.google.com/macros/s/RECEIVER/exec"}}));
     TEST_ASSERT_TRUE(result.ok());
     TEST_ASSERT_TRUE(has_changed(result, ConfigurationField::kNtpHost));
     TEST_ASSERT_TRUE(has_changed(result, ConfigurationField::kDestination));
     TEST_ASSERT_EQUAL_STRING("pool.example.org",
                              result.candidate.connectivity_.ntp_host.c_str());
     TEST_ASSERT_EQUAL_STRING(
-        "https://example.org/upload",
+        "https://script.google.com/macros/s/RECEIVER/exec",
         result.candidate.connectivity_.destination.c_str());
     TEST_ASSERT_EQUAL_STRING(current.wifi_.access_point_.ssid.c_str(),
                              result.candidate.wifi_.access_point_.ssid.c_str());
@@ -189,11 +191,14 @@ TEST_CASE(
     const std::string sta_ssid(current.wifi_.station_.ssid.capacity(), 's');
     const std::string sta_password(thermo::espidfcpp::kMaxPasswordLength, 't');
     const std::string ntp_host(current.connectivity_.ntp_host.capacity(), 'n');
-    constexpr std::string_view kScheme = "https://";
+    // A maximum-length Sheets receiver URL: the prefix and `/exec` suffix
+    // fill the capacity exactly.
+    constexpr std::string_view kPrefix = "https://script.google.com/macros/s/";
+    constexpr std::string_view kSuffix = "/exec";
+    const std::size_t fill = current.connectivity_.destination.capacity() -
+                             kPrefix.size() - kSuffix.size();
     const std::string destination =
-        std::string(kScheme) +
-        std::string(
-            current.connectivity_.destination.capacity() - kScheme.size(), 'd');
+        std::string(kPrefix) + std::string(fill, 'd') + std::string(kSuffix);
 
     const auto result = apply_submission(
         current, request_with({{"ap_ssid", ap_ssid.c_str()},
@@ -223,18 +228,19 @@ TEST_CASE(
                            result.candidate.connectivity_.destination.size());
 }
 
-TEST_CASE("configuration submission: a non-https destination is rejected",
+TEST_CASE("configuration submission: a non-Sheets destination is rejected",
           "[configuration_submission]")
 {
     const auto result = apply_submission(
         make_current(),
-        request_with({{"dest_url", "http://example.org/upload"}}));
+        request_with(
+            {{"dest_url", "https://docs.google.com/spreadsheets/d/x/edit"}}));
     TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kInvalid),
                           static_cast<int>(result.status));
     TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kDestination));
     // The invalid value is kept in the candidate so the form re-renders it.
     TEST_ASSERT_EQUAL_STRING(
-        "http://example.org/upload",
+        "https://docs.google.com/spreadsheets/d/x/edit",
         result.candidate.connectivity_.destination.c_str());
 }
 
@@ -250,7 +256,7 @@ TEST_CASE(
         make_current(), request_with({{"dest_url", oversized.c_str()}}));
     TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kDestination));
     TEST_ASSERT_EQUAL_STRING(
-        "https://drive.google.com",
+        thermo::logic::kDefaultDestination,
         result.candidate.connectivity_.destination.c_str());
 }
 

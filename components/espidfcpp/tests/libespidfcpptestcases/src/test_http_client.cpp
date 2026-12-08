@@ -1,8 +1,9 @@
 // Host tests for `espidfcpp::HttpClient`.
 //
 // A one-shot POSIX server on the loopback interface answers with a fixed
-// response. The case proves the probe reports the status of any completed
-// exchange, including one that is not 2xx, without needing TLS or internet.
+// response. The cases prove the probe reports a completed exchange (including
+// one that is not 2xx) and whether the body is the receiver's success JSON,
+// without needing TLS or internet.
 #include "espidfcpp/http_client.hpp"
 
 #include <chrono>
@@ -24,6 +25,7 @@
 namespace {
 
 using thermo::espidfcpp::HttpClient;
+using thermo::espidfcpp::ProbeBody;
 
 // Accepts one connection, reads whatever the client sends, writes `response`,
 // and closes. The destructor unblocks accept() before joining.
@@ -96,6 +98,40 @@ class OneShotServer {
 
 }  // namespace
 
+TEST_CASE("http client: a 200 with the success body is ok", "[http_client]")
+{
+    OneShotServer const server(
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+        "Content-Length: 11\r\n"
+        "Connection: close\r\n\r\n"
+        R"({"ok":true})");
+    HttpClient client;
+    const std::string url =
+        "http://127.0.0.1:" + std::to_string(server.port()) + "/probe";
+
+    const auto result = client.probe(url.c_str(), std::chrono::seconds{5});
+    TEST_ASSERT_TRUE(result.has_value());
+    TEST_ASSERT_EQUAL_INT(200, result->http_status);
+    TEST_ASSERT_TRUE(result->body == ProbeBody::ok);
+}
+
+TEST_CASE("http client: a 200 with a different body is not ok", "[http_client]")
+{
+    OneShotServer const server(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
+        "Content-Length: 13\r\n"
+        "Connection: close\r\n\r\n"
+        "<h1>error</h1>");
+    HttpClient client;
+    const std::string url =
+        "http://127.0.0.1:" + std::to_string(server.port()) + "/probe";
+
+    const auto result = client.probe(url.c_str(), std::chrono::seconds{5});
+    TEST_ASSERT_TRUE(result.has_value());
+    TEST_ASSERT_EQUAL_INT(200, result->http_status);
+    TEST_ASSERT_TRUE(result->body == ProbeBody::not_ok);
+}
+
 TEST_CASE("http client: any completed response counts", "[http_client]")
 {
     OneShotServer const server(
@@ -107,7 +143,8 @@ TEST_CASE("http client: any completed response counts", "[http_client]")
 
     const auto result = client.probe(url.c_str(), std::chrono::seconds{5});
     TEST_ASSERT_TRUE(result.has_value());
-    TEST_ASSERT_EQUAL_INT(404, *result);
+    TEST_ASSERT_EQUAL_INT(404, result->http_status);
+    TEST_ASSERT_TRUE(result->body == ProbeBody::not_ok);
 }
 
 TEST_CASE("http client: an empty URL is rejected", "[http_client]")

@@ -19,6 +19,7 @@
 #include <string_view>
 #include <utility>
 
+#include "espidfcpp/http_client.hpp"
 #include "espidfcpp/http_server_types.hpp"
 #include "espidfcpp/wifi_types.hpp"
 #include "logic/configuration_data.hpp"
@@ -101,6 +102,21 @@ void write_operational_json(OperationalData const& data,
 
     out += R"json(,"destination":{"state":")json";
     append_state(data.destination.state);
+    out += R"json(","failure":")json";
+    switch (data.destination.failure) {
+        case DestinationFailure::none:
+            out += "none";
+            break;
+        case DestinationFailure::not_configured:
+            out += "not_configured";
+            break;
+        case DestinationFailure::connectivity:
+            out += "connectivity";
+            break;
+        case DestinationFailure::api:
+            out += "api";
+            break;
+    }
     out += R"json(","http_status":)json";
     utility::append_uint(out, data.destination.http_status);
     out += "}}";
@@ -275,17 +291,42 @@ class ConnectivityTest {
         });
     }
 
+    [[nodiscard]] bool destination_configured() const noexcept
+    {
+        const std::string_view destination(request_.destination.c_str(),
+                                           request_.destination.size());
+        return !destination.empty() && destination != kDefaultDestination;
+    }
+
     void step_destination(std::uint32_t now_ms) noexcept
     {
+        if (!destination_configured()) {
+            finish_with(now_ms, [](auto& snapshot) {
+                snapshot.model.destination.state = TestState::failure;
+                snapshot.model.destination.failure =
+                    DestinationFailure::not_configured;
+            });
+            return;
+        }
+
         auto const result =
             http_.probe(request_.destination.c_str(), kDestinationTimeout);
         finish_with(now_ms, [&result](auto& snapshot) {
-            if (result.has_value()) {
-                snapshot.model.destination.state = TestState::success;
-                snapshot.model.destination.http_status =
-                    static_cast<std::uint16_t>(*result);
+            auto& destination = snapshot.model.destination;
+            if (!result.has_value()) {
+                destination.state = TestState::failure;
+                destination.failure = DestinationFailure::connectivity;
+                return;
+            }
+            destination.http_status =
+                static_cast<std::uint16_t>(result->http_status);
+            if (result->http_status == 200 &&
+                result->body == espidfcpp::ProbeBody::ok) {
+                destination.state = TestState::success;
+                destination.failure = DestinationFailure::none;
             } else {
-                snapshot.model.destination.state = TestState::failure;
+                destination.state = TestState::failure;
+                destination.failure = DestinationFailure::api;
             }
         });
     }
