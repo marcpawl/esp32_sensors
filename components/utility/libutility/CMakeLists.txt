@@ -19,5 +19,6 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/utility/static_slot.hpp"
     "include/utility/static_string.hpp"
     "include/utility/static_vector.hpp"
+    "include/utility/temperature.hpp"
     "include/utility/to_string.hpp"
 )

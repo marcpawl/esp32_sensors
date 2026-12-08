@@ -21,10 +21,12 @@
 
 #include "hal_stub/temperature_sensor_stub.hpp"
 #include "unity.h"
+#include "utility/temperature.hpp"
 
 namespace {
 
 using thermo::espidfcpp::ChipTemperature;
+using thermo::utility::CentiCelsius;
 
 // The wrapper's interface: default-constructible, deliberately non-movable so
 // one object owns the installed handle, with an `init()` status and a
@@ -36,7 +38,7 @@ concept ChipTemperatureApi =
         { sensor.init() } -> std::same_as<esp_err_t>;
         {
             sensor.read()
-        } -> std::same_as<std::expected<std::int16_t, esp_err_t>>;
+        } -> std::same_as<std::expected<CentiCelsius, esp_err_t>>;
     };
 
 // Starts each case from a fresh driver: forget any sensor a failing case left
@@ -51,7 +53,7 @@ void expect_reading(ChipTemperature& sensor, std::int16_t expected)
 {
     auto const reading = sensor.read();
     TEST_ASSERT_TRUE(reading.has_value());
-    TEST_ASSERT_EQUAL_INT16(expected, reading.value());
+    TEST_ASSERT_EQUAL_INT16(expected, reading.value().raw());
 }
 
 }  // namespace
