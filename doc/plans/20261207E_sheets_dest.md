@@ -91,7 +91,7 @@
     tests are updated; `./scripts/dev.py test-linux unit-tests/unit-tests-linux`
     passes.
 
-- [ ] **2. Browser trims destination on Test and Save**
+- [x] **2. Browser trims destination on Test and Save**
   - **Work:** In the config-page script (`kScript` in
     `configuration_page.cpp`), trim the destination field value when Test is
     clicked and when Save is submitted. Drop `?` and everything after it
