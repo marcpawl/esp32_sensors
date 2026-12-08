@@ -288,7 +288,9 @@ void Application::update_system_time() noexcept
     espidfcpp::HttpClient http;
     auto probe_result = http.probe(url);
     if (probe_result.has_value()) {
-        ESP_LOGI(kTag, "HTTP RESULT %d %s", probe_result.value(), url);
+        ESP_LOGI(kTag, "HTTP RESULT %d body_ok=%d %s",
+                 probe_result->http_status,
+                 probe_result->body == espidfcpp::ProbeBody::ok ? 1 : 0, url);
     } else {
         ESP_LOGE(kTag, "HTTP FAILED %s", url);
         ESP_ERROR_CHECK(probe_result.error());

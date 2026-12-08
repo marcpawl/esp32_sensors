@@ -141,6 +141,20 @@ TEST_CASE("configuration page: the browser trims the destination",
     TEST_ASSERT_TRUE(js.rfind("trimDestination();") > test_destination);
 }
 
+TEST_CASE("configuration page: the destination row explains each outcome",
+          "[configuration_page]")
+{
+    const std::string_view js = script();
+    // The destination stage names why it failed, because HTTP 200 alone does
+    // not distinguish a healthy receiver from an Apps Script error page.
+    TEST_ASSERT_TRUE(js.find("destination.failure") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("'not configured'") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("'connectivity failure'") !=
+                     std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("'API failure'") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("'success - HTTP '") != std::string_view::npos);
+}
+
 TEST_CASE("configuration page: the channel limits are rendered",
           "[configuration_page]")
 {

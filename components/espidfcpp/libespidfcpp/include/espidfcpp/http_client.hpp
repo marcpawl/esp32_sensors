@@ -8,22 +8,33 @@
 // NOLINTEND
 
 #include <chrono>
+#include <cstdint>
 #include <expected>
 
 namespace thermo::espidfcpp {
 
+// Whether the response body was the receiver's success JSON. An enumeration
+// rather than a bool so the outcome reads at the call site.
+enum class ProbeBody : std::uint8_t { not_ok = 0, ok };
+
+struct HttpProbeResult {
+    // Final status after any redirects.
+    int http_status = 0;
+    ProbeBody body = ProbeBody::not_ok;
+};
+
 class HttpClient {
   public:
-    // Performs one GET against `url` and returns the HTTP status. Any status a
-    // completed exchange produced counts, including 403 and 404: the test is
-    // whether TLS and the request made it through, not what the server said.
-    // Redirects are not followed, so an intercepted or moved URL still
-    // completes promptly.
+    // Performs one GET against `url`, following redirects, and returns the
+    // final status plus whether the body is the receiver's `{"ok":true}`.
+    // Apps Script answers success with a 302 to `script.googleusercontent.com`
+    // and errors with HTTP 200 plus an HTML page, so the status alone is not a
+    // reliable success test.
     //
     // `url` must be NUL-terminated and outlive the call; the caller passes a
     // configuration destination's `c_str()`. Returns the transport error from
-    // `esp_http_client_perform()` on failure.
-    [[nodiscard]] std::expected<int, esp_err_t> probe(
+    // `esp_http_client_perform()` when the request never completed.
+    [[nodiscard]] std::expected<HttpProbeResult, esp_err_t> probe(
         char const* url,
         std::chrono::milliseconds timeout = std::chrono::seconds{10}) noexcept;
 };

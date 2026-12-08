@@ -43,8 +43,18 @@ struct NtpTestResult {
     std::uint32_t epoch = 0;
 };
 
+// Why the destination stage failed. `none` means the stage did not fail, so a
+// successful or still-running stage carries `none`.
+enum class DestinationFailure : std::uint8_t {
+    none = 0,
+    not_configured,
+    connectivity,
+    api,
+};
+
 struct DestinationTestResult {
     TestState state = TestState::untested;
+    DestinationFailure failure = DestinationFailure::none;
     std::uint16_t http_status = 0;
 };
 

@@ -331,7 +331,18 @@ constexpr std::string_view kScript = R"js((function () {
     var destination = data.destination || {};
     var destinationText = stateText(destination.state);
     if (destination.state === 'success') {
-      destinationText += ' - HTTP ' + destination.http_status;
+      destinationText = 'success - HTTP ' + destination.http_status;
+    } else if (destination.state === 'failure') {
+      if (destination.failure === 'not_configured') {
+        destinationText = 'not configured';
+      } else if (destination.failure === 'connectivity') {
+        destinationText = 'connectivity failure';
+      } else if (destination.failure === 'api') {
+        destinationText = 'API failure';
+        if (destination.http_status) {
+          destinationText += ' (HTTP ' + destination.http_status + ')';
+        }
+      }
     }
     setRow('test-destination', destinationText);
   }

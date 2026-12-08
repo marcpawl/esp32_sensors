@@ -106,7 +106,7 @@
     expectations are updated;
     `./scripts/dev.py test-linux unit-tests/unit-tests-linux` passes.
 
-- [ ] **3. Destination test verifies status + `{"ok":true}` and reports
+- [x] **3. Destination test verifies status + `{"ok":true}` and reports
   not-configured / connectivity / API outcomes**
   - **Work:** Make the destination probe confirm the receiver contract from
     `doc/spreadsheet.md`: follow redirects and read the response body. Succeed
@@ -150,3 +150,14 @@
   factory-default table now describe the Sheets-only destination and the
   `DEPLOYMENT_ID` placeholder default. Why: the specification is the product
   contract. Not called out in the bucket; recorded here.
+- **Bucket 3 — body capture:** The probe captures only
+  `len("{\"ok\":true}") + 1` bytes and marks the body ok only for an exact
+  match, so a longer or truncated body cannot pass. Why: the receiver contract
+  is the exact success JSON, and a fixed small buffer keeps the probe
+  allocation-free. Recorded because the bucket only said "read the response
+  body".
+- **Bucket 3 — status detail:** An API failure keeps the final HTTP status in
+  `DestinationTestResult::http_status` and the page appends `(HTTP nnn)` only
+  when the status is non-zero; a connectivity failure has no status to show.
+  This follows the confirmed "showing the HTTP status as detail when
+  available".
