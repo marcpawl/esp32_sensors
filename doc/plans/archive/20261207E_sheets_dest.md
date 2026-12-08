@@ -161,3 +161,11 @@
   when the status is non-zero; a connectivity failure has no status to show.
   This follows the confirmed "showing the HTTP status as detail when
   available".
+
+## Verification
+
+- Host suites, `format-check`, `clang-tidy`, and the on-target suite
+  (`./scripts/dev.py test-esp32 unit-tests/unit-tests-esp32`) pass.
+- Manual on-device check against the published Apps Script deployment
+  (`@7 - dev.py deploy`) reported success for station, NTP, and destination.
+
