@@ -39,15 +39,6 @@ esp_err_t BoardStub::init_all() noexcept
     return ESP_OK;
 }
 
-void BoardStub::deep_sleep_start(std::chrono::seconds duration) noexcept
-{
-    last_deep_sleep_ = duration;
-    // The real board arms the RTC timer as its only wake source (§3.8), so the
-    // boot that follows is a timer wake. Model that here, so a test can sleep
-    // and then read back the wake the next cycle would see.
-    wakeup_causes_ = wake_cause_bit(WakeCause::kTimer);
-}
-
 WakeCauses BoardStub::sleep_get_wakeup_causes() const noexcept
 {
     return wakeup_causes_;
@@ -56,11 +47,6 @@ WakeCauses BoardStub::sleep_get_wakeup_causes() const noexcept
 void BoardStub::set_wakeup_causes(WakeCauses causes) noexcept
 {
     wakeup_causes_ = causes;
-}
-
-std::optional<std::chrono::seconds> BoardStub::last_deep_sleep() const noexcept
-{
-    return last_deep_sleep_;
 }
 
 }  // namespace thermo::hal::stub

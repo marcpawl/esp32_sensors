@@ -18,12 +18,9 @@
 // Because every device is a `hal_stub` device, their `set_*()` controls and
 // observation accessors are reachable through the board's accessors (e.g.
 // `board().one_wire().set_sensors(...)`), so a test can drive and inspect the
-// whole board deterministically without hardware. Deep sleep (§3.8) is
-// stubbed the same way: instead of
-// powering the board down, `deep_sleep_start()` records the requested duration,
-// arms the wake cause the real board would wake from (`WakeCause::kTimer`), and
-// returns, so a test can follow one sleep cycle into the next boot. A test
-// wanting a different wake overrides it with `set_wakeup_causes()`.
+// whole board deterministically without hardware. Wake-cause reporting (§3.8)
+// is stubbed the same way: `set_wakeup_causes()` controls what
+// `sleep_get_wakeup_causes()` reports.
 #pragma once
 
 // NOLINTBEGIN
@@ -31,9 +28,6 @@
 #include "esp_err.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
-
-#include <chrono>
-#include <optional>
 
 #include <cstdint>
 
@@ -90,38 +84,17 @@ class BoardStub {
 
     void set_power(Power power) noexcept { power_ = power; }
 
-    // --- Deep sleep (§3.8) -------------------------------------------------
-
-    // Stubbed deep sleep: records `duration`, arms the wake cause the real
-    // board would wake from, and returns, so a test can carry on and assert
-    // what the firmware asked for. Nothing is powered down and no state is
-    // reset — it is the caller's job to act on the wake cause.
-    //
-    // Because `hal_board` enables the RTC timer as the wake source
-    // (`esp_sleep_enable_timer_wakeup()`), the stub models the wake that
-    // follows as a timer wake: after this call,
-    // `sleep_get_wakeup_causes()` reports `WakeCause::kTimer`. A test that
-    // needs a different wake (e.g. a cold boot, or several sources at once)
-    // overrides it with `set_wakeup_causes()`.
-    void deep_sleep_start(std::chrono::seconds duration) noexcept;
+    // --- Wake cause (§3.8) -------------------------------------------------
 
     // The wake causes the current boot reports. Starts as a cold boot
     // (`WakeCause::kUndefined`, which is what ESP-IDF reports while running
-    // normally) and becomes `WakeCause::kTimer` once `deep_sleep_start()` has
-    // been called; `set_wakeup_causes()` overrides either.
+    // normally); `set_wakeup_causes()` overrides it.
     [[nodiscard]] WakeCauses sleep_get_wakeup_causes() const noexcept;
 
     // Sets the wake causes reported by `sleep_get_wakeup_causes()` (stub only;
     // not part of the concept). Pass `0` for "no cause known" and
-    // `wake_cause_bit(WakeCause::kUndefined)` for a cold boot. Call it after
-    // `deep_sleep_start()` to simulate a wake other than the timer.
+    // `wake_cause_bit(WakeCause::kUndefined)` for a cold boot.
     void set_wakeup_causes(WakeCauses causes) noexcept;
-
-    // The duration most recently passed to `deep_sleep_start()`, or
-    // `std::nullopt` if it has not been called (stub only; not part of the
-    // concept).
-    [[nodiscard]] std::optional<std::chrono::seconds> last_deep_sleep()
-        const noexcept;
 
   private:
     OneWire one_wire_;
@@ -129,8 +102,6 @@ class BoardStub {
     // models a cold boot, which is what the real board reports while running
     // normally.
     WakeCauses wakeup_causes_ = wake_cause_bit(WakeCause::kUndefined);
-    // Duration last passed to `deep_sleep_start()`, if any.
-    std::optional<std::chrono::seconds> last_deep_sleep_;
     Power power_ = Power::Off;
 };
 

@@ -65,7 +65,8 @@ Name a plan `{date}{index}_{topic}.md`:
 - `topic` is lowercase letters, digits, and underscores only, under 20
   characters.
 
-Check the directory for plans from that date before choosing the index.
+Check `doc/plans/` and `doc/plans/archive/` for plans from that date before
+choosing the index.
 
 Example: `20261206A_config_sensors.md`.
 

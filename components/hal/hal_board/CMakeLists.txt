@@ -1,10 +1,7 @@
 # A project must depend on exactly one of `hal_board` and `hal_stub`: the two
 # expose the same API, so a project links one implementation.
 #
-# `esp_hw_support` is a public requirement because deep sleep (§3.8) is part of
-# the board interface: `board.cpp` calls `esp_sleep_enable_timer_wakeup()` /
-# `esp_deep_sleep_start()` and `esp_sleep_get_wakeup_causes()`, which live
-# there.
+# `esp_hw_support` provides `esp_sleep_get_wakeup_causes()` and `esp_sleep.h`.
 
 idf_component_register(
     SRCS

@@ -66,14 +66,12 @@ excludes the other with `EXCLUDE_COMPONENTS` (set before `project()`).
   longer requires nested device-type aliases.
 - **The aggregate board owns its HAL devices.** `init_all()` initializes them
   in a fixed order.
-- **Deep sleep is a board operation, not a device.** The vocabulary in
-  `hal/sleep_types.hpp` is dependency-free because `esp_sleep.h` is not
-  self-contained on `linux` and its wake-cause getter is unlinkable
-  there; `WakeCause` mirrors ESP-IDF bit positions. `hal_board`'s
-  `deep_sleep_start()` is `[[noreturn]]`, while the stub records the
-  duration and **returns**. `BoardLike` can therefore require only that
-  the call is well-formed, and no caller may rely on sleep returning;
-  that asymmetry is what makes sleep/backoff host-testable.
+- **Wake-cause reporting is a board operation; deep sleep is not.** The
+  vocabulary in `hal/sleep_types.hpp` is dependency-free because
+  `esp_sleep.h` is not self-contained on `linux` and its wake-cause
+  getter is unlinkable there; `WakeCause` mirrors ESP-IDF bit positions.
+  `BoardLike` requires `sleep_get_wakeup_causes()`; entering deep sleep
+  is provided by `thermo::espidfcpp::deep_sleep()` instead of the board.
 
 ## Tests
 
