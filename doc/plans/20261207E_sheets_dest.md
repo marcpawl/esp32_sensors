@@ -6,12 +6,39 @@
   so the config test proves RUN can later POST readings to it, and make paste
   mistakes obvious.
 - **Core decision:** Destination is Sheets-only (an Apps Script web-app
-  `.../exec` URL). On Test or Save, the browser trims everything from `?`
-  onward and uses/saves the trimmed value. The destination test passes only
-  when `GET` returns the JSON body `{"ok":true}` (per `doc/spreadsheet.md`),
-  and the page distinguishes connectivity/transport failure from
-  API/response failure. Scope: config destination + test only (RUN upload is
+  `https://script.google.com/.../exec` URL). On Test or Save, the browser trims
+  everything from `?` onward and uses/saves the trimmed value (browser-side
+  only; a messy URL that reaches NVS is acceptable). The destination test
+  follows the redirect and passes only when the final response has HTTP status
+  200 and body `{"ok":true}` (per `doc/spreadsheet.md`). The page distinguishes
+  three outcomes: connectivity/transport failure, API/response failure, and
+  "not configured". Scope: config destination + test only (RUN upload is
   later).
+
+## Confirmed decisions
+
+- **Sheets-only URL:** a non-empty destination must be an
+  `https://script.google.com/.../exec` URL (host `script.google.com`, path
+  ending in `/exec`). Spreadsheet page URLs (`docs.google.com/...`) and generic
+  https URLs are rejected.
+- **Default destination:** the shipped default is the placeholder
+  `https://script.google.com/macros/s/DEPLOYMENT_ID/exec`. This exact value is
+  treated as "not configured" by the test (not probed), and an empty
+  destination is also "not configured".
+- **Save rule:** an empty destination is allowed to save. A non-empty
+  destination must match the Sheets-only URL rule above.
+- **Trim rule:** the browser drops `?` and everything after it on Test and on
+  Save. Trimming is browser-side only; no server-side normalization of the
+  stored value.
+- **Success/failure rule:** follow the redirect, then require final HTTP
+  status 200 and body `{"ok":true}`. A completed response that is non-200 or
+  whose body is not `{"ok":true}` is an API failure (this includes Apps
+  Script's HTTP 200 HTML error/login pages). A request that never completes
+  (DNS/TLS/timeout) is a connectivity failure. Empty or the placeholder
+  default destination reports "not configured" without probing.
+- **Verification:** host suites plus an on-target suite run and a manual
+  on-device check. An automated on-target network test against a real receiver
+  is out of scope and tracked in issue #248 (credential storage TBD).
 
 ## Context (for implementation)
 
@@ -39,57 +66,75 @@
 - `doc/spreadsheet.md` defines the receiver contract. GET verifies reachability
   and returns JSON `{"ok":true}`. A successful request is answered with a 302 to
   `script.googleusercontent.com`, and the JSON body is on that redirect target.
-  Success is the body `{"ok":true}`.
+  Apps Script cannot set an error status: a rejected request returns HTTP 200
+  with an HTML page, so the body is the reliable success signal.
 - This work is firmware/config UI only; RUN-mode upload is not implemented yet.
 
 ## Buckets
 
-- [ ] **1. Sheets-only destination validation**
-  - **Work:** Make destination validation Sheets-only. Accept only an Apps
-    Script web-app receiver URL (https, `script.google.com` host, path ending
-    with `/exec`). Reject:
+- [ ] **1. Sheets-only destination validation and default**
+  - **Work:** Make destination validation Sheets-only. Accept an empty
+    destination (means "not configured") and a non-empty destination only when
+    it is an `https://script.google.com/.../exec` URL. Reject:
     - spreadsheet page URLs (`docs.google.com/...`),
     - generic https URLs, and
     - non-`/exec` URLs.
-    Update `kDestinationMessage`, the default destination value, and any UI
-    copy that implies a generic URL. Update/extend host tests (validation,
-    submission, config data defaults, config page rendering as needed).
-  - **Definition of done:** `docs.google.com/spreadsheets/...` and
-    non-`/exec`/non-script URLs are rejected with the new message; a clean
-    `https://script.google.com/macros/s/<id>/exec` URL is accepted; existing
-    tests are updated; relevant host suites pass.
+    Change `kDefaultDestination` to the placeholder
+    `https://script.google.com/macros/s/DEPLOYMENT_ID/exec` and update
+    `kDestinationMessage` and any UI copy that implies a generic URL.
+    Update/extend host tests (validation, submission, config data defaults,
+    config page rendering as needed).
+  - **Definition of done:** empty destination saves; a clean
+    `https://script.google.com/macros/s/<id>/exec` URL saves;
+    `docs.google.com/spreadsheets/...` and non-`/exec`/non-script URLs are
+    rejected with the new message; the default is the placeholder; existing
+    tests are updated; `./scripts/dev.py test-linux unit-tests/unit-tests-linux`
+    passes.
 
 - [ ] **2. Browser trims destination on Test and Save**
   - **Work:** In the config-page script (`kScript` in
     `configuration_page.cpp`), trim the destination field value when Test is
     clicked and when Save is submitted. Drop `?` and everything after it
     (removing query and fragment). Replace the field value with the trimmed
-    value before building the `/test` request and before collecting changed
-    fields for `/config` save. Keep the trim simple (drop from the first `?`
-    onward), per the confirmed decision.
+    value before building the `/test` request and before the changed-field
+    comparison that builds the `/config` save. Trimming is browser-side only;
+    no server-side normalization. Keep the trim simple (drop from the first
+    `?` onward), per the confirmed decision.
   - **Definition of done:** a pasted `.../exec?x=1#gid=0` becomes `.../exec`
-    for both Test and Save; the saved/posted value is the trimmed form; page
-    script tests/rendered expectations are updated; relevant host suites pass.
+    for both Test and Save; the value posted to `/config` is the trimmed form
+    (assert the Save path, not only Test); page script tests/rendered
+    expectations are updated;
+    `./scripts/dev.py test-linux unit-tests/unit-tests-linux` passes.
 
-- [ ] **3. Destination test verifies `{"ok":true}` and reports connectivity vs
-  API failure**
+- [ ] **3. Destination test verifies status + `{"ok":true}` and reports
+  not-configured / connectivity / API outcomes**
   - **Work:** Make the destination probe confirm the receiver contract from
-    `doc/spreadsheet.md`: follow redirects, read the response body, and
-    succeed only when the body is the JSON `{"ok":true}`. Distinguish:
-    - a connectivity/transport failure (request could not complete / no
-      response), from
-    - an API/response failure (reachable but wrong status/body / not the
-      expected receiver).
-    Plumb that distinction through the destination test result
-    (`OperationalData` / JSON / connectivity test logic) and render it on the
-    config page (for example "connectivity failure" vs "API failure", with
-    available detail such as HTTP status). Update the `HttpClient`/probe
-    interface as needed and keep it bounded/timeout-limited.
-  - **Definition of done:** transport errors surface as a connectivity
-    failure; a reachable response that is not `{"ok":true}` (including wrong
-    body or a non-success receiver response) surfaces as an API failure; a
-    valid redirected `{"ok":true}` response surfaces as success; host tests
-    cover connectivity failure, API failure, and success; relevant host suites
-    pass.
+    `doc/spreadsheet.md`: follow redirects and read the response body. Succeed
+    only when the final response has HTTP status 200 and body `{"ok":true}`.
+    Classify the outcome as:
+    - not configured — destination is empty or the placeholder default; do not
+      probe;
+    - connectivity failure — the request never completes (DNS/TLS/timeout);
+    - API failure — a completed response that is non-200 or whose body is not
+      `{"ok":true}` (including Apps Script's HTTP 200 HTML error/login pages).
+    Plumb the outcome through `OperationalData` / JSON / connectivity test
+    logic and render it on the config page, showing the HTTP status as detail
+    when available. Update the `HttpClient`/probe interface as needed; keep it
+    bounded/timeout-limited and allocation-free (fixed-capacity body buffer).
+  - **Definition of done:** empty/placeholder destination reports "not
+    configured" without a probe; transport errors report connectivity failure;
+    a completed response that is non-200 or not `{"ok":true}` reports API
+    failure (with HTTP status shown); a valid 200 + `{"ok":true}` response
+    after redirect reports success; host tests cover all four outcomes;
+    `./scripts/dev.py test-linux unit-tests/unit-tests-linux` and
+    `./scripts/dev.py format-check` pass; the on-target suite builds and runs
+    via `./scripts/dev.py test-esp32 unit-tests/unit-tests-esp32`; a manual
+    on-device check against the real receiver is recorded in the PR.
+
+## Out of scope
+
+- Automated on-target network test against a real receiver — issue #248
+  (credential storage TBD).
+- RUN-mode upload using the configured destination (later work).
 
 ## Deviations
