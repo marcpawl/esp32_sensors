@@ -115,7 +115,7 @@ is removed. `test_build_json.cpp` and `test_measurement_uploader.cpp` stay.
 
 ### 4. Quality gates and sweep
 
-- [ ] **Work:** Run, in order: `./scripts/dev.py format`,
+- [x] **Work:** Run, in order: `./scripts/dev.py format`,
       `./scripts/dev.py pycodestyle`,
       `./scripts/dev.py format-check`,
       `./scripts/dev.py build`,
@@ -123,9 +123,9 @@ is removed. `test_build_json.cpp` and `test_measurement_uploader.cpp` stay.
       `./scripts/dev.py clang-tidy`, and
       `./scripts/dev.py test-linux`. If a board is attached, also run
       `./scripts/dev.py test-esp32 unit-tests/unit-tests-esp32`.
-- [ ] **Work:** Confirm the sweep from bucket 3 is still clean and that
+- [x] **Work:** Confirm the sweep from bucket 3 is still clean and that
       `git status` shows only the files this plan names (plus this plan).
-- [ ] **Definition of done:** every available gate passes; the only remaining
+- [x] **Definition of done:** every available gate passes; the only remaining
       mentions of the retired namespace are in
       `doc/plans/archive/20261209A_post_chip_temp.md`.
 
@@ -145,3 +145,5 @@ is removed. `test_build_json.cpp` and `test_measurement_uploader.cpp` stay.
   also matched the live `limits::kMaxDeviceNameLength`. The definition of done
   now names the retired symbols with a `payload::` prefix. Resolved by using
   the qualified pattern; the source sweep is clean.
+- **Bucket 4:** no board was attached, so the optional
+  `test-esp32 unit-tests/unit-tests-esp32` run was skipped.
