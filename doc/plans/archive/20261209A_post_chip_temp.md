@@ -40,29 +40,29 @@
 
 ### 1. Fix the app partition size
 
-- [ ] **Work:** In `mcgowan/sdkconfig.defaults`, replace
+- [x] **Work:** In `mcgowan/sdkconfig.defaults`, replace
       `CONFIG_PARTITION_TABLE_SINGLE_APP=y` with
       `CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y`, and remove the explicit
       `CONFIG_PARTITION_TABLE_FILENAME="partitions_singleapp.csv"` line so the
       choice selects `partitions_singleapp_large.csv`. Do not edit the
       generated, untracked `mcgowan/sdkconfig`.
-- [ ] **Definition of done:** `./scripts/dev.py build mcgowan` succeeds and its
+- [x] **Definition of done:** `./scripts/dev.py build mcgowan` succeeds and its
       `check_sizes.py` step reports no overflow; the rebuilt image is no larger
       than the 1500K factory partition; `git status` shows no change to
       `mcgowan/sdkconfig`.
 
 ### 2. `build_json` emits the receiver body
 
-- [ ] **Work:** Change `SensorsSample::sample_time_` to
+- [x] **Work:** Change `SensorsSample::sample_time_` to
       `std::chrono::sys_seconds`, and set it in `run_state()` with
       `std::chrono::time_point_cast<std::chrono::seconds>(
       std::chrono::system_clock::now())`. The receiver needs Unix epoch
       seconds, and `system_clock` on the target is set by NTP.
-- [ ] **Work:** Move `append_json_string` and `append_temp` from the
+- [x] **Work:** Move `append_json_string` and `append_temp` from the
       `thermo::logic::payload` anonymous namespace up into a
       `thermo::logic` anonymous namespace, so both `build_json` and
       `build_batch_json` share them.
-- [ ] **Work:** Implement `build_json` to return exactly:
+- [x] **Work:** Implement `build_json` to return exactly:
 
       {"samples":[{"timestamp":<epoch>,"sensors":[
       {"name":"chip","value":<temp>},
@@ -85,10 +85,10 @@
       - Values use `format_temp_c_x100`, which already emits the required
         one decimal place and no quotes, and builds its digits with
         `utility::append_uint`.
-- [ ] **Work:** Add
+- [x] **Work:** Add
       `components/logic/tests/liblogictestcases/test_build_json.cpp`
       and list it in that directory's `CMakeLists.txt` `test_srcs`.
-- [ ] **Definition of done:** host cases assert the exact body for:
+- [x] **Definition of done:** host cases assert the exact body for:
   - a chip plus two named sensors at a known epoch;
   - a chip only, so `"sensors"` holds a single pair;
   - a null chip and a null sensor reading omitted;
@@ -100,7 +100,7 @@
 
 ### 3. `HttpClient::post` and a task-delay helper
 
-- [ ] **Work:** Add to `espidfcpp::HttpClient`:
+- [x] **Work:** Add to `espidfcpp::HttpClient`:
 
       [[nodiscard]] bool post(
           char const* url, char const* body, std::size_t body_length,
@@ -113,7 +113,7 @@
       error, a non-200 status, or any other body returns `false`, and the
       wrapper logs the outcome. Reuse the existing body capture and client
       configuration rather than duplicating them.
-- [ ] **Work:** Add `espidfcpp::TaskDelay` to
+- [x] **Work:** Add `espidfcpp::TaskDelay` to
       `components/espidfcpp/libespidfcpp/include/espidfcpp/task.hpp`:
 
       struct TaskDelay {
@@ -123,7 +123,7 @@
       Its `sleep` calls `espidfcpp::vTaskDelay(delay)`. It exists so
       `liblogic` can be templated over how it waits and host tests can
       substitute a fake.
-- [ ] **Work:** Extend `OneShotServer` in the espidfcpp
+- [x] **Work:** Extend `OneShotServer` in the espidfcpp
       `test_http_client.cpp` case file to capture the complete request
       (request line, headers, and body) and expose it. Add cases:
   - a POST whose final response is HTTP 200 with `{"ok":true}` returns
@@ -131,12 +131,12 @@
     exact body;
   - a POST whose response is HTTP 200 with an HTML body returns `false`;
   - a POST that cannot connect returns `false`.
-- [ ] **Definition of done:** the new cases and the existing probe cases pass
+- [x] **Definition of done:** the new cases and the existing probe cases pass
       through `./scripts/dev.py test-linux unit-tests/unit-tests-linux`.
 
 ### 4. `MeasurementUploader` retry loop
 
-- [ ] **Work:** Add
+- [x] **Work:** Add
       `components/logic/liblogic/include/logic/measurement_uploader.hpp`
       (header-only; list it under `target_sources()` in
       `components/logic/liblogic/CMakeLists.txt`), containing:
@@ -159,18 +159,18 @@
       `Attempt` is a callable `bool(Payload const&) noexcept` that performs one
       POST. `Sleeper` provides a `sleep(std::chrono::milliseconds) noexcept`
       method.
-- [ ] **Work:** The payload overload runs at most five attempts. It calls
+- [x] **Work:** The payload overload runs at most five attempts. It calls
       `attempt_` immediately, and after failures 1 to 4 it sleeps 5 s, 10 s,
       20 s, and 40 s respectively before the next attempt. It returns `true` on
       the first success. After the fifth failure it logs a warning that the
       sample is dropped and returns `false`. The sample overload builds the
       body once with `build_json` and forwards it to the payload overload.
-- [ ] **Work:** Add
+- [x] **Work:** Add
       `components/logic/tests/liblogictestcases/test_measurement_uploader.cpp`
       and list it in `test_srcs`. Use a fake attempt that records each payload
       and returns a scripted sequence, and a fake sleeper that records each
       delay.
-- [ ] **Definition of done:** host cases prove:
+- [x] **Definition of done:** host cases prove:
   - success on the first attempt means one call, no sleep, and `true`;
   - success on the third attempt means three calls, delays of 5 s and 10 s,
     and `true`;
@@ -180,7 +180,7 @@
 
 ### 5. Wire `Application` and update the receiver doc
 
-- [ ] **Work:** In `components/logic/liblogic/include/logic/application.hpp`:
+- [x] **Work:** In `components/logic/liblogic/include/logic/application.hpp`:
   - include `espidfcpp/http_client.hpp`, `espidfcpp/task.hpp`, and
     `logic/measurement_uploader.hpp`;
   - add a private nested adapter whose call operator returns
@@ -189,7 +189,7 @@
     `espidfcpp::TaskDelay task_delay_`, and
     `MeasurementUploader<Adapter, espidfcpp::TaskDelay> uploader_`, in that
     declaration order.
-- [ ] **Work:** In `components/logic/liblogic/src/application.cpp`:
+- [x] **Work:** In `components/logic/liblogic/src/application.cpp`:
   - implement `try_post_measurements` as one
     `http_client_.post(configuration_data_.connectivity_.destination.c_str(),
     payload.c_str(), payload.size())` and map `true`/`false` to
@@ -197,17 +197,17 @@
   - implement `post_measurements` as `(void)uploader_.post(sample)` and fix
     the `samoples` typo;
   - remove the two `TODO(AI!)` comments.
-- [ ] **Work:** In `doc/spreadsheet.md`, replace the closing "The device does
+- [x] **Work:** In `doc/spreadsheet.md`, replace the closing "The device does
       not yet send this payload…" paragraph with a statement that the
       firmware builds this body in `logic::build_json` and posts it in RUN
       mode, retrying briefly and dropping a sample that cannot be delivered.
-- [ ] **Definition of done:** `./scripts/dev.py build mcgowan` succeeds and no
+- [x] **Definition of done:** `./scripts/dev.py build mcgowan` succeeds and no
       `TODO(AI!)` remains at either method. The destination passed to the POST
       is the configured `connectivity_.destination`.
 
 ### 6. Quality gates
 
-- [ ] **Work:** Run, in order:
+- [x] **Work:** Run, in order:
       `./scripts/dev.py format`,
       `./scripts/dev.py pycodestyle`,
       `./scripts/dev.py format-check`,
@@ -217,9 +217,9 @@
       `./scripts/dev.py test-linux`.
       Then, if a board is attached, run
       `./scripts/dev.py test-esp32 unit-tests/unit-tests-esp32`.
-- [ ] **Work:** Update any comment the new files make stale, especially the
+- [x] **Work:** Update any comment the new files make stale, especially the
       `payload.hpp` timestamp comment and the `HttpClient` header comment.
-- [ ] **Definition of done:** every available gate passes, and
+- [x] **Definition of done:** every available gate passes, and
       `git diff --stat` shows only the files this plan names.
 
 ## Out of scope
@@ -232,3 +232,14 @@
   and body logic is covered on the host.
 
 ## Deviations
+
+- **Bucket 6:** `clang-tidy` needs compilation databases that the default
+  `build` does not produce for two projects; `unit-tests/esp-idf-stability`
+  and `components/espidfcpp/tests/wifi_ap_death` were built individually
+  first. No source change was needed for them.
+- **Bucket 6:** the first `test-linux` run after the gates hit two "no HTTP
+  response" failures in the existing `test_http_server` cases; a rerun passed
+  all suites, so the failure is a pre-existing socket timing flake, not a
+  regression from this work.
+- **Bucket 6:** no board was attached, so the optional
+  `test-esp32 unit-tests/unit-tests-esp32` run was skipped.

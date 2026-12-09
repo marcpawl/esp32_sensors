@@ -16,12 +16,17 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <cstdint>
+
 #include "espidfcpp/chip_temperature.hpp"
+#include "espidfcpp/http_client.hpp"
 #include "espidfcpp/http_server.hpp"
+#include "espidfcpp/task.hpp"
 #include "espidfcpp/wifi.hpp"
 #include "logic/board.hpp"
 #include "logic/configuration_data.hpp"
 #include "logic/led_task.hpp"
+#include "logic/measurement_uploader.hpp"
 #include "logic/mode.hpp"
 #include "logic/payload.hpp"
 #include "logic/web/configuration_page.hpp"
@@ -61,7 +66,26 @@ class Application {
     /** Update the system time using NTP. */
     void update_system_time() noexcept;
 
-    enum class PostMeasurementsResult { FAIL = 0, SUCCESS };
+    enum class PostMeasurementsResult : std::uint8_t { FAIL = 0, SUCCESS };
+
+    // Adapts `try_post_measurements` to the uploader's success/failure
+    // attempt interface.
+    class UploadAttempt {
+      public:
+        explicit UploadAttempt(Application& application) noexcept
+            : application_(application)
+        {
+        }
+
+        [[nodiscard]] bool operator()(Payload const& payload) noexcept
+        {
+            return application_.try_post_measurements(payload) ==
+                   PostMeasurementsResult::SUCCESS;
+        }
+
+      private:
+        Application& application_;
+    };
 
     // Attempt to send the measurements payload to the spreadsheet
     [[nodiscard]] PostMeasurementsResult try_post_measurements(
@@ -82,6 +106,13 @@ class Application {
         configuration_page::kPageCapacity;
     espidfcpp::HttpServer<http_server_body_size> http_server_;
     espidfcpp::ChipTemperature chip_temperature_;
+
+    // Declared in this order: the uploader stores a reference to the task
+    // delay, so that member must be constructed first.
+    espidfcpp::HttpClient http_client_;
+    espidfcpp::TaskDelay task_delay_;
+    MeasurementUploader<UploadAttempt, espidfcpp::TaskDelay> uploader_;
+
     LedTask led_task_;
 };
 

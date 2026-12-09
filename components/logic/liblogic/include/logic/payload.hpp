@@ -35,8 +35,10 @@ struct SensorReading {
 
 // Set of readings from the sensors at a timepoint.
 struct SensorsSample {
-    // When were the samples collected.
-    std::chrono::utc_clock::time_point sample_time_;
+    // When were the samples collected, as whole seconds since the Unix epoch.
+    // The NTP-synchronized `system_clock` supplies it; the receiver wants an
+    // integer epoch second, so no sub-second part is kept.
+    std::chrono::sys_seconds sample_time_;
 
     utility::CentiCelsius chip_temperature_;
 

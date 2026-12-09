@@ -66,6 +66,7 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/led_manager.hpp"
     "include/logic/led_task.hpp"
     "include/logic/limits.hpp"
+    "include/logic/measurement_uploader.hpp"
     "include/logic/mode.hpp"
     "include/logic/mode_selection.hpp"
     "include/logic/operational_data.hpp"

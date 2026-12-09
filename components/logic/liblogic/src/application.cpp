@@ -45,7 +45,9 @@ bool reset_button_pressed(Board& board) noexcept
 }  // namespace
 
 Application::Application(Board& board) noexcept
-    : board_(board), led_task_(board)
+    : board_(board),
+      uploader_(UploadAttempt{*this}, task_delay_),
+      led_task_(board)
 {
 }
 
@@ -280,14 +282,16 @@ void Application::update_system_time() noexcept
 [[nodiscard]] Application::PostMeasurementsResult
 Application::try_post_measurements(Payload const& payload) noexcept
 {
-    // TODO(AI!) send the measurements to the spreadsheet
-    return PostMeasurementsResult::FAIL;
+    const bool posted =
+        http_client_.post(configuration_data_.connectivity_.destination.c_str(),
+                          payload.c_str(), payload.size());
+    return posted ? PostMeasurementsResult::SUCCESS
+                  : PostMeasurementsResult::FAIL;
 }
 
-void Application::post_measurements(SensorsSample const& samoples) noexcept
+void Application::post_measurements(SensorsSample const& sample) noexcept
 {
-    // TODO(AI!)Try five times backing off to post.
-    // Use try_post_measurements(sensors_reading);
+    (void)uploader_.post(sample);
 }
 
 [[noreturn]] void Application::run_state() noexcept
@@ -300,7 +304,9 @@ void Application::post_measurements(SensorsSample const& samoples) noexcept
 
     // Get the measurements
     SensorsSample sensors_sample;
-    sensors_sample.sample_time_ = std::chrono::utc_clock::now();
+    sensors_sample.sample_time_ =
+        std::chrono::time_point_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now());
     auto const maybe_temperature = chip_temperature_.read();
     if (!maybe_temperature.has_value()) {
         ESP_ERROR_CHECK(maybe_temperature.error());

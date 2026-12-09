@@ -1,4 +1,4 @@
-// HTTPS destination probe for the connectivity test.
+// HTTPS destination probe for the connectivity test, and the sample POST.
 #pragma once
 
 // NOLINTBEGIN
@@ -8,6 +8,7 @@
 // NOLINTEND
 
 #include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <expected>
 
@@ -36,6 +37,18 @@ class HttpClient {
     // `esp_http_client_perform()` when the request never completed.
     [[nodiscard]] std::expected<HttpProbeResult, esp_err_t> probe(
         char const* url,
+        std::chrono::milliseconds timeout = std::chrono::seconds{10}) noexcept;
+
+    // Performs one POST of `body_length` bytes from `body` to `url` with
+    // `Content-Type: application/json`, following redirects as `probe()` does.
+    // Returns `true` only when the final response is HTTP 200 whose body is
+    // exactly `{"ok":true}`; a transport error, a non-200 status, or any other
+    // body returns `false`. The outcome is logged.
+    //
+    // `url` and `body` must outlive the call and `body` need not be
+    // NUL-terminated.
+    [[nodiscard]] bool post(
+        char const* url, char const* body, std::size_t body_length,
         std::chrono::milliseconds timeout = std::chrono::seconds{10}) noexcept;
 };
 

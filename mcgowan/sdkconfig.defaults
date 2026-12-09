@@ -65,9 +65,10 @@ CONFIG_FREERTOS_HZ=100
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
 # --- Partition table ---
-# A single factory app plus NVS; no OTA in this revision.
-CONFIG_PARTITION_TABLE_SINGLE_APP=y
-CONFIG_PARTITION_TABLE_FILENAME="partitions_singleapp.csv"
+# A single factory app plus NVS; no OTA in this revision. The "large" layout
+# gives the factory app a 1500K partition on the 2 MB flash, which the image
+# needs.
+CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
 
 # --- Compiler optimisation ---
 # -Os keeps the image small, which matters for the ESP32 flash footprint.
