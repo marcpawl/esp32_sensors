@@ -101,7 +101,8 @@ TEST_CASE("uploader: success on the third attempt waits 5 s then 10 s",
                                   std::chrono::seconds{10}};
     TEST_ASSERT_EQUAL_UINT(expected.size(), sleeper.delays.size());
     for (std::size_t i = 0; i < expected.size(); ++i) {
-        TEST_ASSERT_EQUAL_INT64(expected[i].count(), sleeper.delays[i].count());
+        TEST_ASSERT_EQUAL_INT(static_cast<int>(expected[i].count()),
+                              static_cast<int>(sleeper.delays[i].count()));
     }
 }
 
@@ -121,7 +122,8 @@ TEST_CASE("uploader: five failures drop the sample after the full backoff",
         std::chrono::seconds{20}, std::chrono::seconds{40}};
     TEST_ASSERT_EQUAL_UINT(expected.size(), sleeper.delays.size());
     for (std::size_t i = 0; i < expected.size(); ++i) {
-        TEST_ASSERT_EQUAL_INT64(expected[i].count(), sleeper.delays[i].count());
+        TEST_ASSERT_EQUAL_INT(static_cast<int>(expected[i].count()),
+                              static_cast<int>(sleeper.delays[i].count()));
     }
 }
 
