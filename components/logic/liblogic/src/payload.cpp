@@ -1,4 +1,4 @@
-// Batched-upload payload formatting (§9).
+// Spreadsheet upload body formatting (§9).
 //
 // Part of the `liblogic` component so the firmware and the host tests share one
 // implementation; free of ESP-IDF dependencies, so it builds for the `linux`
@@ -138,54 +138,3 @@ constexpr void append_temp(Payload& out, std::int16_t temp_c_x100) noexcept
 }
 
 }  // namespace thermo::logic
-
-namespace thermo::logic::payload {
-
-[[nodiscard]] Payload build_batch_json(
-    const DeviceName& device, const SensorNames& names,
-    const std::vector<NamedSample>& samples) noexcept
-{
-    // Fixed capacity: an over-long batch aborts here. That is a bad state,
-    // because it means many samples are still buffered and untransmitted,
-    // and the abort loses them with the RTC buffer.
-    Payload out;
-
-    out += "{\"device\":";
-    append_json_string(out, device.c_str());
-    out += ",\"unit\":\"C\",\"batt_unit\":\"mV\",\"batch_size\":";
-    utility::append_uint(out, static_cast<std::uint32_t>(samples.size()));
-    out += ",\"samples\":[";
-
-    for (std::size_t i = 0; i < samples.size(); ++i) {
-        const NamedSample& sample = samples[i];
-        if (i != 0) {
-            out.push_back(',');
-        }
-        out += "{\"age_s\":";
-        utility::append_uint(out, sample.age_s);
-        out += ",\"batt_mv\":";
-        utility::append_uint(out, sample.batt_mv);
-
-        // §9.1: keys are the friendly names from the mapping. A sensor with no
-        // configured name is emitted with a synthesized key rather than
-        // dropped, so the array length matches §9.2's column layout.
-        for (std::size_t s = 0; s < limits::kSensorCount; ++s) {
-            out.push_back(',');
-            if (s < names.size() && !names[s].empty()) {
-                append_json_string(out, names[s].c_str());
-            } else {
-                out += "\"sensor";
-                utility::append_uint(out, static_cast<std::uint32_t>(s + 1));
-                out.push_back('"');
-            }
-            out.push_back(':');
-            append_temp(out, sample.temps_c_x100[s]);
-        }
-        out.push_back('}');
-    }
-
-    out += "]}";
-    return out;
-}
-
-}  // namespace thermo::logic::payload

@@ -91,26 +91,26 @@ is removed. `test_build_json.cpp` and `test_measurement_uploader.cpp` stay.
 
 ### 3. Delete the `thermo::logic::payload` code
 
-- [ ] **Work:** In `components/logic/liblogic/include/logic/payload.hpp`,
+- [x] **Work:** In `components/logic/liblogic/include/logic/payload.hpp`,
       delete the entire `namespace thermo::logic::payload { … }` block
       (currently lines 56-117, from the opening namespace line through its
       closing comment).
-- [ ] **Work:** In the same header, update the file header comment: replace
+- [x] **Work:** In the same header, update the file header comment: replace
       "Batched-upload payload formatting (§9)." with "Spreadsheet upload body
       formatting (§9).", keeping the `liblogic` rationale and the §9.1/§9.3
       note. Remove the includes that only the deleted block used: `<array>`,
       `<string>`, and `<vector>`. Keep `<chrono>`, `<cstdint>`,
       `logic/limits.hpp`, `utility/static_string.hpp`,
       `utility/static_vector.hpp`, and `utility/temperature.hpp`.
-- [ ] **Work:** In `components/logic/liblogic/src/payload.cpp`, delete the
+- [x] **Work:** In `components/logic/liblogic/src/payload.cpp`, delete the
       entire second `namespace thermo::logic::payload { … }` block
       (currently lines 142-191). Update the file header comment the same way
       as the header. Keep `<cstddef>`, `<string_view>`,
       `logic/temp_format.hpp`, and `utility/to_string.hpp`; `build_json()` and
       its anonymous-namespace helpers still use them.
-- [ ] **Definition of done:** `./scripts/dev.py build` and
+- [x] **Definition of done:** `./scripts/dev.py build` and
       `./scripts/dev.py test-linux unit-tests/unit-tests-linux` pass, and
-      `rg "thermo::logic::payload|build_batch_json|NamedSample|SensorNames|DeviceName|kMaxPayloadSamples" components mcgowan scripts`
+      `rg "payload::(NamedSample|SensorNames|SensorName|DeviceName|Payload)|build_batch_json|kMaxPayloadSamples|kMaxSampleJsonBytes|kMaxHeaderJsonBytes" components mcgowan scripts`
       returns nothing (archived plans excluded).
 
 ### 4. Quality gates and sweep
@@ -140,3 +140,8 @@ is removed. `test_build_json.cpp` and `test_measurement_uploader.cpp` stay.
   the spreadsheet body builder.
 
 ## Deviations
+
+- **Bucket 3:** the original sweep pattern included a bare `DeviceName`, which
+  also matched the live `limits::kMaxDeviceNameLength`. The definition of done
+  now names the retired symbols with a `payload::` prefix. Resolved by using
+  the qualified pattern; the source sweep is clean.
