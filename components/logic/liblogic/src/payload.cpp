@@ -18,6 +18,15 @@
 #include "logic/temp_format.hpp"  // format_temp_c_x100, kTempNull
 #include "utility/to_string.hpp"
 
+namespace thermo::logic {
+Payload build_json(SensorsSample const& sample) noexcept
+{
+    // TODO(AI!)  JSON that is sent to spreadsheet action
+    return Payload{};
+}
+
+}  // namespace thermo::logic
+
 namespace thermo::logic::payload {
 namespace {
 

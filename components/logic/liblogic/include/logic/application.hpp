@@ -16,12 +16,14 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include "espidfcpp/chip_temperature.hpp"
 #include "espidfcpp/http_server.hpp"
 #include "espidfcpp/wifi.hpp"
 #include "logic/board.hpp"
 #include "logic/configuration_data.hpp"
 #include "logic/led_task.hpp"
 #include "logic/mode.hpp"
+#include "logic/payload.hpp"
 #include "logic/web/configuration_page.hpp"
 
 namespace thermo::logic {
@@ -59,6 +61,17 @@ class Application {
     /** Update the system time using NTP. */
     void update_system_time() noexcept;
 
+    enum class PostMeasurementsResult { FAIL = 0, SUCCESS };
+
+    // Attempt to send the measurements payload to the spreadsheet
+    [[nodiscard]] PostMeasurementsResult try_post_measurements(
+        Payload const&) noexcept;
+
+    // Send the measurements payload to the spreadsheet.
+    // Retry on failures, but tolerate retries never succeeding loosing the
+    // data sample.
+    void post_measurements(SensorsSample const& sample) noexcept;
+
     Board& board_;
     Mode mode_{Mode::kInvalid};
     ConfigurationData configuration_data_;
@@ -68,6 +81,7 @@ class Application {
     constexpr static size_t http_server_body_size =
         configuration_page::kPageCapacity;
     espidfcpp::HttpServer<http_server_body_size> http_server_;
+    espidfcpp::ChipTemperature chip_temperature_;
     LedTask led_task_;
 };
 
