@@ -29,7 +29,6 @@
 #include <cstdlib>
 #include <optional>
 #include <string>
-#include <vector>
 
 #include "app_config.hpp"
 #include "app_config_store.hpp"
@@ -37,8 +36,6 @@
 #include "constants.hpp"
 #include "espidfcpp/deep_sleep.hpp"
 #include "logic/limits.hpp"
-#include "logic/payload.hpp"
-#include "logic/rom_id.hpp"  // logic::rom_id_to_hex
 #include "logic/temp_format.hpp"
 #include "rtc_storage.hpp"
 #include "sensor.hpp"
@@ -71,70 +68,6 @@ constexpr const char* kTag = "run";
         }
     }
     return rec;
-}
-
-// Translates buffered records into the name-indexed form used by the payload
-// builder (§9.1). Sensor order is fixed by the record layout (§4.1).
-// GCC's analyzer cannot model libstdc++'s std::vector internals and reports
-// the result as uninitialised. The code is correct; keep the diagnostic fatal
-// everywhere else.
-// NOLINTBEGIN
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wanalyzer-use-of-uninitialized-value"
-
-[[nodiscard]] std::vector<logic::payload::NamedSample> collect_batch(
-    const logic::RtcState& st) noexcept
-{
-    std::vector<logic::payload::NamedSample> out;
-    out.reserve(st.buffer.size());
-    for (const logic::SampleRecord& rec : st.buffer) {
-        logic::payload::NamedSample sample{};
-        sample.age_s = rec.age_base;
-        sample.batt_mv = rec.batt_mv;
-        sample.temps_c_x100 = {rec.t1, rec.t2, rec.t3};
-        out.push_back(sample);
-    }
-    return out;
-}
-
-#pragma GCC diagnostic pop
-
-// NOLINTEND
-
-// Friendly names in column order, padded to the sensor count (§5.1.3).
-[[nodiscard]] logic::payload::SensorNames names_for(
-    const Config& cfg, const ReadingList& readings) noexcept
-{
-    logic::payload::SensorNames names;
-    for (std::size_t i = 0;
-         i < logic::limits::kSensorCount && i < readings.size(); ++i) {
-        logic::payload::SensorName name;
-        for (const auto& mapping : cfg.mappings) {
-            if (mapping.rom == logic::rom_id_to_hex(readings[i].rom).c_str()) {
-                name.assign(mapping.name.c_str());
-                break;
-            }
-        }
-        names.push_back(name);
-    }
-    return names;
-}
-
-// STUB: §3.5 batch upload. The payload is fully formatted (§9) and logged so
-// the wire format can be reviewed, but no connection is attempted yet. Returns
-// false to represent "not yet implemented", which triggers backoff (§3.7).
-[[nodiscard]] bool stub_upload(const Config& cfg, logic::RtcState& st,
-                               const ReadingList& readings) noexcept
-{
-    const auto batch = collect_batch(st);
-    const logic::payload::DeviceName device(cfg.dev_name.c_str());
-    const logic::payload::Payload json = logic::payload::build_batch_json(
-        device, names_for(cfg, readings), batch);
-    ESP_LOGW(kTag,
-             "STUB: %u samples to '%s' not uploaded. Payload (%u bytes): %s",
-             static_cast<unsigned>(st.buffer.size()), cfg.dest_url.c_str(),
-             static_cast<unsigned>(json.size()), json.c_str());
-    return false;
 }
 
 }  // namespace
@@ -207,24 +140,17 @@ template<hal::BoardLike Board>
     } else {
         if (batch_ready) {
             led_task.set_state(logic::LedState::kRun_uploading);
-            if (stub_upload(cfg, st, readings)) {
-                // Success path (unreachable until the uploader is implemented):
-                // pulse green, clear the buffer, reset fail_count, update
-                // cache.
-                logic::rtc_buffer_clear(st);
-                st.fail_count = 0;
-                st.last_upload_ok = 1;
-                led_task.set_state(logic::LedState::kRun);
-            } else {
-                // Failure path (§3.7): red on, increment backoff, clear Wi-Fi
-                // cache.
-                led_task.set_state(logic::LedState::kRun_upload_error);
-                if (st.fail_count < 0xFF) {
-                    st.fail_count++;
-                }
-                st.last_upload_ok = 0;
-                logic::rtc_wifi_cache_clear(st);  // §3.10
+            // STUB: §3.5 batch upload is not implemented in this legacy path;
+            // the live RUN path posts via Application::post_measurements.
+            ESP_LOGW(kTag, "STUB: upload not implemented; dropping batch");
+            // Failure path (§3.7): red on, increment backoff, clear Wi-Fi
+            // cache.
+            led_task.set_state(logic::LedState::kRun_upload_error);
+            if (st.fail_count < 0xFF) {
+                st.fail_count++;
             }
+            st.last_upload_ok = 0;
+            logic::rtc_wifi_cache_clear(st);  // §3.10
         }
     }
 
