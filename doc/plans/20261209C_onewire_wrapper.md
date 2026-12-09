@@ -1,54 +1,71 @@
-# OneWire wrapper, Wokwi sensor, and HAL removal
+# DS18B20 driver, Wokwi sensors, and HAL removal
 
 ## Goal
 
-Make `libespidfcpp`'s `OneWire` the canonical, host-tested DS18B20 driver:
-a bit-banged GPIO bus that returns up to three device IDs with optional
-`CentiCelsius` readings, model one DS18B20 and its pull-up in Wokwi, and
-delete the obsolete 1-Wire code from `mcgowan` and the HAL.
+Continue dismantling the higher-level HAL by moving DS18B20 support into a
+canonical, host-tested `libespidfcpp` driver, adding a two-sensor Wokwi
+wiring diagram, and deleting mcgowan's current sensor stack. `/scan` stays
+empty and samples keep null temperature slots until the follow-up
+config/run integration.
 
 ## Core decision
 
-`libespidfcpp` owns the driver, bit-banged on GPIO, with the protocol
-separated from the GPIO line so host tests drive a deterministic DS18B20
-model. The multi-device search bug in the old HAL loop is fixed by porting
-the Dallas search correctly, and every old copy of the driver is removed.
+Reserve `OneWire` for a possible future generic, multi-sensor bus. This plan
+creates a DS18B20-specific public API (`Ds18b20`, `ds18b20.hpp`, and a
+DS18B20-specific protocol), with deterministic line and delay abstractions,
+correct Dallas discovery, blocking 750 ms conversion, external power only,
+and a three-device capacity whose overflow is a contract violation.
 
 ## Notes
 
-- `mcgowan`'s sensor stack is deleted and Configure/Run mode stop reading
-  DS18B20s. `/scan` reports an empty sensor list and uploaded samples carry
-  null temperatures until a later task rewires the firmware to
-  `espidfcpp::OneWire`. This is an accepted specification regression.
+- There are no production consumers of the current readings. Deleting
+  `mcgowan`'s sensor stack therefore intentionally makes Configure/Run mode
+  stop reading DS18B20s: `/scan` reports an empty sensor list and uploaded
+  samples carry null temperatures. Integrating `espidfcpp::Ds18b20` with
+  config/run state is the next plan, not part of this one.
 - The HAL `OneWire` is not used by the firmware today, so removing it only
-  touches HAL sources, HAL tests, and docs.
+  touches HAL sources, HAL tests, and docs. This continues the move of
+  higher-level constructs out of `hal_board`; `hal_stub` remains a low-level
+  substitute for ESP-IDF functions.
 - The corrected search replaces the buggy algorithm in
   `hal_board/onewire.cpp`; that file is deleted, so no separate bug fix is
   needed.
+- The Wokwi bucket adds wiring only. It does not claim to exercise the new
+  driver; protocol behavior is verified by the host tests.
+- The driver supports externally powered sensors, not parasite power. It
+  assumes the DS18B20's default 12-bit resolution and waits 750 ms after one
+  bus-wide conversion. More than three DS18B20s violates the driver's
+  capacity contract and may abort through `static_vector`.
 
 ## Buckets
 
 - [ ] **Bucket 1 — Wokwi diagram**
 
-  Add one DS18B20 and its pull-up to `wokwi/diagram.json`, wired to the
-  real 1-Wire pin:
+  Add two externally powered DS18B20s and their shared pull-up to
+  `wokwi/diagram.json`, wired to the real 1-Wire pin:
 
-  - part `wokwi-ds18b20`, id `sensor_1`, with `VDD` to `esp:3V3.1`,
-    `GND` to `esp:GND.1`, and `DQ` to `esp:4`;
-  - part `wokwi-resistor`, id `r_onewire`, value `4700`, between
-    `sensor_1:DQ` and `esp:3V3.1`;
+  - parts `wokwi-ds18b20`, ids `sensor_1` and `sensor_2`, with distinct
+    `deviceID` attributes `000000000001` and `000000000002`;
+  - for each sensor, connect `VCC` to `esp:3V3.1` with a red wire, `GND`
+    to `esp:GND.1` with a black wire, and `DQ` to `esp:4` with a yellow
+    wire (the Wokwi power pin is `VCC`, not `VDD`);
+  - one part `wokwi-resistor`, id `r_onewire`, value `4700`, between the
+    shared DQ net and `esp:3V3.1`, using yellow on the DQ side and red on
+    the supply side;
   - place the parts clear of the existing switch, button, and LED wiring,
     keeping the JSON valid.
 
   Update `wokwi/Wokwi.md`:
 
-  - add a board-model row for the DS18B20 on GPIO 4 with the 4.7 kOhm
-    pull-up to 3V3;
-  - state that the Wokwi model has one sensor even though the reference
-    board allows three.
+  - add a board-model row for the two DS18B20s on GPIO 4 with one shared
+    4.7 kOhm pull-up to 3V3;
+  - document the red/VCC, black/GND, and yellow/DQ wiring;
+  - state that Wokwi models two sensors, each with a unique device ID,
+    while the driver and reference board allow three.
 
   Done when `python3 -m json.tool wokwi/diagram.json` succeeds and the
-  table and wiring agree.
+  table, part pins, unique IDs, pull-up, and wire colors agree with the
+  wiring above. No firmware run is required for this diagram-only bucket.
 
 - [ ] **Bucket 2 — Driver, header, and CMake**
 
