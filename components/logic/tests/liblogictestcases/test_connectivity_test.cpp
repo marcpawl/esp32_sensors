@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <expected>
 #include <initializer_list>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -75,20 +76,23 @@ struct FakeNtp {
 struct FakeHttp {
     bool transport_ok = true;
     int status = 200;
-    espidfcpp::ProbeBody body = espidfcpp::ProbeBody::ok;
+    std::string body = R"({"ok":true})";
     std::uint32_t calls = 0;
 
-    std::expected<espidfcpp::HttpProbeResult, esp_err_t> probe(
-        char const*, std::chrono::milliseconds)
+    espidfcpp::HttpResult probe(char const*, std::chrono::milliseconds)
     {
         ++calls;
+        espidfcpp::HttpClientResponse response;
+        response.http_status = transport_ok ? status : 0;
+        response.body.append(body.data(), body.size());
         if (!transport_ok) {
-            return std::unexpected(ESP_FAIL);
+            return std::unexpected(
+                espidfcpp::HttpTransportError{ESP_FAIL, response});
         }
-        espidfcpp::HttpProbeResult result;
-        result.http_status = status;
-        result.body = body;
-        return result;
+        if (status < 200 || status >= 300) {
+            return std::unexpected(espidfcpp::HttpStatusError{response});
+        }
+        return response;
     }
 };
 
@@ -283,7 +287,7 @@ TEST_CASE("connectivity test: a non-200 destination answer is an API failure",
     FakeNtp ntp;
     FakeHttp http;
     http.status = 404;
-    http.body = espidfcpp::ProbeBody::not_ok;
+    http.body = "<h1>not found</h1>";
     OperationalDataLock lock;
     Test test(radio, ntp, http, lock);
 
@@ -309,7 +313,7 @@ TEST_CASE(
     FakeNtp ntp;
     FakeHttp http;
     http.status = 200;
-    http.body = espidfcpp::ProbeBody::not_ok;
+    http.body = "<h1>error</h1>";
     OperationalDataLock lock;
     Test test(radio, ntp, http, lock);
 

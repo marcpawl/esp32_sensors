@@ -111,4 +111,14 @@ class Task {
 
 void vTaskDelay(std::chrono::milliseconds delay) noexcept;
 
+// Indirection over `vTaskDelay` so application logic can be templated on how it
+// waits; host tests substitute a fake that records the delays instead of
+// sleeping.
+struct TaskDelay {
+    void sleep(std::chrono::milliseconds delay) const noexcept
+    {
+        vTaskDelay(delay);
+    }
+};
+
 }  // namespace thermo::espidfcpp

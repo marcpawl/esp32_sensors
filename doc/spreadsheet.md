@@ -183,9 +183,9 @@ result = sign * q
 `timestamp` is an epoch second, computed on the device. The older `age_s` form
 is not accepted by the receiver.
 
-The device does not yet send this payload. Producing it, and removing the old
-payload builder, is a separate firmware plan; this section is the format that
-plan must implement.
+The firmware builds this body in `logic::build_json` and posts it in RUN mode.
+A failed POST is retried a few times with a growing delay, and a sample that
+still cannot be delivered is dropped rather than buffered.
 
 ## Code storage
 

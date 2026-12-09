@@ -18,11 +18,11 @@
 #include "logic/temp_format.hpp"  // format_temp_c_x100, kTempNull
 #include "utility/to_string.hpp"
 
-namespace thermo::logic::payload {
+namespace thermo::logic {
 namespace {
 
 // Appends `s` as a JSON string literal, escaping the characters JSON requires
-// and anything below U+0020. The device/network names come from the config
+// and anything below U+0020. The device and sensor names come from the config
 // page, so they are untrusted input and must not break the document.
 constexpr void append_json_string(Payload& out, std::string_view s) noexcept
 {
@@ -78,6 +78,68 @@ constexpr void append_temp(Payload& out, std::int16_t temp_c_x100) noexcept
 }
 
 }  // namespace
+
+[[nodiscard]] Payload build_json(SensorsSample const& sample) noexcept
+{
+    Payload out;
+
+    out += "{\"samples\":[{\"timestamp\":";
+    utility::append_uint(out,
+                         static_cast<std::uint32_t>(
+                             sample.sample_time_.time_since_epoch().count()));
+    out += ",\"sensors\":[";
+
+    bool first = true;
+    // Emits one `{"name":…,"value":…}` pair, omitting a missing reading. The
+    // receiver rejects non-numeric values and treats a missing name as a blank
+    // cell, so `kTempNull` is dropped rather than sent as `null`.
+    auto append_pair = [&out, &first](std::string_view name,
+                                      std::int16_t temp_c_x100) {
+        if (temp_c_x100 == kTempNull) {
+            return;
+        }
+        if (!first) {
+            out.push_back(',');
+        }
+        first = false;
+        out += "{\"name\":";
+        append_json_string(out, name);
+        out += ",\"value\":";
+        append_temp(out, temp_c_x100);
+        out.push_back('}');
+    };
+
+    append_pair("chip", sample.chip_temperature_.raw());
+
+    for (std::size_t i = 0; i < sample.temperature_sensors_.size(); ++i) {
+        const SensorReading& reading = sample.temperature_sensors_[i];
+        if (reading.temperature_.raw() == kTempNull) {
+            continue;
+        }
+        if (!first) {
+            out.push_back(',');
+        }
+        first = false;
+        out += "{\"name\":";
+        if (reading.name_.empty()) {
+            out += "\"sensor";
+            utility::append_uint(out, static_cast<std::uint32_t>(i + 1));
+            out.push_back('"');
+        } else {
+            append_json_string(out, reading.name_.c_str());
+        }
+        out += ",\"value\":";
+        append_temp(out, reading.temperature_.raw());
+        out.push_back('}');
+    }
+
+    out += "]}]}";
+    return out;
+}
+
+}  // namespace thermo::logic
+
+namespace thermo::logic::payload {
 
 [[nodiscard]] Payload build_batch_json(
     const DeviceName& device, const SensorNames& names,

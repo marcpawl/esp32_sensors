@@ -10,13 +10,17 @@
 
 #include <chrono>
 #include <utility>
+#include <variant>
 
 #include <cstdlib>
 
+#include "espidfcpp/deep_sleep.hpp"
 #include "espidfcpp/nvs.hpp"
 #include "espidfcpp/task.hpp"
 #include "logic/mode_selection.hpp"
+#include "logic/payload.hpp"
 #include "logic/reboot.hpp"
+#include "logic/receiver_response.hpp"
 #include "logic/reset_gesture.hpp"
 #include "logic/web/configuration_web.hpp"
 #include "logic/wifi_configuration.hpp"
@@ -43,7 +47,9 @@ bool reset_button_pressed(Board& board) noexcept
 }  // namespace
 
 Application::Application(Board& board) noexcept
-    : board_(board), led_task_(board)
+    : board_(board),
+      uploader_(UploadAttempt{*this}, task_delay_),
+      led_task_(board)
 {
 }
 
@@ -64,6 +70,9 @@ void Application::initialize_state() noexcept
     configuration_data_ = read_configuration_data();
 
     wifi_radio_.init();
+
+    esp_err_t error = chip_temperature_.init();
+    ESP_ERROR_CHECK(error);
 
     auto after = std::chrono::steady_clock::now();
     auto duration = after - before;
@@ -272,6 +281,42 @@ void Application::update_system_time() noexcept
     ESP_LOGI(kTag, "NTP sync: %s", ntp_host.data());
 }
 
+[[nodiscard]] Application::PostMeasurementsResult
+Application::try_post_measurements(Payload const& payload) noexcept
+{
+    auto const result =
+        http_client_.post(configuration_data_.connectivity_.destination.c_str(),
+                          payload.c_str(), payload.size());
+
+    if (!result.has_value()) {
+        if (auto const* transport =
+                std::get_if<espidfcpp::HttpTransportError>(&result.error())) {
+            ESP_LOGW(kTag, "Measurement POST failed: %s",
+                     esp_err_to_name(transport->error));
+        } else {
+            auto const& status =
+                std::get<espidfcpp::HttpStatusError>(result.error());
+            ESP_LOGW(kTag, "Measurement POST returned HTTP %d",
+                     status.response.http_status);
+        }
+        return PostMeasurementsResult::FAIL;
+    }
+
+    if (!is_receiver_success(*result)) {
+        ESP_LOGW(kTag, "Measurement POST was rejected: %.*s",
+                 static_cast<int>(result->body.size()), result->body.data());
+        return PostMeasurementsResult::FAIL;
+    }
+
+    ESP_LOGI(kTag, "Measurement POST succeeded");
+    return PostMeasurementsResult::SUCCESS;
+}
+
+void Application::post_measurements(SensorsSample const& sample) noexcept
+{
+    (void)uploader_.post(sample);
+}
+
 [[noreturn]] void Application::run_state() noexcept
 {
     ESP_LOGI(kTag, "run_state");
@@ -280,30 +325,22 @@ void Application::update_system_time() noexcept
     start_station();
     update_system_time();
 
-    // TODO Get the measurements
-
-    // TODO post the measurements.
-    ESP_LOGE(kTag, "BEFORE POST");
-    auto url = configuration_data_.connectivity_.destination.c_str();
-    espidfcpp::HttpClient http;
-    auto probe_result = http.probe(url);
-    if (probe_result.has_value()) {
-        ESP_LOGI(kTag, "HTTP RESULT %d body_ok=%d %s",
-                 probe_result->http_status,
-                 probe_result->body == espidfcpp::ProbeBody::ok ? 1 : 0, url);
-    } else {
-        ESP_LOGE(kTag, "HTTP FAILED %s", url);
-        ESP_ERROR_CHECK(probe_result.error());
+    // Get the measurements
+    SensorsSample sensors_sample;
+    sensors_sample.sample_time_ =
+        std::chrono::time_point_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now());
+    auto const maybe_temperature = chip_temperature_.read();
+    if (!maybe_temperature.has_value()) {
+        ESP_ERROR_CHECK(maybe_temperature.error());
         std::unreachable();
     }
-    ESP_LOGE(kTag, "AFTER POST");
+    sensors_sample.chip_temperature_ = maybe_temperature.value();
 
-    while (mode_ == Mode::kRun) {
-        ESP_LOGE(kTag, "sleepimg    ");
-        espidfcpp::vTaskDelay(std::chrono::seconds{5});
-        update_mode();
-    };
-    logic::reboot();
+    post_measurements(sensors_sample);
+
+    espidfcpp::deep_sleep(std::chrono::seconds{3600});
+    std::unreachable();
 }
 
 [[noreturn]] void Application::off_state() noexcept
