@@ -207,78 +207,22 @@ idf_component_register(
 
 ## 2. Hardware
 
-### 2.1 Components
+See [Wokwi diagram.json](../wokwi/diagram.json) for the hardware
+layout.
 
-| Component | Qty | Notes |
-|---|---|---|
-| ESP32 dev board | 1 | Any ESP32 with WiFi |
-| DS18B20 sensors | 3 | Shared 1-Wire bus |
-| 4.7 kΩ resistor | 1 | 1-Wire pull-up to 3.3 V |
-| Red LED | 1 | + current-limiting resistor |
-| Green LED | 1 | + current-limiting resistor |
-| DPDT ON-OFF-ON switch | 1 | Recommended |
-| Solar panel | 1 | Sized per §10 |
-| Battery | 1 | Li-ion or LiFePO4 |
-| Charge controller | 1 | **TBD** — see §11.1 |
-| 3.3 V regulator | 1 | Low quiescent current |
-| Voltage divider | 2 resistors | Battery ADC (e.g., 100 kΩ / 100 kΩ) |
-| P-MOSFET (optional) | 1 | Gates divider to save ~21 µA (§2.6) |
 
 ### 2.2 Power Design
 
-```
-Solar → Charge controller (TBD) → Battery → Switch → Regulator → ESP32
-```
+Center switch is configured as: Configure/Off/Run.
 
-- Center switch position cuts all power to the regulator and ESP32.
-- Charge controller keeps charging the battery regardless of switch position.
-- Switch must handle ~500 mA peak.
+Center switch position may cut  all power to the regulator and ESP32.
 
-### 2.3 Switch Wiring — DPDT ON-OFF-ON
+For boards that are constantly powered, such as when the USB
+port is being used for debugging, the firmware checks the
+switch position and if off may delay for unspecified time,
+then reboot.  The purpose of the delay is to allow for attachment
+of debugging environments.
 
-| Pole | Function |
-|---|---|
-| Pole 1 | Battery + → regulator input (power gating) |
-| Pole 2 | Mode signal to GPIO |
-
-| GPIO | Configure | Center | Run |
-|---|---|---|---|
-| GPIO 1 (CFG) | HIGH | LOW | LOW |
-| GPIO 2 (RUN) | LOW | LOW | HIGH |
-
-### 2.4 GPIO Assignment
-
-| GPIO | Function |
-|---|---|
-| GPIO 4 | 1-Wire bus (DS18B20 ×3 + 4.7 kΩ pull-up) |
-| GPIO 16 | Red LED |
-| GPIO 17 | Green LED |
-| GPIO 1 | Mode sense: Configure |
-| GPIO 2 | Mode sense: Run |
-| GPIO 15 | Factory-restore button (active-high, internal pull-down) |
-| GPIO 34 | Battery voltage ADC (via divider) |
-| GPIO 25 (optional) | Divider gate (P-MOSFET control) |
-
-> **GPIO 34 note:** input-only. Choose a divider keeping the ADC input below
-> ~2.5 V at max battery voltage.
-
-### 2.5 Battery Voltage Measurement
-
-- ADC pin: GPIO 34.
-- Divider: `R_top` from battery + to ADC, `R_bottom` from ADC to GND.
-- `V_adc = V_batt × R_bottom / (R_top + R_bottom)`.
-- Firmware multiplies by `(R_top + R_bottom) / R_bottom`, then applies
-  calibration gain/offset.
-- 16-sample average, discard high/low.
-- **Optional gating:** drive GPIO 25 low to energize the divider just before an
-  ADC read, then high to disconnect it. Saves ~21 µA continuously.
-
-### 2.6 Divider Quiescent Draw
-
-A 100 kΩ / 100 kΩ divider draws ~21 µA at 4.2 V. In deep sleep, this is
-comparable to the ESP32's ~10 µA — **gating is strongly recommended** for the
-deep-sleep path. If gating is used, the divider is only energized during the
-ADC read (a few ms), and its average contribution becomes negligible.
 
 ---
 
