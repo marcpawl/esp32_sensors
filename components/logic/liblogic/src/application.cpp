@@ -10,6 +10,7 @@
 
 #include <chrono>
 #include <utility>
+#include <variant>
 
 #include <cstdlib>
 
@@ -19,6 +20,7 @@
 #include "logic/mode_selection.hpp"
 #include "logic/payload.hpp"
 #include "logic/reboot.hpp"
+#include "logic/receiver_response.hpp"
 #include "logic/reset_gesture.hpp"
 #include "logic/web/configuration_web.hpp"
 #include "logic/wifi_configuration.hpp"
@@ -282,11 +284,32 @@ void Application::update_system_time() noexcept
 [[nodiscard]] Application::PostMeasurementsResult
 Application::try_post_measurements(Payload const& payload) noexcept
 {
-    const bool posted =
+    auto const result =
         http_client_.post(configuration_data_.connectivity_.destination.c_str(),
                           payload.c_str(), payload.size());
-    return posted ? PostMeasurementsResult::SUCCESS
-                  : PostMeasurementsResult::FAIL;
+
+    if (!result.has_value()) {
+        if (auto const* transport =
+                std::get_if<espidfcpp::HttpTransportError>(&result.error())) {
+            ESP_LOGW(kTag, "Measurement POST failed: %s",
+                     esp_err_to_name(transport->error));
+        } else {
+            auto const& status =
+                std::get<espidfcpp::HttpStatusError>(result.error());
+            ESP_LOGW(kTag, "Measurement POST returned HTTP %d",
+                     status.response.http_status);
+        }
+        return PostMeasurementsResult::FAIL;
+    }
+
+    if (!is_receiver_success(*result)) {
+        ESP_LOGW(kTag, "Measurement POST was rejected: %.*s",
+                 static_cast<int>(result->body.size()), result->body.data());
+        return PostMeasurementsResult::FAIL;
+    }
+
+    ESP_LOGI(kTag, "Measurement POST succeeded");
+    return PostMeasurementsResult::SUCCESS;
 }
 
 void Application::post_measurements(SensorsSample const& sample) noexcept

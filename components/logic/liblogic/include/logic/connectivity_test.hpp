@@ -18,6 +18,7 @@
 #include <optional>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 #include "espidfcpp/http_client.hpp"
 #include "espidfcpp/http_server_types.hpp"
@@ -25,6 +26,7 @@
 #include "logic/configuration_data.hpp"
 #include "logic/configuration_validation.hpp"
 #include "logic/operational_data.hpp"
+#include "logic/receiver_response.hpp"
 #include "utility/static_string.hpp"
 #include "utility/to_string.hpp"
 
@@ -313,15 +315,27 @@ class ConnectivityTest {
             http_.probe(request_.destination.c_str(), kDestinationTimeout);
         finish_with(now_ms, [&result](auto& snapshot) {
             auto& destination = snapshot.model.destination;
+
             if (!result.has_value()) {
                 destination.state = TestState::failure;
-                destination.failure = DestinationFailure::connectivity;
+                if (auto const* transport =
+                        std::get_if<espidfcpp::HttpTransportError>(
+                            &result.error())) {
+                    destination.http_status = 0;
+                    destination.failure = DestinationFailure::connectivity;
+                } else {
+                    auto const& status =
+                        std::get<espidfcpp::HttpStatusError>(result.error());
+                    destination.http_status =
+                        static_cast<std::uint16_t>(status.response.http_status);
+                    destination.failure = DestinationFailure::api;
+                }
                 return;
             }
+
             destination.http_status =
                 static_cast<std::uint16_t>(result->http_status);
-            if (result->http_status == 200 &&
-                result->body == espidfcpp::ProbeBody::ok) {
+            if (is_receiver_success(*result)) {
                 destination.state = TestState::success;
                 destination.failure = DestinationFailure::none;
             } else {

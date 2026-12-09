@@ -72,6 +72,7 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/operational_data.hpp"
     "include/logic/payload.hpp"
     "include/logic/pin_map.hpp"
+    "include/logic/receiver_response.hpp"
     "include/logic/reboot.hpp"
     "include/logic/reset_gesture.hpp"
     "include/logic/rom_id.hpp"

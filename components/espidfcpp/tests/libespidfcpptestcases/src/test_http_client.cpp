@@ -1,17 +1,18 @@
 // Host tests for `espidfcpp::HttpClient`.
 //
 // A one-shot POSIX server on the loopback interface answers with a fixed
-// response. The cases prove the probe reports a completed exchange (including
-// one that is not 2xx) and whether the body is the receiver's success JSON,
-// without needing TLS or internet.
+// response. The cases prove the wrapper reports the transport outcome and the
+// captured body without interpreting either, so no TLS or internet is needed.
 #include "espidfcpp/http_client.hpp"
 
 #include <chrono>
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <string_view>
 #include <thread>
 #include <utility>
+#include <variant>
 
 #include <arpa/inet.h>
 #include <netinet/in.h>
@@ -26,7 +27,16 @@
 namespace {
 
 using thermo::espidfcpp::HttpClient;
-using thermo::espidfcpp::ProbeBody;
+using thermo::espidfcpp::HttpClientResponse;
+using thermo::espidfcpp::HttpStatusError;
+using thermo::espidfcpp::HttpTransportError;
+
+void assert_body(HttpClientResponse const& response, std::string_view expected)
+{
+    TEST_ASSERT_EQUAL_UINT(expected.size(), response.body.size());
+    TEST_ASSERT_EQUAL_CHAR_ARRAY(expected.data(), response.body.data(),
+                                 expected.size());
+}
 
 // Accepts one connection, reads whatever the client sends, writes `response`,
 // and closes. The destructor unblocks accept() before joining.
@@ -137,7 +147,8 @@ class OneShotServer {
 
 }  // namespace
 
-TEST_CASE("http client: a 200 with the success body is ok", "[http_client]")
+TEST_CASE("http client: a 200 response is a value with its body",
+          "[http_client]")
 {
     OneShotServer const server(
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
@@ -151,14 +162,16 @@ TEST_CASE("http client: a 200 with the success body is ok", "[http_client]")
     const auto result = client.probe(url.c_str(), std::chrono::seconds{5});
     TEST_ASSERT_TRUE(result.has_value());
     TEST_ASSERT_EQUAL_INT(200, result->http_status);
-    TEST_ASSERT_TRUE(result->body == ProbeBody::ok);
+    TEST_ASSERT_FALSE(result->body_truncated);
+    assert_body(*result, R"({"ok":true})");
 }
 
-TEST_CASE("http client: a 200 with a different body is not ok", "[http_client]")
+TEST_CASE("http client: a 200 HTML body is a value, not a judgement",
+          "[http_client]")
 {
     OneShotServer const server(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
-        "Content-Length: 13\r\n"
+        "Content-Length: 14\r\n"
         "Connection: close\r\n\r\n"
         "<h1>error</h1>");
     HttpClient client;
@@ -168,33 +181,91 @@ TEST_CASE("http client: a 200 with a different body is not ok", "[http_client]")
     const auto result = client.probe(url.c_str(), std::chrono::seconds{5});
     TEST_ASSERT_TRUE(result.has_value());
     TEST_ASSERT_EQUAL_INT(200, result->http_status);
-    TEST_ASSERT_TRUE(result->body == ProbeBody::not_ok);
+    assert_body(*result, "<h1>error</h1>");
 }
 
-TEST_CASE("http client: any completed response counts", "[http_client]")
+TEST_CASE("http client: a 404 is a status error", "[http_client]")
 {
     OneShotServer const server(
-        "HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n"
+        "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n"
+        "Connection: close\r\n\r\nnot found");
+    HttpClient client;
+    const std::string url =
+        "http://127.0.0.1:" + std::to_string(server.port()) + "/probe";
+
+    const auto result = client.probe(url.c_str(), std::chrono::seconds{5});
+    TEST_ASSERT_FALSE(result.has_value());
+    const auto* const error = std::get_if<HttpStatusError>(&result.error());
+    TEST_ASSERT_NOT_NULL(error);
+    TEST_ASSERT_EQUAL_INT(404, error->response.http_status);
+    assert_body(error->response, "not found");
+}
+
+TEST_CASE("http client: a 500 is a status error", "[http_client]")
+{
+    OneShotServer const server(
+        "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n"
         "Connection: close\r\n\r\n");
     HttpClient client;
     const std::string url =
         "http://127.0.0.1:" + std::to_string(server.port()) + "/probe";
 
     const auto result = client.probe(url.c_str(), std::chrono::seconds{5});
-    TEST_ASSERT_TRUE(result.has_value());
-    TEST_ASSERT_EQUAL_INT(404, result->http_status);
-    TEST_ASSERT_TRUE(result->body == ProbeBody::not_ok);
+    TEST_ASSERT_FALSE(result.has_value());
+    const auto* const error = std::get_if<HttpStatusError>(&result.error());
+    TEST_ASSERT_NOT_NULL(error);
+    TEST_ASSERT_EQUAL_INT(500, error->response.http_status);
 }
 
-TEST_CASE("http client: an empty URL is rejected", "[http_client]")
+TEST_CASE("http client: an empty URL is a transport error", "[http_client]")
 {
     HttpClient client;
     const auto result = client.probe("");
     TEST_ASSERT_FALSE(result.has_value());
-    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, result.error());
+    const auto* const error = std::get_if<HttpTransportError>(&result.error());
+    TEST_ASSERT_NOT_NULL(error);
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, error->error);
+    TEST_ASSERT_EQUAL_INT(0, error->response.http_status);
 }
 
-TEST_CASE("http client: a POST with the success body is ok", "[http_client]")
+TEST_CASE("http client: a GET that cannot connect is a transport error",
+          "[http_client]")
+{
+    HttpClient client;
+
+    const auto result =
+        client.probe("http://127.0.0.1:1/probe", std::chrono::seconds{5});
+    TEST_ASSERT_FALSE(result.has_value());
+    const auto* const error = std::get_if<HttpTransportError>(&result.error());
+    TEST_ASSERT_NOT_NULL(error);
+    TEST_ASSERT_NOT_EQUAL(ESP_OK, error->error);
+    TEST_ASSERT_EQUAL_INT(0, error->response.http_status);
+}
+
+TEST_CASE("http client: a body past the capacity is truncated", "[http_client]")
+{
+    std::string const long_body(300, 'x');
+    OneShotServer const server(
+        "HTTP/1.1 200 OK\r\nContent-Length: 300\r\n"
+        "Connection: close\r\n\r\n" +
+        long_body);
+    HttpClient client;
+    const std::string url =
+        "http://127.0.0.1:" + std::to_string(server.port()) + "/probe";
+
+    const auto result = client.probe(url.c_str(), std::chrono::seconds{5});
+    TEST_ASSERT_TRUE(result.has_value());
+    TEST_ASSERT_EQUAL_INT(200, result->http_status);
+    TEST_ASSERT_TRUE(result->body_truncated);
+    TEST_ASSERT_EQUAL_UINT(thermo::espidfcpp::kHttpClientResponseBodyCapacity,
+                           result->body.size());
+    TEST_ASSERT_EQUAL_CHAR_ARRAY(
+        long_body.data(), result->body.data(),
+        thermo::espidfcpp::kHttpClientResponseBodyCapacity);
+}
+
+TEST_CASE("http client: a POST reports its 200 body and sends the request",
+          "[http_client]")
 {
     OneShotServer const server(
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
@@ -206,20 +277,22 @@ TEST_CASE("http client: a POST with the success body is ok", "[http_client]")
         "http://127.0.0.1:" + std::to_string(server.port()) + "/post";
     char const body[] = R"({"samples":[]})";
 
-    TEST_ASSERT_TRUE(client.post(url.c_str(), body, sizeof(body) - 1,
-                                 std::chrono::seconds{5}));
+    const auto result = client.post(url.c_str(), body, sizeof(body) - 1,
+                                    std::chrono::seconds{5});
+    TEST_ASSERT_TRUE(result.has_value());
+    TEST_ASSERT_EQUAL_INT(200, result->http_status);
+    assert_body(*result, R"({"ok":true})");
 
     const std::string request = server.request();
     TEST_ASSERT_TRUE(request.starts_with("POST "));
     TEST_ASSERT_NOT_NULL(strstr(request.c_str(), body));
 }
 
-TEST_CASE("http client: a POST whose body is not the success JSON fails",
-          "[http_client]")
+TEST_CASE("http client: a POST 200 HTML body is a value", "[http_client]")
 {
     OneShotServer const server(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
-        "Content-Length: 13\r\n"
+        "Content-Length: 14\r\n"
         "Connection: close\r\n\r\n"
         "<h1>error</h1>");
     HttpClient client;
@@ -227,15 +300,23 @@ TEST_CASE("http client: a POST whose body is not the success JSON fails",
         "http://127.0.0.1:" + std::to_string(server.port()) + "/post";
     char const body[] = R"({"samples":[]})";
 
-    TEST_ASSERT_FALSE(client.post(url.c_str(), body, sizeof(body) - 1,
-                                  std::chrono::seconds{5}));
+    const auto result = client.post(url.c_str(), body, sizeof(body) - 1,
+                                    std::chrono::seconds{5});
+    TEST_ASSERT_TRUE(result.has_value());
+    TEST_ASSERT_EQUAL_INT(200, result->http_status);
+    assert_body(*result, "<h1>error</h1>");
 }
 
-TEST_CASE("http client: a POST that cannot connect fails", "[http_client]")
+TEST_CASE("http client: a POST that cannot connect is a transport error",
+          "[http_client]")
 {
     HttpClient client;
     char const body[] = R"({"samples":[]})";
 
-    TEST_ASSERT_FALSE(client.post("http://127.0.0.1:1/post", body,
-                                  sizeof(body) - 1, std::chrono::seconds{5}));
+    const auto result = client.post("http://127.0.0.1:1/post", body,
+                                    sizeof(body) - 1, std::chrono::seconds{5});
+    TEST_ASSERT_FALSE(result.has_value());
+    const auto* const error = std::get_if<HttpTransportError>(&result.error());
+    TEST_ASSERT_NOT_NULL(error);
+    TEST_ASSERT_NOT_EQUAL(ESP_OK, error->error);
 }
