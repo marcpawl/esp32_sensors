@@ -124,7 +124,7 @@ jobs:
 
       - name: Upload Wokwi diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: wokwi-diagnostics
           path: |
