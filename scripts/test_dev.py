@@ -7243,7 +7243,7 @@ class TidyConfigurationTests(unittest.TestCase):
             f"{root}/mcgowan/src/include/battery_monitor.hpp",
             f"{root}/components/logic/liblogic/include/logic/payload.hpp",
             f"{root}/components/logic/tests/liblogictestcases/"
-            "test_payload.cpp",
+            "test_build_json.cpp",
             f"{root}/components/espidfcpp/tests/libespidfcpptestcases/src/"
             "test_mutex.cpp",
             f"{root}/components/simulator/exe/donny/main/"
