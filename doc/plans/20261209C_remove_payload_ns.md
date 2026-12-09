@@ -76,16 +76,16 @@ is removed. `test_build_json.cpp` and `test_measurement_uploader.cpp` stay.
 
 ### 2. Delete the retired-namespace tests
 
-- [ ] **Work:** Delete
+- [x] **Work:** Delete
       `components/logic/tests/liblogictestcases/test_payload.cpp`.
-- [ ] **Work:** Remove the `"test_payload.cpp"` line from `test_srcs` in
+- [x] **Work:** Remove the `"test_payload.cpp"` line from `test_srcs` in
       `components/logic/tests/liblogictestcases/CMakeLists.txt`.
-- [ ] **Work:** In `scripts/test_dev.py`, in
+- [x] **Work:** In `scripts/test_dev.py`, in
       `TidyConfigurationTests.test_header_filter_covers_our_sources_and_excludes_vendored_code`,
       change the fixture path ending in `test_payload.cpp` to
       `test_build_json.cpp` in the same directory, so the fixture still names
       a file that exists.
-- [ ] **Definition of done:** `./scripts/dev.py test-linux
+- [x] **Definition of done:** `./scripts/dev.py test-linux
       unit-tests/unit-tests-linux` passes, and
       `rg "test_payload" components scripts` finds nothing outside history.
 

@@ -11,7 +11,6 @@
 
 set(test_srcs
     "test_temp_format.cpp"
-    "test_payload.cpp"
     "test_build_json.cpp"
     "test_measurement_uploader.cpp"
     "test_receiver_response.cpp"
