@@ -6,7 +6,6 @@
 idf_component_register(
     SRCS
         "interrupt_handle.cpp"
-        "onewire.cpp"
         "board.cpp"
     INCLUDE_DIRS
         "include"
@@ -22,5 +21,4 @@ idf_component_register(
 target_sources(${COMPONENT_LIB} PRIVATE
     "include/hal_board/board.hpp"
     "include/hal_board/interrupt_handle.hpp"
-    "include/hal_board/onewire.hpp"
 )

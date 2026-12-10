@@ -1,8 +1,7 @@
-// Real, GPIO-backed aggregate Board for the dev board. Constructs each device
-// from the wiring in `BoardPins` and initializes them in a fixed order.
+// Real, GPIO-backed aggregate Board for the dev board. It currently carries
+// only board-wide operations; the DS18B20 bus lives in `libespidfcpp`.
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
-#include "driver/gpio.h"
 #include "esp_sleep.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
@@ -25,16 +24,10 @@ static_assert(static_cast<std::uint32_t>(WakeCause::kTimer) ==
 
 }  // namespace
 
-Board::Board(BoardPins pins) noexcept
-    : one_wire_(OneWire::create(pins.one_wire))
-{
-}
+Board::Board(BoardPins /*pins*/) noexcept {}
 
 esp_err_t Board::init_all() noexcept
 {
-    if (esp_err_t err = one_wire_.init(); err != ESP_OK) {
-        return err;
-    }
     return ESP_OK;
 }
 

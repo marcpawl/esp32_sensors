@@ -4,7 +4,6 @@
 
 set(test_srcs
     "test_main.cpp"
-    "test_hal_onewire.cpp"
     "test_freertos_timers.cpp"
     "test_freertos_task.cpp"
     "test_esp_restart.cpp"

@@ -36,6 +36,7 @@
 set(ESPIDFCPP_SRCS
     "src/chip_temperature.cpp"
     "src/deep_sleep.cpp"
+    "src/ds18b20.cpp"
     "src/http_client.cpp"
     "src/http_server.cpp"
     "src/interrupt_handle.cpp"
@@ -106,6 +107,8 @@ endif()
 target_sources(${COMPONENT_LIB} PRIVATE
     "include/espidfcpp/chip_temperature.hpp"
     "include/espidfcpp/deep_sleep.hpp"
+    "include/espidfcpp/detail/ds18b20_protocol.hpp"
+    "include/espidfcpp/ds18b20.hpp"
     "include/espidfcpp/gpio.hpp"
     "include/espidfcpp/handle.hpp"
     "include/espidfcpp/http_client.hpp"

@@ -20,6 +20,7 @@ upload flow below is still useful when checking a change interactively.
 | RESTORE button | GPIO 15 | Active-high input; internal pull-down |
 | Red LED | GPIO 16 | 220 Ohm series resistor to GND |
 | Green LED | GPIO 17 | 220 Ohm series resistor to GND |
+| DS18B20 sensors | GPIO 4 | Two externally powered sensors with one shared 4.7 kOhm pull-up to 3V3 |
 
 The mode switch has two positions:
 
@@ -38,6 +39,37 @@ The LED returns share a vertical bus on the left, joined with
 `wokwi-junction` parts and returned once to `GND.1`. `wokwi-cli lint`
 currently reports `wokwi-junction` as an unknown part type; the simulator
 and the CI action accept it.
+
+## 1-Wire sensors
+
+GPIO 4 is the 1-Wire bus. The diagram models two externally powered
+DS18B20s, `sensor_1` and `sensor_2`, each with the same wiring:
+
+| Signal | Sensor pin | Board pin | Wire color |
+| --- | --- | --- | --- |
+| Supply | VCC | 3V3.1 | Red |
+| Ground | GND | GND.1 | Black |
+| Data | DQ | GPIO 4 | Yellow |
+
+A single 4.7 kOhm resistor, `r_onewire`, pulls the shared DQ net up to
+3V3.1; yellow marks the DQ side and red the supply side. Both sensors
+have the `28` family code, with unique device IDs `000000000001` and
+`000000000002`.
+
+Wokwi models two sensors, while the driver and the reference board allow
+three. This plan only adds the wiring; it does not yet drive the sensors.
+
+When the final long connections are made a small resitor may need
+to be substituted.
+
+    When to use a smaller value: Because 3.3V pushes slightly less 
+    current through a resistor than 5V does, long wires (which add 
+    capacitance) can slow down how fast the signal rises back to HIGH.
+    If you use a long cable run or multiple probes on 3.3V and see 
+    -127°C or CRC errors, dropping to a 3.3kΩ or 2.2kΩ resistor 
+    helps sharpen the signal.   
+
+## Restore push button
 
 RESTORE is not a hardware reset. It is an active-high GPIO input with the
 internal pull-down enabled, wired to 3V3 while pressed, so the firmware

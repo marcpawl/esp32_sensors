@@ -1,9 +1,7 @@
-# `hal_common` is the component under test. `hal_stub` is a private
-# requirement only because the concepts name concrete device types
-# (`OneWire`, ...), which exist once a HAL implementation is linked.
-# WHOLE_ARCHIVE is required so the TEST_CASE registrations in the test
-# sources are linked into the final executable even though nothing references
-# them.
+# `hal_common` is the only component under test, so it is the only
+# requirement. WHOLE_ARCHIVE is required so the TEST_CASE registrations in the
+# test sources are linked into the final executable even though nothing
+# references them.
 
 set(test_srcs
     "test_main.cpp"
@@ -20,6 +18,5 @@ idf_component_register(
         hal_common
     PRIV_REQUIRES
         unity
-        hal_stub
     WHOLE_ARCHIVE
 )

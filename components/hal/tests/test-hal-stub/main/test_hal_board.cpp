@@ -1,17 +1,12 @@
 // Tests for the stub aggregate `BoardStub` (`hal_stub`).
 //
-// `BoardStub` is a convenience aggregate: it owns one stub device per HAL
-// device (the 1-Wire bus) and exposes it.
-// These tests cover the *aggregate* contract — construction from `BoardPins`,
-// `init_all()`, that the accessor returns a live, usable device, that the
-// underlying stub controls (`set_sensors()`) remain reachable through the
-// board, and the board-wide wake-cause reporting (§3.8). The device's own
-// behaviour is covered by its dedicated tests (test_hal_onewire.cpp); here we
-// only verify the wiring.
+// `BoardStub` is a convenience aggregate for board-wide operations. These tests
+// cover the *aggregate* contract — construction from `BoardPins`, `init_all()`,
+// and the board-wide wake-cause reporting (§3.8).
 //
 // They run on the ESP-IDF `linux` target with Unity and link the pin-free
-// `hal_stub` component (never `hal_board`). Every device is deterministic, so
-// no hardware is needed.
+// `hal_stub` component (never `hal_board`). The board is deterministic, so no
+// hardware is needed.
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #pragma GCC diagnostic pop
@@ -25,7 +20,6 @@
 #include "hal/board_types.hpp"
 #include "hal/sleep_types.hpp"
 #include "hal_stub/board_stub.hpp"
-#include "hal_stub/onewire.hpp"
 #include "unity.h"
 
 namespace {
@@ -39,19 +33,11 @@ using thermo::hal::WakeCauses;
 using thermo::hal::woke_from;
 using thermo::hal::stub::BoardStub;
 
-// Pin numbers are irrelevant to the stub, but every device takes them for
+// Pin numbers are irrelevant to the stub, but the board takes them for
 // interface parity with the GPIO-backed implementation.
 constexpr BoardPins kPins{
-    .one_wire = Gpio{4},
     .user_switch = Gpio{0},
 };
-
-// GCC's analyzer cannot model libstdc++'s std::string internals and
-// reports the board returned by create() as uninitialised. The code is
-// correct; keep the diagnostic fatal everywhere else.
-// NOLINTBEGIN
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wanalyzer-use-of-uninitialized-value"
 
 BoardStub make_board()
 {
@@ -59,9 +45,6 @@ BoardStub make_board()
     TEST_ASSERT_EQUAL(ESP_OK, b.init_all());
     return b;
 }
-
-#pragma GCC diagnostic pop
-// NOLINTEND
 
 }  // namespace
 
@@ -80,9 +63,8 @@ TEST_CASE("hal board: create() accepts the default BoardPins", "[hal_board]")
 TEST_CASE("hal board: create() returns a usable, inited board", "[hal_board]")
 {
     BoardStub b = BoardStub::create(kPins);
-    // init_all() always succeeds for the stub (every device init is a no-op).
+    // init_all() always succeeds for the stub.
     TEST_ASSERT_EQUAL(ESP_OK, b.init_all());
-    // Each accessor returns a live device.
 }
 
 TEST_CASE("hal board: init_all() is idempotent and returns ESP_OK",
@@ -91,22 +73,6 @@ TEST_CASE("hal board: init_all() is idempotent and returns ESP_OK",
     BoardStub b = make_board();
     TEST_ASSERT_EQUAL(ESP_OK, b.init_all());
     TEST_ASSERT_EQUAL(ESP_OK, b.init_all());
-}
-
-// --- Each accessor wires up an independent, usable device -------------------
-
-TEST_CASE("hal board: one_wire() is a live stub device", "[hal_board]")
-{
-    BoardStub b = make_board();
-    // The stub starts with the three example sensors from §5.1.3.
-    TEST_ASSERT_EQUAL(3, b.one_wire().read().size());
-
-    thermo::hal::ReadingList readings;
-    readings.push_back(
-        {{0x28, 0xFF, 0x64, 0xA1, 0xB2, 0x16, 0x03, 0xC4}, 2150});
-    b.one_wire().set_sensors(readings);
-    TEST_ASSERT_EQUAL(1, b.one_wire().discover_sensors().size());
-    TEST_ASSERT_EQUAL(1, b.one_wire().read().size());
 }
 
 // --- Deep sleep (§3.8) ------------------------------------------------------
@@ -150,18 +116,6 @@ TEST_CASE("hal board: set_wakeup_causes() overrides the modelled wake",
 
     b.set_wakeup_causes(0);
     TEST_ASSERT_EQUAL_UINT32(0, b.sleep_get_wakeup_causes());
-}
-
-// --- The board exposes the const accessors too ------------------------------
-
-TEST_CASE("hal board: const accessors yield const device references",
-          "[hal_board]")
-{
-    const BoardStub b = make_board();
-    // Reading through a const board is well-formed (proves the const overloads
-    // exist and return the const-qualified device types).
-    // The 1-Wire stub defaults to the three example sensors from §5.1.3.
-    TEST_ASSERT_EQUAL(3, b.one_wire().read().size());
 }
 
 // --- The stub satisfies the shared concept ---------------------------------

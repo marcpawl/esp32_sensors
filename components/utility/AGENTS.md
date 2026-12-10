@@ -9,11 +9,11 @@ skill.
 `libutility` is the **lowest** layer: it owns the fixed-capacity containers
 and the generic `SequenceLock`, and depends on no other component.
 
-It is separate from `libespidfcpp` because the HAL needs it. The shared
-1-Wire vocabulary names `static_vector` in the `OneWireLike` concept, and
-both `hal_board` and `hal_stub` return it. A component may only use layers
-below it, so the container cannot live in `libespidfcpp` (layer 3) and be
-used by the HAL (layers 1 and 2).
+It is separate from `libespidfcpp` because it depends on no ESP-IDF or
+FreeRTOS API and is shared by the wrappers, the application logic, and their
+host tests. The wrappers' public headers name `static_vector` and
+`static_string`, so keeping the containers below them avoids pulling the
+ESP-IDF wrapper layer into every consumer.
 
 Read the headers in `libutility/include/utility/` for the containers'
 interfaces; no API inventory is kept here.

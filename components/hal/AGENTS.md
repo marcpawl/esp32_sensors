@@ -14,8 +14,10 @@ headers.
 | `hal_stub` | `.cpp` | host tests, simulator | pin-free software stubs |
 | `hal_hwsim` | `.cpp` | opt-in `wifi_hwsim` | real Linux WiFi backend |
 
-Hardware drivers live here, not in `mcgowan/src/`, so host tests can swap
-them for deterministic stubs.
+Low-level HAL drivers (switches, interrupts) live here, not in
+`mcgowan/src/`, so host tests can swap them for deterministic stubs.
+Higher-level device drivers such as `espidfcpp::Ds18b20` live in
+`libespidfcpp`.
 
 A project links **exactly one** implementation: `hal_board` and `hal_stub`
 expose the same headers and define the same symbols, so each project
@@ -24,10 +26,12 @@ excludes the other with `EXCLUDE_COMPONENTS` (set before `project()`).
 
 ## Non-obvious contracts
 
-- **Header pair.** Every device has shared vocabulary in `hal_common`
-  (`hal/<device>_types.hpp`) and a same-named per-implementation header
-  under `hal_board/` or `hal_stub/` that adds the concrete class. The two
-  implementations cannot drift from the vocabulary or from each other.
+- **Header pair.** Each device the HAL still owns has shared vocabulary in
+  `hal_common` (`hal/<device>_types.hpp`) and a same-named
+  per-implementation header under `hal_board/` or `hal_stub/` that adds the
+  concrete class. The two implementations cannot drift from the vocabulary or
+  from each other. `hal/ds18b20_types.hpp` is vocabulary-only now: the
+  DS18B20 driver lives in `espidfcpp::Ds18b20`.
 - **Switches are poles, not push buttons.** A momentary button is a switch
   a caller closes and opens again. `SwitchCallback` is a move-only
   `std::move_only_function<void() noexcept>`: the `noexcept` is part of
@@ -50,9 +54,6 @@ excludes the other with `EXCLUDE_COMPONENTS` (set before `project()`).
   pole mapping lives in `logic/mode_selection.hpp`: both on is invalid,
   both off is center/Off, one on selects Configure or Run. `set()` on the
   stub reproduces bad hardware.
-- **1-Wire returns fixed-capacity lists.** `RomIdList` and `ReadingList`
-  are `utility::static_vector`s with `kMaxSensors` slots, so reads never
-  allocate. More devices than capacity aborts rather than dropping one.
 
 - **WiFi is not a HAL device.** `espidfcpp::WifiRadio` owns the AP and the
   station; callers decide when each interface runs. `hal_stub` still mirrors
@@ -62,10 +63,9 @@ excludes the other with `EXCLUDE_COMPONENTS` (set before `project()`).
 - **Boards name their concrete types differently on purpose.**
   `hal_board::Board` and `hal_stub::BoardStub` never guess what is on the
   include path; code that must work with either takes `hal::BoardLike`.
-  The concept checks board-wide operations and device accessors, but no
-  longer requires nested device-type aliases.
-- **The aggregate board owns its HAL devices.** `init_all()` initializes them
-  in a fixed order.
+- **The aggregate board is a thin shell.** It carries board-wide operations
+  only: `init_all()` and wake-cause reporting. It owns no peripheral driver
+  after the 1-Wire bus moved to `espidfcpp::Ds18b20`.
 - **Wake-cause reporting is a board operation; deep sleep is not.** The
   vocabulary in `hal/sleep_types.hpp` is dependency-free because
   `esp_sleep.h` is not self-contained on `linux` and its wake-cause
