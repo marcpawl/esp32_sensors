@@ -14,14 +14,11 @@ set(test_srcs
     "test_build_json.cpp"
     "test_measurement_uploader.cpp"
     "test_receiver_response.cpp"
-    "test_config_validation.cpp"
-    "test_config_page.cpp"
     "test_configuration_data.cpp"
     "test/web/test_configuration_page.cpp"
     "test/web/test_configuration_submission.cpp"
     "test_configuration_validation.cpp"
     "test_connectivity_test.cpp"
-    "test_rom_id.cpp"
     "test_rtc_buffer.cpp"
     "test_mode_selection.cpp"
     "test_operational_data.cpp"
@@ -37,17 +34,10 @@ if(IDF_TARGET STREQUAL "linux")
     set(HAL_DEPENDENCY hal_stub)
 endif()
 
-set(sut_srcs
-    "${CMAKE_CURRENT_LIST_DIR}/../../../../mcgowan/src/app_config.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/../../../../mcgowan/src/config_page.cpp"
-    "${CMAKE_CURRENT_LIST_DIR}/../../../../mcgowan/src/power_source.cpp"
-)
-
 idf_component_register(
-    SRCS ${test_srcs} ${sut_srcs}
+    SRCS ${test_srcs} 
     INCLUDE_DIRS
         "."
-        "${CMAKE_CURRENT_LIST_DIR}/../../../../mcgowan/src/include"
     PRIV_REQUIRES
         unity
         libespidfcpp
