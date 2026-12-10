@@ -59,6 +59,18 @@ have the `28` family code, with unique device IDs `000000000001` and
 Wokwi models two sensors, while the driver and the reference board allow
 three. This plan only adds the wiring; it does not yet drive the sensors.
 
+When the final long connections are made a small resitor may need
+to be substituted.
+
+    When to use a smaller value: Because 3.3V pushes slightly less 
+    current through a resistor than 5V does, long wires (which add 
+    capacitance) can slow down how fast the signal rises back to HIGH.
+    If you use a long cable run or multiple probes on 3.3V and see 
+    -127°C or CRC errors, dropping to a 3.3kΩ or 2.2kΩ resistor 
+    helps sharpen the signal.   
+
+## Restore push button
+
 RESTORE is not a hardware reset. It is an active-high GPIO input with the
 internal pull-down enabled, wired to 3V3 while pressed, so the firmware
 can time how long it is held. In Configure mode, a restart with RESTORE
