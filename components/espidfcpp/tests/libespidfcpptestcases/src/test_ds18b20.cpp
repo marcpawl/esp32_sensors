@@ -1,0 +1,562 @@
+// Tests for the DS18B20 protocol and the public GPIO wrapper.
+//
+// The protocol cases drive a bit-level fake bus, so the Dallas search,
+// conversion wait, and scratchpad decoding run without hardware on both
+// targets. The public cases use a spare, unconnected test pin: `hal_stub`
+// supplies the GPIO model on linux and the real driver on the chip.
+
+// NOLINTBEGIN
+#pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "driver/gpio.h"
+#include "esp_err.h"
+#pragma GCC diagnostic pop
+// NOLINTEND
+
+#include <array>
+
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+#include "espidfcpp/detail/ds18b20_protocol.hpp"
+#include "espidfcpp/ds18b20.hpp"
+#include "hal/pin_map.hpp"
+#include "unity.h"
+
+namespace {
+
+using thermo::espidfcpp::DeviceId;
+using thermo::espidfcpp::Ds18b20;
+using thermo::espidfcpp::Ds18b20Readings;
+using thermo::espidfcpp::Gpio;
+using thermo::espidfcpp::detail::Ds18b20Protocol;
+
+constexpr std::size_t kMaxFakeDevices = 3;
+constexpr std::uint32_t kConversionWaitMs = 750;
+// The DS18B20 power-on scratchpad reports +85 degC until a conversion runs.
+constexpr std::int16_t kPowerOnRaw = 0x0550;
+
+constexpr std::uint8_t kSearchRom = 0xF0;
+constexpr std::uint8_t kSkipRom = 0xCC;
+constexpr std::uint8_t kMatchRom = 0x55;
+constexpr std::uint8_t kConvertT = 0x44;
+constexpr std::uint8_t kReadScratchpad = 0xBE;
+constexpr std::uint8_t kFamilyDs18b20 = 0x28;
+
+DeviceId make_rom(std::uint8_t family,
+                  std::array<std::uint8_t, 6> serial) noexcept
+{
+    std::uint8_t bytes[8] = {family,    serial[0], serial[1], serial[2],
+                             serial[3], serial[4], serial[5], 0};
+    bytes[7] = thermo::espidfcpp::detail::crc8(bytes, 7);
+
+    DeviceId id{};
+    for (std::size_t i = 0; i < id.size(); ++i) {
+        id[i] = static_cast<std::byte>(bytes[i]);
+    }
+    return id;
+}
+
+DeviceId with_bad_rom_crc(DeviceId id) noexcept
+{
+    id[7] =
+        static_cast<std::byte>(std::to_integer<std::uint8_t>(id[7]) ^ 0xFFU);
+    return id;
+}
+
+// `kRomA` and `kRomB` first differ in the serial LSB (Dallas bit 9), so the
+// first search branch uses a 1-based position far from zero. `kRomC` makes
+// the three-device fixture take a second-pass branch below the last
+// discrepancy where the stored ROM bit is zero, which is the `last_zero`
+// update the old 0-based HAL search missed.
+const DeviceId kRomA =
+    make_rom(kFamilyDs18b20, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+const DeviceId kRomB =
+    make_rom(kFamilyDs18b20, {0x03, 0x00, 0x00, 0x00, 0x00, 0x00});
+const DeviceId kRomC =
+    make_rom(kFamilyDs18b20, {0x0C, 0x00, 0x00, 0x00, 0x00, 0x00});
+// A different family differs from 0x28 at ROM bit 0, exercising the initial
+// 1-based-position case that collided with the old `last_discrepancy == 0`.
+const DeviceId kRomWrongFamily =
+    make_rom(0x29, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
+
+struct FakeDevice {
+    DeviceId rom{};
+    std::int16_t raw = 0;
+    bool scratchpad_crc_valid = true;
+    bool converted = false;
+};
+
+class FakeLine {
+  public:
+    FakeLine& add(FakeDevice device) noexcept
+    {
+        devices_[size_++] = device;
+        return *this;
+    }
+
+    // After this many completed search passes, the next reset reports no
+    // presence. A one-device fixture therefore loses presence exactly before
+    // the bus-wide conversion.
+    void drop_presence_after_search_passes(std::size_t passes) noexcept
+    {
+        drop_after_passes_ = passes;
+    }
+
+    [[nodiscard]] std::size_t conversions() const noexcept
+    {
+        return conversions_;
+    }
+
+    void complete_conversion() noexcept
+    {
+        for (std::size_t i = 0; i < size_; ++i) {
+            devices_[i].converted = true;
+        }
+    }
+
+    // LineLike.
+
+    [[nodiscard]] bool reset() noexcept
+    {
+        phase_ = Phase::kCommand;
+        input_ = 0;
+        input_bits_ = 0;
+        search_bit_ = 0;
+        search_read_complement_ = false;
+        match_byte_ = 0;
+        selected_ = kNoDevice;
+        skip_rom_ = false;
+
+        if (drop_after_passes_ != kNoDrop &&
+            search_passes_ >= drop_after_passes_) {
+            has_presence_ = false;
+        } else {
+            has_presence_ = size_ != 0;
+        }
+        return has_presence_;
+    }
+
+    void write_bit(bool bit) noexcept
+    {
+        if (phase_ == Phase::kSearch) {
+            for (std::size_t i = 0; i < size_; ++i) {
+                if (active_[i] && rom_bit(i, search_bit_) != bit) {
+                    active_[i] = false;
+                }
+            }
+            ++search_bit_;
+            if (search_bit_ == kRomBits) {
+                ++search_passes_;
+                phase_ = Phase::kCommand;
+            }
+            return;
+        }
+
+        if (phase_ == Phase::kCommand || phase_ == Phase::kMatchRom) {
+            if (bit) {
+                input_ =
+                    static_cast<std::uint8_t>(input_ | (1U << input_bits_));
+            }
+            ++input_bits_;
+            if (input_bits_ == 8) {
+                handle_byte(input_);
+                input_ = 0;
+                input_bits_ = 0;
+            }
+        }
+    }
+
+    [[nodiscard]] bool read_bit() noexcept
+    {
+        if (!has_presence_) {
+            return true;
+        }
+
+        if (phase_ == Phase::kSearch) {
+            const bool value = search_read(search_read_complement_);
+            search_read_complement_ = !search_read_complement_;
+            return value;
+        }
+
+        if (phase_ == Phase::kReadScratchpad) {
+            const std::uint8_t byte = scratchpad_[scratchpad_bit_ / 8U];
+            const bool value = ((byte >> (scratchpad_bit_ % 8U)) & 0x01U) != 0;
+            ++scratchpad_bit_;
+            return value;
+        }
+
+        return true;
+    }
+
+  private:
+    static constexpr std::size_t kRomBits = 64;
+    static constexpr std::size_t kNoDevice = static_cast<std::size_t>(-1);
+    static constexpr std::size_t kNoDrop = static_cast<std::size_t>(-1);
+
+    enum class Phase : std::uint8_t {
+        kCommand,
+        kSearch,
+        kMatchRom,
+        kReadScratchpad,
+    };
+
+    [[nodiscard]] bool rom_bit(std::size_t device,
+                               std::size_t bit) const noexcept
+    {
+        return ((std::to_integer<std::uint8_t>(
+                     devices_[device].rom[bit / 8U]) >>
+                 (bit % 8U)) &
+                0x01U) != 0;
+    }
+
+    [[nodiscard]] bool search_read(bool complement) const noexcept
+    {
+        bool value = true;  // Wired-AND: high when no active device drives.
+        for (std::size_t i = 0; i < size_; ++i) {
+            if (!active_[i]) {
+                continue;
+            }
+            const bool bit = rom_bit(i, search_bit_);
+            value = value && (complement ? !bit : bit);
+        }
+        return value;
+    }
+
+    void handle_byte(std::uint8_t byte) noexcept
+    {
+        if (phase_ == Phase::kMatchRom) {
+            match_rom_[match_byte_++] = byte;
+            if (match_byte_ == match_rom_.size()) {
+                selected_ = find_device();
+                phase_ = Phase::kCommand;
+            }
+            return;
+        }
+
+        if (phase_ != Phase::kCommand) {
+            return;
+        }
+
+        switch (byte) {
+            case kSearchRom:
+                phase_ = Phase::kSearch;
+                search_bit_ = 0;
+                search_read_complement_ = false;
+                for (std::size_t i = 0; i < size_; ++i) {
+                    active_[i] = true;
+                }
+                break;
+            case kSkipRom:
+                skip_rom_ = true;
+                selected_ = kNoDevice;
+                break;
+            case kMatchRom:
+                phase_ = Phase::kMatchRom;
+                match_byte_ = 0;
+                selected_ = kNoDevice;
+                break;
+            case kConvertT:
+                ++conversions_;
+                for (std::size_t i = 0; i < size_; ++i) {
+                    devices_[i].converted = false;
+                }
+                break;
+            case kReadScratchpad:
+                if (selected_ != kNoDevice) {
+                    scratchpad_ = scratchpad_for(selected_);
+                    scratchpad_bit_ = 0;
+                    phase_ = Phase::kReadScratchpad;
+                }
+                break;
+            default:
+                break;
+        }
+    }
+
+    [[nodiscard]] std::size_t find_device() const noexcept
+    {
+        for (std::size_t i = 0; i < size_; ++i) {
+            bool match = true;
+            for (std::size_t byte = 0; byte < match_rom_.size(); ++byte) {
+                if (std::to_integer<std::uint8_t>(devices_[i].rom[byte]) !=
+                    match_rom_[byte]) {
+                    match = false;
+                    break;
+                }
+            }
+            if (match) {
+                return i;
+            }
+        }
+        return kNoDevice;
+    }
+
+    [[nodiscard]] std::array<std::uint8_t, 9> scratchpad_for(
+        std::size_t device) const noexcept
+    {
+        const FakeDevice& fake = devices_[device];
+        const std::int16_t raw = fake.converted ? fake.raw : kPowerOnRaw;
+
+        std::array<std::uint8_t, 9> scratchpad = {};
+        scratchpad[0] = static_cast<std::uint8_t>(raw & 0xFF);
+        scratchpad[1] = static_cast<std::uint8_t>((raw >> 8) & 0xFF);
+        scratchpad[2] = 0x1F;
+        scratchpad[3] = 0xFF;
+        scratchpad[8] = thermo::espidfcpp::detail::crc8(scratchpad.data(), 8);
+        if (!fake.scratchpad_crc_valid) {
+            scratchpad[8] = static_cast<std::uint8_t>(scratchpad[8] ^ 0xFFU);
+        }
+        return scratchpad;
+    }
+
+    std::array<FakeDevice, kMaxFakeDevices> devices_{};
+    std::size_t size_ = 0;
+    std::array<bool, kMaxFakeDevices> active_{};
+
+    Phase phase_ = Phase::kCommand;
+    std::uint8_t input_ = 0;
+    int input_bits_ = 0;
+    std::size_t search_bit_ = 0;
+    bool search_read_complement_ = false;
+    std::size_t search_passes_ = 0;
+    std::size_t drop_after_passes_ = kNoDrop;
+    bool has_presence_ = false;
+
+    std::array<std::uint8_t, 8> match_rom_{};
+    std::size_t match_byte_ = 0;
+    std::size_t selected_ = kNoDevice;
+    bool skip_rom_ = false;
+
+    std::array<std::uint8_t, 9> scratchpad_{};
+    std::size_t scratchpad_bit_ = 0;
+    std::size_t conversions_ = 0;
+};
+
+class FakeDelay {
+  public:
+    explicit FakeDelay(FakeLine& line) noexcept : line_(line) {}
+
+    void delay_ms(std::uint32_t milliseconds) noexcept
+    {
+        ++calls_;
+        last_ms_ = milliseconds;
+        if (milliseconds >= kConversionWaitMs) {
+            line_.complete_conversion();
+        }
+    }
+
+    [[nodiscard]] std::size_t calls() const noexcept { return calls_; }
+
+    [[nodiscard]] std::uint32_t last_ms() const noexcept { return last_ms_; }
+
+  private:
+    FakeLine& line_;
+    std::size_t calls_ = 0;
+    std::uint32_t last_ms_ = 0;
+};
+
+Ds18b20Readings run_protocol(FakeLine& line, FakeDelay& delay) noexcept
+{
+    Ds18b20Protocol<FakeLine, FakeDelay> protocol{line, delay};
+    return protocol.read();
+}
+
+void expect_reading(const Ds18b20Readings& readings, std::size_t index,
+                    const DeviceId& id,
+                    std::optional<std::int16_t> temperature) noexcept
+{
+    TEST_ASSERT_TRUE(index < readings.size());
+    TEST_ASSERT_TRUE(readings[index].device_id_ == id);
+    if (temperature.has_value()) {
+        const std::optional<thermo::utility::CentiCelsius>& actual =
+            readings[index].temperature_;
+        if (!actual.has_value()) {
+            TEST_FAIL_MESSAGE("expected a temperature reading");
+            return;
+        }
+        TEST_ASSERT_EQUAL_INT(static_cast<int>(*temperature),
+                              static_cast<int>(actual.value().raw()));
+    } else {
+        TEST_ASSERT_FALSE(readings[index].temperature_.has_value());
+    }
+}
+
+constexpr gpio_num_t kTestPin =
+    static_cast<gpio_num_t>(thermo::pins::test::kDs18b20.as_int());
+constexpr Gpio kTestGpio{kTestPin};
+
+void cleanup_pin() noexcept
+{
+    (void)gpio_reset_pin(kTestPin);
+}
+
+}  // namespace
+
+TEST_CASE("espidfcpp Ds18b20 protocol: empty bus does no conversion",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+
+    const Ds18b20Readings readings = run_protocol(line, delay);
+
+    TEST_ASSERT_TRUE(readings.empty());
+    TEST_ASSERT_EQUAL_UINT32(0U, line.conversions());
+    TEST_ASSERT_EQUAL_UINT32(0U, delay.calls());
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: one device is read after one wait",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+    line.add({kRomA, 400, true});
+
+    const Ds18b20Readings readings = run_protocol(line, delay);
+
+    TEST_ASSERT_EQUAL_UINT32(1U, readings.size());
+    // 400 / 16 * 100 == 25.00 degC.
+    expect_reading(readings, 0, kRomA, 2500);
+    TEST_ASSERT_EQUAL_UINT32(1U, line.conversions());
+    TEST_ASSERT_EQUAL_UINT32(1U, delay.calls());
+    TEST_ASSERT_EQUAL_UINT32(kConversionWaitMs, delay.last_ms());
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: two devices follow search order",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+    // Insertion order is deliberately the opposite of search order.
+    line.add({kRomB, 416, true});
+    line.add({kRomA, 400, true});
+
+    const Ds18b20Readings readings = run_protocol(line, delay);
+
+    TEST_ASSERT_EQUAL_UINT32(2U, readings.size());
+    expect_reading(readings, 0, kRomA, 2500);
+    expect_reading(readings, 1, kRomB, 2600);
+    TEST_ASSERT_EQUAL_UINT32(1U, delay.calls());
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: three devices fit and keep order",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+    // Search order is A, C, B: the LSB-first tree visits kRomC's branch
+    // before kRomB's.
+    line.add({kRomB, 416, true});
+    line.add({kRomC, 432, true});
+    line.add({kRomA, 400, true});
+
+    const Ds18b20Readings readings = run_protocol(line, delay);
+
+    TEST_ASSERT_EQUAL_UINT32(3U, readings.size());
+    expect_reading(readings, 0, kRomA, 2500);
+    expect_reading(readings, 1, kRomC, 2700);
+    expect_reading(readings, 2, kRomB, 2600);
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: bad ROM CRC and family are skipped",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+    line.add({kRomWrongFamily, 400, true});
+    line.add({with_bad_rom_crc(kRomB), 416, true});
+    line.add({kRomA, 400, true});
+
+    const Ds18b20Readings readings = run_protocol(line, delay);
+
+    // The 0x29 family only exercises the search and must not be read.
+    TEST_ASSERT_EQUAL_UINT32(1U, readings.size());
+    expect_reading(readings, 0, kRomA, 2500);
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: bad scratchpad CRC is per device",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+    line.add({kRomA, 400, true});
+    line.add({kRomB, 416, false});
+
+    const Ds18b20Readings readings = run_protocol(line, delay);
+
+    TEST_ASSERT_EQUAL_UINT32(2U, readings.size());
+    expect_reading(readings, 0, kRomA, 2500);
+    expect_reading(readings, 1, kRomB, std::nullopt);
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: lost presence skips conversion",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+    line.add({kRomA, 400, true});
+    line.drop_presence_after_search_passes(1);
+
+    const Ds18b20Readings readings = run_protocol(line, delay);
+
+    TEST_ASSERT_EQUAL_UINT32(1U, readings.size());
+    expect_reading(readings, 0, kRomA, std::nullopt);
+    TEST_ASSERT_EQUAL_UINT32(0U, line.conversions());
+    TEST_ASSERT_EQUAL_UINT32(0U, delay.calls());
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: negative raw truncates toward zero",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+    line.add({kRomA, -400, true});  // -25.00 degC
+    line.add({kRomB, -1, true});    // -0.0625 degC
+
+    const Ds18b20Readings readings = run_protocol(line, delay);
+
+    TEST_ASSERT_EQUAL_UINT32(2U, readings.size());
+    expect_reading(readings, 0, kRomA, -2500);
+    // -100 / 16 truncates to -6, not -7.
+    expect_reading(readings, 1, kRomB, -6);
+}
+
+TEST_CASE("espidfcpp Ds18b20: init releases the line high",
+          "[espidfcpp_ds18b20]")
+{
+    {
+        Ds18b20 bus{kTestGpio};
+        bus.init();
+        TEST_ASSERT_EQUAL_INT(1, gpio_get_level(kTestPin));
+    }
+    cleanup_pin();
+}
+
+TEST_CASE("espidfcpp Ds18b20: read with no sensor is empty",
+          "[espidfcpp_ds18b20]")
+{
+    {
+        Ds18b20 bus{kTestGpio};
+        bus.init();
+        const Ds18b20Readings readings = bus.read();
+        TEST_ASSERT_TRUE(readings.empty());
+    }
+    cleanup_pin();
+}
+
+TEST_CASE("espidfcpp Ds18b20: scoped teardown is safe", "[espidfcpp_ds18b20]")
+{
+    {
+        Ds18b20 bus{kTestGpio};
+        bus.init();
+#if defined(CONFIG_IDF_TARGET_LINUX)
+        TEST_ASSERT_EQUAL_INT(1, gpio_get_level(kTestPin));
+#endif
+    }
+#if defined(CONFIG_IDF_TARGET_LINUX)
+    // hal_stub's reset restores the pin's default level.
+    TEST_ASSERT_EQUAL_INT(0, gpio_get_level(kTestPin));
+#endif
+    cleanup_pin();
+}

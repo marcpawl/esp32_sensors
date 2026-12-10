@@ -39,6 +39,7 @@ constexpr hal::Gpio kSoftSwitch1{5};   // Switch and ISR cases, first pin
 constexpr hal::Gpio kSoftSwitch2{18};  // Switch and ISR cases, second pin
 constexpr hal::Gpio kSoftLed1{6};      // LED cases, first pin
 constexpr hal::Gpio kSoftLed2{7};      // LED cases, second pin
+constexpr hal::Gpio kDs18b20{8};       // DS18B20 public-wrapper cases
 
 }  // namespace test
 

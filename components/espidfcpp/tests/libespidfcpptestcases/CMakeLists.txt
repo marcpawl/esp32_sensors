@@ -19,6 +19,7 @@
 
 set(test_srcs
     "src/test_http_server_types.cpp"
+    "src/test_ds18b20.cpp"
     "src/test_interrupt_handle.cpp"
     "src/test_led.cpp"
     "src/test_mutex.cpp"
