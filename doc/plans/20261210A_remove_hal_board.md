@@ -29,21 +29,21 @@ Prior to git ship, move this plan to archive and commit.
 
 ### 1. Disconnect the builds
 
-- [ ] Delete `components/hal/hal_board/`.
-- [ ] Remove `hal_board` from `REQUIRES` in
+- [x] Delete `components/hal/hal_board/`.
+- [x] Remove `hal_board` from `REQUIRES` in
       `mcgowan/main/CMakeLists.txt`.
-- [ ] Delete each `set(EXCLUDE_COMPONENTS hal_board)` and its explanatory
+- [x] Delete each `set(EXCLUDE_COMPONENTS hal_board)` and its explanatory
       comment from:
   - `components/hal/tests/test-hal-stub/CMakeLists.txt`
   - `components/hal/tests/esp_timer/stub/CMakeLists.txt`
   - `components/simulator/exe/donny/CMakeLists.txt`
   - `components/simulator/exe/wifi_hwsim/CMakeLists.txt`
   - `unit-tests/unit-tests-linux/CMakeLists.txt`
-- [ ] Keep `set(EXCLUDE_COMPONENTS hal_stub)` in `mcgowan/CMakeLists.txt`:
+- [x] Keep `set(EXCLUDE_COMPONENTS hal_stub)` in `mcgowan/CMakeLists.txt`:
       the firmware links no HAL implementation, and the stub's C fakes must
       not join the chip build. Reword the comment above it so it no longer
       says `hal_board` is the reason.
-- [ ] Reword the remaining comments that describe the deleted pair:
+- [x] Reword the remaining comments that describe the deleted pair:
   - the `ESP32-S3 firmware (hal_board)` line in the root `CMakeLists.txt`
   - the "exactly one of `hal_board` and `hal_stub`" header in
     `components/hal/hal_stub/CMakeLists.txt`

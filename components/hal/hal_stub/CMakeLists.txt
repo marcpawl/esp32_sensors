@@ -1,9 +1,7 @@
-# A project must depend on exactly one of `hal_stub` and `hal_board`: the two
-# expose the same API, so a project links one implementation. The stub's
-# aggregate board is `BoardStub` (`hal_stub/board_stub.hpp`) where `hal_board`
-# offers `Board` (`hal_board/board.hpp`), so a project can tell which
-# implementation it linked; code that must work with either takes the
-# `hal::BoardLike` template parameter.
+# `hal_stub` supplies the host implementations of the ESP-IDF APIs this
+# repository wraps, plus the deterministic, pin-free `BoardStub`
+# (`hal_stub/board_stub.hpp`); chip builds link the real ESP-IDF drivers
+# instead.
 #
 # Deep sleep (§3.8) needs no ESP-IDF dependency here: the stub implements it
 # entirely in software.

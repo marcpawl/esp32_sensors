@@ -37,7 +37,6 @@ set(EXTRA_COMPONENT_DIRS
 )
 
 set(COMPONENTS main hal_stub hal_hwsim libespidfcpp)
-set(EXCLUDE_COMPONENTS hal_board)
 
 include("${CMAKE_CURRENT_LIST_DIR}/../../../../cmake/gcc-analyzer.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../../../../cmake/ubsan.cmake")

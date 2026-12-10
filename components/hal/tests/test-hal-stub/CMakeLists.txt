@@ -43,10 +43,7 @@ set(EXTRA_COMPONENT_DIRS
 # Without this the `linux` target also tries to build chip-specific components
 # such as esp_driver_ana_cmpr, which have no linux implementation and fail to
 # resolve. `hal_stub` pulls in the header-only `hal_common` it implements.
-# `hal_board` is deliberately excluded (the two are mutually exclusive, and the
-# GPIO-backed drivers have no `linux` target).
 set(COMPONENTS main hal_stub)
-set(EXCLUDE_COMPONENTS hal_board)
 
 # GCC's static analyzer for this repository's C++ code only; the module
 # explains why ESP-IDF and vendored components are excluded.

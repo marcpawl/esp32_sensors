@@ -5,8 +5,8 @@
 # `esp_common` is required only for `esp_err.h` (the `init()` return type named
 # by some of the concepts). No driver is pulled in.
 #
-# This component is NOT mutually exclusive with anything: it is designed to be
-# shared. Only the `hal_board` / `hal_stub` pair is exclusive.
+# This component is header-only and shared by the firmware and the host
+# suites.
 
 idf_component_register(
     INCLUDE_DIRS

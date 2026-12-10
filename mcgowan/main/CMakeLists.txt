@@ -10,7 +10,6 @@ idf_component_register(
     SRCS
         "${mcgowan_src}/main.cpp"
     REQUIRES
-        hal_board
         liblogic
         libutility
         libespidfcpp
