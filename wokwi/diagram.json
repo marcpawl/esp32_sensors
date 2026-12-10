@@ -57,22 +57,25 @@
     {
       "type": "wokwi-ds18b20",
       "id": "sensor_1",
-      "top": 40,
-      "left": 700,
+      "top": -101.42,
+      "left": 631.63,
+      "rotate": 90,
       "attrs": { "deviceID": "000000000001", "familyCode": "28" }
     },
     {
       "type": "wokwi-ds18b20",
       "id": "sensor_2",
-      "top": 180,
-      "left": 700,
+      "top": -216.62,
+      "left": 650.83,
+      "rotate": 90,
       "attrs": { "deviceID": "000000000002", "familyCode": "28" }
     },
     {
       "type": "wokwi-resistor",
       "id": "r_onewire",
-      "top": 300,
-      "left": 640,
+      "top": -158.4,
+      "left": 354.65,
+      "rotate": 90,
       "attrs": { "value": "4700" }
     },
     { "type": "wokwi-junction", "id": "j_red", "top": 250, "left": -30, "attrs": {} },
@@ -104,14 +107,18 @@
     [ "led_green:A", "esp:17", "#8f4814", [ "v29.8", "h110", "v-119.8", "h4.4", "v-29.62" ] ],
     [ "led_green:C", "r_led_green:2", "black", [] ],
     [ "r_led_green:1", "j_green:J", "black", [] ],
-    [ "sensor_1:VCC", "esp:3V3.1", "red", [] ],
-    [ "sensor_1:GND", "esp:GND.1", "black", [] ],
-    [ "sensor_1:DQ", "esp:4", "yellow", [] ],
-    [ "sensor_2:VCC", "esp:3V3.1", "red", [] ],
-    [ "sensor_2:GND", "esp:GND.1", "black", [] ],
-    [ "sensor_2:DQ", "esp:4", "yellow", [] ],
-    [ "r_onewire:1", "esp:4", "yellow", [] ],
-    [ "r_onewire:2", "esp:3V3.1", "red", [] ]
+    [ "sensor_2:VCC", "sensor_1:VCC", "red", [ "v28.8", "h-144", "v105.6", "h124.8" ] ],
+    [ "sensor_1:GND", "sensor_2:GND", "black", [ "v-19.2", "h-105.6", "v-115.2", "h124.8" ] ],
+    [
+      "esp:GND.1",
+      "sensor_2:GND",
+      "black",
+      [ "h-22.68", "v82.22", "h576", "v-662.4", "h-115.2" ]
+    ],
+    [ "esp:3V3.1", "sensor_1:VCC", "red", [ "v-13.78", "h-109.08", "v-134.4", "h537.6" ] ],
+    [ "esp:3V3.1", "r_onewire:2", "red", [ "v0" ] ],
+    [ "r_onewire:1", "sensor_2:DQ", "yellow", [ "v-9.6", "h259.2" ] ],
+    [ "sensor_2:DQ", "sensor_1:DQ", "yellow", [ "h-67.2", "v115.2", "h9.6" ] ]
   ],
   "dependencies": {}
 }
