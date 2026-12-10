@@ -55,12 +55,12 @@ configures, and `rg 'EXCLUDE_COMPONENTS hal_board'` returns nothing.
 
 ### 2. Update the tooling
 
-- [ ] In `scripts/dev.py`:
+- [x] In `scripts/dev.py`:
   - remove `("components/hal/hal_board", (2, 0))` from `LAYER_ORDER`
   - reword the layout comment that says the firmware links `hal_board`
   - reword the compilation-database comment that names the
     `hal_board`/`hal_stub` split
-- [ ] In `scripts/test_dev.py`:
+- [x] In `scripts/test_dev.py`:
   - rewrite the HAL layer-ordering test, which reads
     `components/hal/hal_board/board.cpp`; use a path that still exists
     (for example `components/hal/hal_stub/board_stub.cpp`) and keep the
