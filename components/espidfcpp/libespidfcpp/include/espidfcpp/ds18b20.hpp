@@ -50,8 +50,10 @@ class Ds18b20 {
     explicit Ds18b20(Gpio gpio) noexcept;
 
     Ds18b20(Ds18b20 const&) = delete;
+    Ds18b20(Ds18b20 &&) = delete;
     ~Ds18b20() noexcept;
     Ds18b20& operator=(Ds18b20 const&) = delete;
+    Ds18b20& operator=(Ds18b20 &&) = delete;
 
     // Configures the pin as an open-drain input/output with the internal
     // pull-up enabled and releases the line high. A driver failure aborts
