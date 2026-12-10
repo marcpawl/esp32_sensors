@@ -1,18 +1,16 @@
 // Deterministic, pin-free aggregate `BoardStub` for the host tests.
 //
-// Constructs one `hal_stub` device per board device and initializes them in a
-// fixed order. Every stub `init()` is a no-op that succeeds, so `init_all()`
-// always returns ESP_OK without touching hardware. Deep sleep (§3.8) is
-// modelled in software as well: the request is recorded, the wake that would
-// follow is armed, and the call returns, so a host test can assert both the
-// duration and the wake the firmware reacted to.
+// The board owns no peripheral driver after the 1-Wire bus moved to
+// `libespidfcpp`; it still installs the GPIO ISR service like the hardware
+// board so switch handlers work on the host. Every stub `init()` is a no-op
+// that succeeds, so `init_all()` always returns ESP_OK without touching
+// hardware. Deep sleep (§3.8) is modelled in software as well: the request is
+// recorded, the wake that would follow is armed, and the call returns, so a
+// host test can assert both the duration and the wake the firmware reacted to.
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #pragma GCC diagnostic pop
 // NOLINTEND
-
-#include <chrono>
-#include <optional>
 
 #include "hal_stub/board_stub.hpp"
 
@@ -23,8 +21,7 @@ extern "C" esp_err_t gpio_install_isr_service(int intr_alloc_flags);
 
 namespace thermo::hal::stub {
 
-BoardStub::BoardStub(BoardPins pins) noexcept
-    : one_wire_(OneWire::create(pins.one_wire))
+BoardStub::BoardStub(BoardPins /*pins*/) noexcept
 {
     // Match the hardware board: switch handlers need the GPIO ISR service, so
     // the stub "installs" it too (a no-op on the host).
@@ -33,9 +30,6 @@ BoardStub::BoardStub(BoardPins pins) noexcept
 
 esp_err_t BoardStub::init_all() noexcept
 {
-    if (esp_err_t err = one_wire_.init(); err != ESP_OK) {
-        return err;
-    }
     return ESP_OK;
 }
 

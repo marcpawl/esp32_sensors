@@ -136,7 +136,7 @@ test projects need an entry there so their place stays pinned.
 | Component / project | Repository-layer requirements |
 |---|---|
 | `libutility` | none |
-| `hal_common` | `libutility`; ESP-IDF `esp_common` only |
+| `hal_common` | ESP-IDF `esp_common` only |
 | `hal_board` | `hal_common` |
 | `hal_stub` | `hal_common` |
 | `hal_hwsim` | `hal_stub` for the mirrored WiFi headers |
@@ -147,7 +147,7 @@ test projects need an entry there so their place stays pinned.
 | `donny` | `hal_stub`, `liblogic`, `libespidfcpp`, `libsimulator`, vendored `json` |
 | `wifi_hwsim` | `hal_stub`, `hal_hwsim`, `libespidfcpp` |
 | `libutilitytestcases` | `libutility` |
-| `test-hal-common` | `hal_common`; privately `hal_stub` |
+| `test-hal-common` | `hal_common` |
 | `test-hal-stub` | `hal_stub` |
 | `libespidfcpptestcases` | `libespidfcpp`, `unity`, `freertos`; `esp_driver_gpio` on chip, `hal_stub` on linux |
 | `liblogictestcases` | `unity`, `libespidfcpp`, `liblogic`; privately `hal_stub` on linux only |
@@ -156,10 +156,8 @@ test projects need an entry there so their place stays pinned.
 | `unit-tests-esp32` | chip-safe test-case libraries |
 
 Test projects and case libraries may privately link `hal_stub` even when their
-component is platform-neutral: `test-hal-common` needs the concrete device
-types because the `hal_common` concepts name them, and
-`libespidfcpptestcases` uses the software GPIO model on the host, and
-`liblogictestcases` instantiates the stub board, and
+component is platform-neutral: `libespidfcpptestcases` uses the software GPIO
+model on the host, `liblogictestcases` instantiates the stub board, and
 `libsimulatortestcases` reads the restored levels through the software GPIO
 model. This is a test allowance, not a precedent for a component —
 `libespidfcpp` and `liblogic` themselves must never require either

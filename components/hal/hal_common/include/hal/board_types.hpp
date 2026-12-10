@@ -1,12 +1,13 @@
-// Shared, implementation-free types for the aggregate Board — the collection of
-// HAL devices on the development board.
+// Shared, implementation-free types for the aggregate Board — the
+// board-wide operations shared by both board implementations.
 //
 // This header is the *single* definition of the board's vocabulary — the
 // `BoardPins` description and the `BoardLike` concept — used by both board
 // implementations:
 //
-//   - `hal_board` — real, GPIO-backed devices for the development board.
-//   - `hal_stub`  — deterministic, pin-free devices used by the host tests.
+//   - `hal_board` — real, GPIO-backed board operations.
+//   - `hal_stub`  — deterministic, pin-free board operations used by the host
+//     tests.
 //
 // Each implementation provides its own aggregate-board header
 // (`hal_board/board.hpp` or `hal_stub/board_stub.hpp`) that includes this
@@ -15,12 +16,12 @@
 // still links exactly one of `hal_board` / `hal_stub`, but both
 // `REQUIRES hal_common`.)
 //
-// The board is a convenience aggregate: it owns one instance of each HAL
-// device and exposes them. It adds no behaviour of its own beyond delegating
-// `init_all()` to the devices' `init()` and reporting why the last wake
-// happened (a board-wide property, not a peripheral). Deep sleep is provided by
+// The board is a convenience aggregate for board-wide operations: it owns no
+// peripheral driver after the 1-Wire bus moved to `libespidfcpp`. It reports
+// why the last wake happened (a board-wide property, not a peripheral) and
+// keeps the `init_all()` hook. Deep sleep is provided by
 // `thermo::espidfcpp::deep_sleep()` instead of the board; the semantics of
-// each device live in that device's own HAL.
+// each device live in that device's own driver.
 #pragma once
 
 // NOLINTBEGIN
@@ -32,7 +33,6 @@
 #include <concepts>
 #include <type_traits>
 
-#include "hal/onewire_types.hpp"
 #include "hal/pin_map.hpp"
 #include "hal/sleep_types.hpp"
 
@@ -46,8 +46,6 @@ namespace thermo::hal {
 // with `Board::create(BoardPins{})` and only override what differs (e.g. in
 // tests, where the pins are ignored).
 struct BoardPins {
-    // 1-Wire data pin for the DS18B20 bus.
-    Gpio one_wire = pins::kWireBus;
     // Plain (user) switch input pin. The reference board has no dedicated
     // switch, so this defaults to GPIO 0 and callers should set it explicitly
     // if wired.
@@ -60,30 +58,20 @@ struct BoardPins {
     Gpio run_switch = pins::kRun;
 };
 
-// Concept: a board type that owns one of each HAL device and exposes them
-// through accessors, plus an `init_all()`. Both implementations satisfy it, so
-// a project can `static_assert` which implementation it linked in.
-//
-// The accessors are declared for both a mutable and a const `Board`, so callers
-// can reach a device's `read()` (and, for stubs, its `set_*()`) through either.
+// Concept: a board type that provides the board-wide operations, plus an
+// `init_all()`. Both implementations satisfy it, so a project can
+// `static_assert` which implementation it linked in.
 //
 // Wake-cause reporting (§3.8) is part of the contract: the board reports why
 // the last wake happened (`sleep_get_wakeup_causes()`). Entering deep sleep is
 // provided by `thermo::espidfcpp::deep_sleep()` instead of the board. See
 // `hal/sleep_types.hpp` for the wake-cause vocabulary.
 template<typename T>
-concept BoardLike = std::is_class_v<T> && requires(T& board,
-                                                   T const& const_board) {
-    { T::create(BoardPins{}) } -> std::same_as<T>;
-    { board.init_all() } -> std::same_as<esp_err_t>;
-    { const_board.sleep_get_wakeup_causes() } -> std::same_as<WakeCauses>;
-
-    // The 1-Wire accessors return a type satisfying the matching `hal_common`
-    // device concept. Naming only the concept keeps this header free of either
-    // implementation: `hal_board` and `hal_stub` both depend on `hal_common`,
-    // never the other way round.
-    requires OneWireLike<std::remove_cvref_t<decltype(board.one_wire())>>;
-    requires OneWireLike<std::remove_cvref_t<decltype(const_board.one_wire())>>;
-};
+concept BoardLike =
+    std::is_class_v<T> && requires(T& board, T const& const_board) {
+        { T::create(BoardPins{}) } -> std::same_as<T>;
+        { board.init_all() } -> std::same_as<esp_err_t>;
+        { const_board.sleep_get_wakeup_causes() } -> std::same_as<WakeCauses>;
+    };
 
 }  // namespace thermo::hal

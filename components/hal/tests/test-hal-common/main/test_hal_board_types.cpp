@@ -9,10 +9,9 @@
 // happily until the first caller relies on the missing member, and then fails
 // far from the cause.
 //
-// So the model below spells out the whole contract, using the real `hal_stub`
-// devices so every accessor return type matches the concept exactly. A type
-// that is not a class, a class with none of the board interface, and a
-// reference are each rejected.
+// So the model below spells out the whole contract. A type that is not a
+// class, a class with none of the board interface, and a reference are each
+// rejected.
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #pragma GCC diagnostic pop
@@ -21,16 +20,13 @@
 #include "hal/board_types.hpp"
 #include "hal/pin_map.hpp"
 #include "hal/sleep_types.hpp"
-#include "hal_stub/onewire.hpp"
 #include "unity.h"
 
 namespace {
 
 using thermo::hal::BoardLike;
 using thermo::hal::BoardPins;
-using thermo::hal::Gpio;
 using thermo::hal::WakeCauses;
-using thermo::hal::stub::OneWire;
 
 // A class with none of the board interface.
 struct NotABoard {};
@@ -44,13 +40,6 @@ struct BoardDeviceSet {
     {
         return 0;
     }
-
-    [[nodiscard]] OneWire& one_wire() noexcept { return one_wire_; }
-
-    [[nodiscard]] OneWire const& one_wire() const noexcept { return one_wire_; }
-
-  protected:
-    OneWire one_wire_ = OneWire::create(Gpio{4});
 };
 
 // A complete board model: the full device set plus the factory the concept
@@ -69,7 +58,9 @@ TEST_CASE("hal board types: BoardPins defaults to the board pin map (§2.4)",
     // The default wiring comes from `hal/pin_map.hpp`, so a board can be built
     // on the reference hardware without repeating the numbers.
     const BoardPins def{};
-    TEST_ASSERT_EQUAL(thermo::pins::kWireBus.as_int(), def.one_wire.as_int());
+    TEST_ASSERT_EQUAL(thermo::pins::kConfig.as_int(),
+                      def.config_switch.as_int());
+    TEST_ASSERT_EQUAL(thermo::pins::kRun.as_int(), def.run_switch.as_int());
     // The plain (user) switch has no dedicated pin on the reference board.
     TEST_ASSERT_EQUAL(0, def.user_switch.as_int());
 }

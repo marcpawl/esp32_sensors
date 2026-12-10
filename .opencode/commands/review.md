@@ -35,11 +35,14 @@ Review this code for potential issues, including:
 - Any busy-waits, missing sleep calls, or peripherals left powered that
   increase draw?
 
-**1-Wire / DS18B20 sensors**
-- Is the shared 1-Wire bus accessed with correct timing and exclusive ownership
-  (no concurrent access)?
-- Are CRC checks, missing sensors, and read timeouts handled gracefully?
-- Are three sensors enumerated and mapped deterministically?
+**DS18B20 sensors**
+- Does `espidfcpp::Ds18b20` own exclusive access to the shared bus, with
+  `init()` called once before any `read()`?
+- Is the Dallas search 1-based and CRC-validated, are missing sensors and
+  scratchpad failures handled gracefully, and is there one bus-wide conversion
+  followed by the 750 ms wait?
+- Are at most three sensors discovered and reported through the fixed-capacity
+  result?
 
 **WiFi and upload reliability**
 - Is connection caching in RTC memory used correctly?
@@ -51,7 +54,7 @@ Review this code for potential issues, including:
 - Any data races between tasks, ISRs, or the mode controller?
 - Any buffer overflows, out-of-bounds indexing, use-after-free, or
   uninitialized reads?
-- Are error paths and return values from I/O (1-Wire, WiFi, HTTP) checked?
+- Are error paths and return values from I/O (Ds18b20, WiFi, HTTP) checked?
 
 **Configure-mode HTTPS server**
 - Is the HTTPS server secured (proper certificates, no plaintext fallback)?

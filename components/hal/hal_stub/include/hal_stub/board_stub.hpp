@@ -3,10 +3,9 @@
 //
 // The shared board vocabulary (`BoardPins`, `BoardLike`) lives in the
 // header-only `hal_common` component (`hal/board_types.hpp`); this header adds
-// the concrete `BoardStub` class whose devices are the `hal_stub`
-// implementations. `hal_board` provides its own `Board` with the same shape
-// (inline `create()` factory, `init_all()`, and accessors) whose devices are
-// the real, GPIO-backed ones.
+// the concrete `BoardStub` class. `hal_board` provides its own `Board` with the
+// same shape (inline `create()` factory, `init_all()`, and board-wide
+// operations).
 //
 // The stub's class is deliberately named `BoardStub` rather than `Board`: the
 // two HAL implementations are mutually exclusive, so giving the stub its own
@@ -15,12 +14,9 @@
 // Code that must work with either takes the `hal::BoardLike` template
 // parameter.
 //
-// Because every device is a `hal_stub` device, their `set_*()` controls and
-// observation accessors are reachable through the board's accessors (e.g.
-// `board().one_wire().set_sensors(...)`), so a test can drive and inspect the
-// whole board deterministically without hardware. Wake-cause reporting (§3.8)
-// is stubbed the same way: `set_wakeup_causes()` controls what
-// `sleep_get_wakeup_causes()` reports.
+// The board owns no peripheral driver after the 1-Wire bus moved to
+// `libespidfcpp`. Wake-cause reporting (§3.8) is stubbed deterministically:
+// `set_wakeup_causes()` controls what `sleep_get_wakeup_causes()` reports.
 #pragma once
 
 // NOLINTBEGIN
@@ -33,18 +29,16 @@
 
 #include "hal/board_types.hpp"
 #include "hal/sleep_types.hpp"
-#include "hal_stub/onewire.hpp"
 
 namespace thermo::hal::stub {
 
-// Owns every stub HAL device on the board.
+// Provides the board-wide operations for the stub.
 class BoardStub {
   public:
     enum class Power : std::uint8_t { Off = 0, On };
 
     // `pins` describes the wiring; see `BoardPins`. The stub ignores the pin
-    // numbers. Constructs the devices but does not touch any hardware — call
-    // init_all() for that.
+    // numbers and touches no hardware — call init_all() for that.
     explicit BoardStub(BoardPins pins) noexcept;
 
     BoardStub(BoardStub const&) = delete;
@@ -56,29 +50,15 @@ class BoardStub {
     BoardStub& operator=(BoardStub&&) = delete;
 
     // Builds a board for the given wiring. Same signature for the hardware and
-    // stub implementations; call init_all() before using the devices.
+    // stub implementations; call init_all() before using the board.
     [[nodiscard]] static BoardStub create(BoardPins pins) noexcept
     {
-        // GCC's analyzer cannot model libstdc++'s std::string/std::vector
-        // internals and reports an uninitialised read while returning the
-        // board by value. The code is correct; keep the diagnostic fatal
-        // everywhere else.
-        // NOLINTBEGIN
-#pragma GCC diagnostic push
-#pragma GCC diagnostic ignored "-Wanalyzer-use-of-uninitialized-value"
         return BoardStub(pins);
-#pragma GCC diagnostic pop
-        // NOLINTEND
     }
 
-    // Initializes every device (all no-ops for the stub), returning the first
-    // error encountered. Always succeeds for the stub.
+    // Initializes the board-wide devices (all no-ops for the stub), returning
+    // the first error encountered. Always succeeds for the stub.
     [[nodiscard]] esp_err_t init_all() noexcept;
-
-    // The DS18B20 1-Wire bus (stub; sensors via set_sensors()).
-    [[nodiscard]] OneWire& one_wire() noexcept { return one_wire_; }
-
-    [[nodiscard]] OneWire const& one_wire() const noexcept { return one_wire_; }
 
     [[nodiscard]] Power power() const noexcept { return power_; }
 
@@ -97,7 +77,6 @@ class BoardStub {
     void set_wakeup_causes(WakeCauses causes) noexcept;
 
   private:
-    OneWire one_wire_;
     // Wake causes reported by `sleep_get_wakeup_causes()`. A fresh stub
     // models a cold boot, which is what the real board reports while running
     // normally.
