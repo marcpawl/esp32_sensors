@@ -54,6 +54,27 @@
       "left": 0,
       "attrs": { "value": "220" }
     },
+    {
+      "type": "wokwi-ds18b20",
+      "id": "sensor_1",
+      "top": 40,
+      "left": 700,
+      "attrs": { "deviceID": "000000000001", "familyCode": "28" }
+    },
+    {
+      "type": "wokwi-ds18b20",
+      "id": "sensor_2",
+      "top": 180,
+      "left": 700,
+      "attrs": { "deviceID": "000000000002", "familyCode": "28" }
+    },
+    {
+      "type": "wokwi-resistor",
+      "id": "r_onewire",
+      "top": 300,
+      "left": 640,
+      "attrs": { "value": "4700" }
+    },
     { "type": "wokwi-junction", "id": "j_red", "top": 250, "left": -30, "attrs": {} },
     { "type": "wokwi-junction", "id": "j_green", "top": 310, "left": -30, "attrs": {} },
     { "type": "wokwi-junction", "id": "j_gnd", "top": 330, "left": -30, "attrs": {} },
@@ -82,7 +103,15 @@
     [ "r_led_red:1", "j_red:J", "black", [] ],
     [ "led_green:A", "esp:17", "#8f4814", [ "v29.8", "h110", "v-119.8", "h4.4", "v-29.62" ] ],
     [ "led_green:C", "r_led_green:2", "black", [] ],
-    [ "r_led_green:1", "j_green:J", "black", [] ]
+    [ "r_led_green:1", "j_green:J", "black", [] ],
+    [ "sensor_1:VCC", "esp:3V3.1", "red", [] ],
+    [ "sensor_1:GND", "esp:GND.1", "black", [] ],
+    [ "sensor_1:DQ", "esp:4", "yellow", [] ],
+    [ "sensor_2:VCC", "esp:3V3.1", "red", [] ],
+    [ "sensor_2:GND", "esp:GND.1", "black", [] ],
+    [ "sensor_2:DQ", "esp:4", "yellow", [] ],
+    [ "r_onewire:1", "esp:4", "yellow", [] ],
+    [ "r_onewire:2", "esp:3V3.1", "red", [] ]
   ],
   "dependencies": {}
 }
