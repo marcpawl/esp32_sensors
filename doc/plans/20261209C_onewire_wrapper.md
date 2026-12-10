@@ -3,8 +3,8 @@
 ## Goal
 
 Continue dismantling the higher-level HAL by creating a canonical,
-host-tested DS18B20 driver in `libespidfcpp` and deleting mcgowan's legacy
-sensor stack. Add a two-sensor Wokwi wiring diagram for the follow-up work,
+host-tested DS18B20 driver in `libespidfcpp`. 
+Add a two-sensor Wokwi wiring diagram for the follow-up work,
 which will integrate the new driver with the live `logic::Application` and
 `SensorsSample` path.
 
@@ -24,16 +24,6 @@ The driver contract is:
 
 ## Notes
 
-- The legacy Configure/Run sensor stack is compiled but unreachable:
-  `mcgowan/src/main.cpp` has its calls inside `#if 0`. Deleting it causes no
-  new runtime regression. The live `logic::Application` already leaves
-  `SensorsSample::temperature_sensors_` empty and emits only its chip
-  temperature.
-- The legacy `/scan` and batch formatter remain compilable with an empty
-  sensor list and three null temperature slots. The follow-up integration
-  belongs in `components/logic/liblogic/src/application.cpp` and
-  `components/logic/liblogic/include/logic/payload.hpp`, not in the legacy
-  `run_mode.cpp` path.
 - There are no production consumers of the old readings. Removing the HAL
   `OneWire` continues the move of higher-level constructs out of
   `hal_board`; `hal_stub` remains a low-level substitute for ESP-IDF
@@ -54,11 +44,8 @@ The driver contract is:
 
 ## Buckets
 
-For each C++ bucket, run `./scripts/dev.py format` on the touched source
-directories before the checks. In addition to the bucket's listed build and
-test gates, `format-check`, `build --analyzer`, and `clang-tidy` must pass on
-those directories before the bucket is committed. Run the normal build
-before `clang-tidy` so its compilation databases exist.
+For each C++ bucket, run `./scripts/dev.py qc`.
+In addition `dev.py build --analyzer` must pass.
 
 - [ ] **Bucket 1 — Wokwi diagram**
 
@@ -261,91 +248,7 @@ before `clang-tidy` so its compilation databases exist.
   ./scripts/dev.py test-esp32 unit-tests/unit-tests-esp32
   ```
 
-- [ ] **Bucket 4 — Delete mcgowan's legacy sensor stack**
-
-  This bucket edits the legacy compiled-but-unreachable path described in
-  the Notes; it does not rewire the live `logic::Application` path.
-
-  Delete these files and their entries in `mcgowan/main/CMakeLists.txt`:
-
-  - `mcgowan/src/onewire_bus.cpp`
-  - `mcgowan/src/ds18b20.cpp`
-  - `mcgowan/src/sensor_manager.cpp`
-  - `mcgowan/src/include/sensor.hpp`
-
-  Rewire the remaining legacy callers so they still compile without sensor
-  readings:
-
-  - `mcgowan/src/configure_mode.cpp`: remove the `SensorManager`, its init,
-    ROM parsing, discovered-ROM mapping seeding, and related includes.
-    Change `make_snapshot()` to take only `PowerManager&`, fill only power
-    fields, and update the server lambda capture accordingly;
-  - `mcgowan/src/run_mode.cpp`: remove the manager, cached/discovered ROM
-    logic, conversion wait, and stale sensor-read comments. Change
-    `make_record()` to take only age and battery and write `kTempNull` to
-    all three slots. Delete `names_for()`, change `stub_upload()` to take
-    only config and RTC state, and pass an empty `SensorNames` to the batch
-    formatter;
-  - `mcgowan/src/include/https_server.hpp`: remove the `ReadingList sensors`
-    member from `ScanSnapshot` and the `sensor.hpp` include;
-  - `mcgowan/src/config_page.cpp`: remove sensor-row generation and its ROM
-    and temperature includes. `/scan` always emits an empty sensor array,
-    and the Device ID mapping table always has zero rows. Keep the existing
-    render signatures to avoid unrelated caller churn, leaving newly unused
-    parameters unnamed in definitions;
-  - `mcgowan/src/https_server.cpp`: retain mapping POST validation and NVS
-    persistence. Saving starts from the current config and does not erase
-    stored mappings, although the legacy table cannot display them until
-    the follow-up integration;
-  - `mcgowan/src/include/constants.hpp`: keep the shared pin-map
-    re-export, but remove comments that name the deleted sensor consumers.
-
-  Update the legacy config-page tests in
-  `components/logic/tests/liblogictestcases/test_config_page.cpp`:
-
-  - remove `sensor.hpp`, ROM helpers, and the `RomId`/`DS18B20Reading`
-    aliases;
-  - delete the sensor-entry cases for ROM/name/temperature rendering,
-    escaping, missing temperatures, and comma separation rather than
-    moving them to another reading type;
-  - retain the empty-array, power-source, battery, and top-level field-order
-    cases against a default `ScanSnapshot`.
-
-  Preserve the RTC binary layout while removing ROM-cache behavior in
-  `components/logic/liblogic/include/logic/rtc_state.hpp`:
-
-  - rename `rom_ids` to `reserved_rom_ids` without changing its type,
-    position, size, or alignment; spell its element type `hal::RomId`
-    directly and remove the `logic::RomId` re-export;
-  - document that the reserved field is ignored and exists only to keep
-    `wifi` and `last_upload_ok` at their previous RTC offsets;
-  - update the header comments so only the live buffer is described as a
-    cache;
-  - in `components/logic/tests/liblogictestcases/test_rtc_buffer.cpp`,
-    delete the ROM-capacity case and all `rom_ids` reset interactions;
-  - update `doc/Specification.md` section 8 to name the reserved field and
-    explain the layout-compatibility reason, without claiming it is an
-    active ROM cache.
-
-  Keep `components/logic/liblogic/include/logic/pin_map.hpp`'s GPIO 4
-  `kWireBus` and `hal/pin_map.hpp`'s physical `kWireBus` for the follow-up
-  integration. Keep the legacy batch schema: its samples carry three null
-  temperature slots and fallback sensor keys. The live payload remains
-  unchanged and still contains only the chip temperature.
-
-  Done when the firmware and both consolidated test targets compile, the
-  host suite passes, and no legacy sensor symbols remain:
-
-  ```sh
-  ./scripts/dev.py build mcgowan unit-tests/unit-tests-esp32
-  ./scripts/dev.py test-linux unit-tests/unit-tests-linux
-  rg 'OneWireBus|SensorManager|ReadingList|RomIdList|\brom_ids\b' \
-    mcgowan components/logic
-  ```
-
-  The `rg` command must produce no matches.
-
-- [ ] **Bucket 5 — Remove 1-Wire from the HAL**
+- [ ] **Bucket 4 — Remove 1-Wire from the HAL**
 
   Delete:
 
