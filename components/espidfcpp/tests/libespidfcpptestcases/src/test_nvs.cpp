@@ -435,6 +435,21 @@ TEST_CASE("nvs: read_opt returns nullopt for a missing blob", "[nvs]")
     TEST_ASSERT_FALSE(nvs.read_opt<8>("absent_blob").has_value());
 }
 
+TEST_CASE("nvs: read returns default value for a missing blob", "[nvs]")
+{
+    static_vector<std::byte, 4> default_value;
+    for (std::uint8_t i = 0; i < 4; ++i) {
+        default_value.push_back(std::byte{i});
+    }
+
+    clear_namespace();
+    Nvs<NvsMode::ReadWrite> nvs{kNamespace};
+    auto const actual = nvs.read("absent_blob", default_value);
+    for (std::size_t i = 0; i < default_value.size(); ++i) {
+        TEST_ASSERT_EQUAL_HEX8(default_value[i], actual[i]);
+    }
+}
+
 TEST_CASE("nvs: an empty blob round trips as an engaged empty vector", "[nvs]")
 {
     clear_namespace();

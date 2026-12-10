@@ -128,4 +128,9 @@ All paths below are relative to the repository root.
   `.value()` inside Unity assertion macros. The scalar `read_opt` test now
   stores each result, asserts `has_value()`, and compares with
   `value_or(...)`; the asserted values are unchanged.
+- **Post-review** — bucket 2's public surface gains a blob
+  `read(key, default_value)` overload returning
+  `read_opt<MAX_SIZE>(key).value_or(default_value)`, matching the scalar
+  `read` overloads. It is covered by
+  `TEST_CASE("nvs: read returns default value for a missing blob")`.
 

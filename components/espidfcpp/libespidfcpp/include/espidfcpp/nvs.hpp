@@ -268,6 +268,17 @@ class Nvs {
         return read_opt<float>(key).value_or(default_value);
     }
 
+    // Retrieve a blob from the NVS storage.
+    // @param key Name of the key that is stored.
+    // @param default_value Value to use if there is no entry with the key.
+    template<std::size_t MAX_SIZE>
+    [[nodiscard]] utility::static_vector<std::byte, MAX_SIZE> read(
+        const char* key, utility::static_vector<std::byte, MAX_SIZE> const&
+                             default_value) noexcept
+    {
+        return read_opt<MAX_SIZE>(key).value_or(default_value);
+    }
+
     template<std::size_t max_length>
     void write(char const* key,
                thermo::utility::static_string<max_length> const& value) noexcept
