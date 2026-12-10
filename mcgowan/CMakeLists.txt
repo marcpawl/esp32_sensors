@@ -38,9 +38,9 @@ list(APPEND EXTRA_COMPONENT_DIRS
 list(APPEND EXTRA_COMPONENT_DIRS
     "${CMAKE_CURRENT_LIST_DIR}/../components/logic")
 
-# This project links `hal_board` (GPIO-backed drivers). `hal_stub` exposes the
-# same headers and defines the same symbols, so exclude it to keep exactly one
-# implementation in view. Must be set before project().
+# The firmware links no HAL implementation. `hal_stub` supplies host-only
+# ESP-IDF fakes, so exclude it from the chip build. Must be set before
+# project().
 set(EXCLUDE_COMPONENTS hal_stub)
 
 # GCC's static analyzer for this repository's C++ code only; the module

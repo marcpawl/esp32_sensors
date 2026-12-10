@@ -139,7 +139,6 @@ LAYER_ORDER: tuple[tuple[str, tuple[int, int]], ...] = (
     ("components/utility/tests", (0, 1)),
     ("components/hal/hal_common", (1, 0)),
     ("components/hal/tests/test-hal-common", (1, 1)),
-    ("components/hal/hal_board", (2, 0)),
     ("components/hal/hal_stub", (2, 1)),
     ("components/hal/hal_hwsim", (2, 2)),
     ("components/hal/tests/test-hal-stub", (2, 2)),
@@ -345,7 +344,7 @@ FORMAT_ARGS = ("--dry-run", "--Werror")
 # The repo root is not an ESP-IDF project; it aggregates the subprojects
 # (each a standalone ESP-IDF project with its own build directory):
 #
-#   mcgowan/  ESP32-S3 firmware (hal_board)
+#   mcgowan/  ESP32-S3 firmware
 #                                        -> mcgowan/build_esp32s3/mcgowan.bin
 #   components/hal/tests/test-hal-stub/
 #             host tests for components/hal/hal_stub (linux target)
@@ -5347,8 +5346,9 @@ def cmd_clang_tidy(scopes: list[Path], fix: bool = False) -> int:
 
     Imports the ESP-IDF compile databases so clang-tidy sees the exact flags,
     defines, and include paths each file is really built with, including the
-    `hal_board`/`hal_stub` split that differs per project. Those databases
-    record GCC/Xtensa flags clang cannot consume, so the entries are rewritten
+    per-project split between `hal_stub` and the real ESP-IDF drivers. Those
+    databases record GCC/Xtensa flags clang cannot consume, so the entries are
+    rewritten
     into a clang-compatible temporary database (see `_tidy_database`) before
     `run-clang-tidy` analyzes them. An in-CMake analyzer is not used: it would
     need the same rewrite on every build and would slow normal builds.
