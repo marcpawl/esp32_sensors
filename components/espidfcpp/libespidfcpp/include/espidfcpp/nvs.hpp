@@ -8,6 +8,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 // NOLINTBEGIN
@@ -18,6 +19,7 @@
 // NOLINTEND
 
 #include "utility/static_string.hpp"
+#include "utility/static_vector.hpp"
 
 namespace thermo::espidfcpp {
 
@@ -26,6 +28,144 @@ namespace detail {
 // Implemented in nvs.cpp so all Nvs modes share one non-template guard.
 void init_nvs_flash_once() noexcept;
 void deinit_nvs_flash_once() noexcept;
+
+// Reads one scalar through an `nvs_get_*` getter. Returns `std::nullopt`
+// when the key is absent and aborts on any other ESP-IDF error.
+template<typename T>
+[[nodiscard]] std::optional<T> read_scalar(nvs_handle_t handle, char const* key,
+                                           esp_err_t (*getter)(nvs_handle_t,
+                                                               char const*,
+                                                               T*)) noexcept
+{
+    T value{};
+    esp_err_t error = getter(handle, key, &value);
+    if (error == ESP_ERR_NVS_NOT_FOUND) {
+        return std::nullopt;
+    }
+    ESP_ERROR_CHECK(error);
+    return value;
+}
+
+template<typename T>
+struct NvsReader {
+    static std::optional<T> read(nvs_handle_t handle,
+                                 char const* const key) noexcept;
+};
+
+template<>
+struct NvsReader<float> {
+    static std::optional<float> read(nvs_handle_t handle,
+                                     char const* const key) noexcept
+    {
+        // std::start_lifetime_as is not available in either pinned container
+        // toolchain (linux target GCC 13 with gnu++2b, Xtensa GCC 15), so
+        // bit_cast gives the same object-representation result portably.
+        alignas(float) std::array<std::byte, sizeof(float)> buffer{};
+        std::size_t len = buffer.size();
+        esp_err_t error = nvs_get_blob(handle, key, buffer.data(), &len);
+        if (error == ESP_ERR_NVS_NOT_FOUND) {
+            return std::nullopt;
+        }
+        ESP_ERROR_CHECK(error);
+        // C++23: std::start_lifetime_as
+        return std::bit_cast<float>(buffer);
+    }
+};
+
+template<>
+struct NvsReader<bool> {
+    static std::optional<bool> read(nvs_handle_t handle,
+                                    char const* const key) noexcept
+    {
+        std::uint8_t raw = 0;
+        esp_err_t error = nvs_get_u8(handle, key, &raw);
+        if (error == ESP_ERR_NVS_NOT_FOUND) {
+            return std::nullopt;
+        }
+        ESP_ERROR_CHECK(error);
+        return raw != 0U;
+    }
+};
+
+template<>
+struct NvsReader<std::uint8_t> {
+    static std::optional<std::uint8_t> read(nvs_handle_t handle,
+                                            char const* const key) noexcept
+    {
+        return read_scalar<std::uint8_t>(handle, key, &nvs_get_u8);
+    }
+};
+
+template<>
+struct NvsReader<std::uint16_t> {
+    static std::optional<std::uint16_t> read(nvs_handle_t handle,
+                                             char const* const key) noexcept
+    {
+        return read_scalar<std::uint16_t>(handle, key, &nvs_get_u16);
+    }
+};
+
+template<>
+struct NvsReader<std::uint32_t> {
+    static std::optional<std::uint32_t> read(nvs_handle_t handle,
+                                             char const* const key) noexcept
+    {
+        return read_scalar<std::uint32_t>(handle, key, &nvs_get_u32);
+    }
+};
+
+template<>
+struct NvsReader<std::int8_t> {
+    static std::optional<std::int8_t> read(nvs_handle_t handle,
+                                           char const* const key) noexcept
+    {
+        return read_scalar<std::int8_t>(handle, key, &nvs_get_i8);
+    }
+};
+
+template<>
+struct NvsReader<std::int16_t> {
+    static std::optional<std::int16_t> read(nvs_handle_t handle,
+                                            char const* const key) noexcept
+    {
+        return read_scalar<std::int16_t>(handle, key, &nvs_get_i16);
+    }
+};
+
+template<>
+struct NvsReader<std::int32_t> {
+    static std::optional<std::int32_t> read(nvs_handle_t handle,
+                                            char const* const key) noexcept
+    {
+        return read_scalar<std::int32_t>(handle, key, &nvs_get_i32);
+    }
+};
+
+// Reads a variable-length blob into inline storage. The first call reports
+// the stored length; the second copies it. An oversized blob is a hard error,
+// matching the string `read<max_length>()` contract.
+template<std::size_t MAX_SIZE>
+[[nodiscard]] std::optional<utility::static_vector<std::byte, MAX_SIZE>>
+read_blob(nvs_handle_t handle, char const* key) noexcept
+{
+    std::size_t len = 0;
+    esp_err_t error = nvs_get_blob(handle, key, nullptr, &len);
+    if (error == ESP_ERR_NVS_NOT_FOUND) {
+        return std::nullopt;
+    }
+    ESP_ERROR_CHECK(error);
+    assert(len <= MAX_SIZE);
+
+    utility::static_vector<std::byte, MAX_SIZE> buffer;
+    buffer.resize(len);
+    if (len > 0) {
+        error = nvs_get_blob(handle, key, buffer.data(), &len);
+        ESP_ERROR_CHECK(error);
+        assert(len <= MAX_SIZE);
+        buffer.resize(len);
+    }
+    return buffer;
+}
 
 }  // namespace detail
 
@@ -99,36 +239,25 @@ class Nvs {
     template<std::integral T>
     [[nodiscard]] T read(const char* key, T default_value) noexcept
     {
-        T v{};
-        esp_err_t error;
-        if constexpr (std::is_same_v<T, bool>) {
-            std::uint8_t raw = default_value ? 1U : 0U;
-            error = nvs_get_u8(handle_, key, &raw);
-            if (error == ESP_ERR_NVS_NOT_FOUND) {
-                return default_value;
-            }
-            ESP_ERROR_CHECK(error);
-            return raw != 0U;
-        } else if constexpr (std::is_same_v<T, std::uint8_t>) {
-            error = nvs_get_u8(handle_, key, &v);
-        } else if constexpr (std::is_same_v<T, std::uint16_t>) {
-            error = nvs_get_u16(handle_, key, &v);
-        } else if constexpr (std::is_same_v<T, std::uint32_t>) {
-            error = nvs_get_u32(handle_, key, &v);
-        } else if constexpr (std::is_same_v<T, std::int8_t>) {
-            error = nvs_get_i8(handle_, key, &v);
-        } else if constexpr (std::is_same_v<T, std::int16_t>) {
-            error = nvs_get_i16(handle_, key, &v);
-        } else if constexpr (std::is_same_v<T, std::int32_t>) {
-            error = nvs_get_i32(handle_, key, &v);
-        } else {
-            static_assert(std::is_same_v<T, void>, "Unexpected numeric type");
-        }
-        if (error == ESP_ERR_NVS_NOT_FOUND) {
-            return default_value;
-        }
-        ESP_ERROR_CHECK(error);
-        return v;
+        return read_opt<T>(key).value_or(default_value);
+    }
+
+    // Retrieve an optional scalar from the NVS storage.
+    // @param key Name of the key that is stored.
+    template<typename T>
+    [[nodiscard]] std::optional<T> read_opt(const char* key) noexcept
+    {
+        return detail::NvsReader<T>::read(handle_, key);
+    }
+
+    // Retrieve an optional blob from the NVS storage.
+    // @param key Name of the key that is stored.
+    // The stored blob must fit in MAX_SIZE bytes; a larger blob aborts.
+    template<std::size_t MAX_SIZE>
+    [[nodiscard]] std::optional<utility::static_vector<std::byte, MAX_SIZE>>
+    read_opt(const char* key) noexcept
+    {
+        return detail::read_blob<MAX_SIZE>(handle_, key);
     }
 
     // Retrieve a number from the NVS storage.
@@ -136,19 +265,7 @@ class Nvs {
     // @param default_value Value to use if there is no entry with the key.
     [[nodiscard]] float read(const char* key, float default_value) noexcept
     {
-        // std::start_lifetime_as is not available in either pinned container
-        // toolchain (linux target GCC 13 with gnu++2b, Xtensa GCC 15), so
-        // bit_cast gives the same object-representation result portably.
-        alignas(float) std::array<std::byte, sizeof(float)> buffer{};
-        std::size_t len = buffer.size();
-        esp_err_t error = nvs_get_blob(handle_, key, buffer.data(), &len);
-        if (error == ESP_ERR_NVS_NOT_FOUND) {
-            return default_value;
-        }
-        ESP_ERROR_CHECK(error);
-        assert(len == buffer.size());
-        // C++23: std::start_lifetime_as
-        return std::bit_cast<float>(buffer);
+        return read_opt<float>(key).value_or(default_value);
     }
 
     template<std::size_t max_length>
@@ -192,6 +309,20 @@ class Nvs {
     {
         // Store the float as a blob.
         esp_err_t error = nvs_set_blob(handle_, key, &value, sizeof(value));
+        ESP_ERROR_CHECK(error);
+    }
+
+    // Store a variable-length blob from inline storage.
+    // @param key Name of the key that is stored.
+    // @param value Bytes to store.
+    template<std::size_t MAX_SIZE>
+    void write(
+        char const* key,
+        utility::static_vector<std::byte, MAX_SIZE> const& value) noexcept
+        requires(mode == NvsMode::ReadWrite)
+    {
+        esp_err_t error =
+            nvs_set_blob(handle_, key, value.data(), value.size());
         ESP_ERROR_CHECK(error);
     }
 

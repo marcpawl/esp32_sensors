@@ -7,7 +7,9 @@
 // Coverage:
 //
 //   * write/read round trips for uint8/uint16/uint32, int8/int16/int32,
-//     float, static_string, and bool;
+//     float, static_string, bool, and byte blobs;
+//   * `read_opt<T>` scalar and `read_opt<MAX_SIZE>` blob access, including
+//     absent keys and an engaged empty blob;
 //   * missing keys returning the caller's default;
 //   * empty strings, strings at the maximum length, and the length reported
 //     when a stored string is longer than the caller's buffer;
@@ -32,12 +34,14 @@
 
 #include "unity.h"
 #include "utility/static_string.hpp"
+#include "utility/static_vector.hpp"
 
 namespace {
 
 using thermo::espidfcpp::Nvs;
 using thermo::espidfcpp::NvsMode;
 using thermo::utility::static_string;
+using thermo::utility::static_vector;
 
 constexpr char kNamespace[] = "nvs_cpp_test";
 
@@ -50,17 +54,25 @@ concept HasStringWrite =
         nvs.write("key", value);
     };
 
+template<NvsMode mode, std::size_t Capacity>
+concept HasBlobWrite =
+    requires(Nvs<mode>& nvs, static_vector<std::byte, Capacity> const& value) {
+        nvs.write("key", value);
+    };
+
 template<NvsMode mode>
 concept HasCommit = requires(Nvs<mode>& nvs) { nvs.commit(); };
 
 static_assert(!HasNumericWrite<NvsMode::Read, std::uint8_t>);
 static_assert(!HasNumericWrite<NvsMode::Read, float>);
 static_assert(!HasStringWrite<NvsMode::Read, 8>);
+static_assert(!HasBlobWrite<NvsMode::Read, 8>);
 static_assert(!HasCommit<NvsMode::Read>);
 static_assert(HasNumericWrite<NvsMode::ReadWrite, std::uint8_t>);
 static_assert(HasNumericWrite<NvsMode::ReadWrite, bool>);
 static_assert(HasNumericWrite<NvsMode::ReadWrite, float>);
 static_assert(HasStringWrite<NvsMode::ReadWrite, 8>);
+static_assert(HasBlobWrite<NvsMode::ReadWrite, 8>);
 static_assert(HasCommit<NvsMode::ReadWrite>);
 
 void clear_namespace()
@@ -315,4 +327,123 @@ TEST_CASE("nvs: two writers opened at once see each other's writes", "[nvs]")
                              first.read<8>("second_str", "fallback").c_str());
     TEST_ASSERT_EQUAL_STRING("two",
                              second.read<8>("second_str", "fallback").c_str());
+}
+
+// --- Optional scalar reads --------------------------------------------------
+
+TEST_CASE("nvs: read_opt returns stored scalar values", "[nvs]")
+{
+    clear_namespace();
+    Nvs<NvsMode::ReadWrite> nvs{kNamespace};
+    nvs.write("u8", std::uint8_t{0xA5U});
+    nvs.write("u16", std::uint16_t{0xBEEFU});
+    nvs.write("u32", std::uint32_t{0xDEADBEEFU});
+    nvs.write("i8", std::int8_t{-42});
+    nvs.write("i16", std::int16_t{-12345});
+    nvs.write("i32", std::int32_t{-123456789});
+    nvs.write("f", -12.5F);
+    nvs.write("true", true);
+    nvs.write("false", false);
+
+    const auto u8 = nvs.read_opt<std::uint8_t>("u8");
+    const auto u16 = nvs.read_opt<std::uint16_t>("u16");
+    const auto u32 = nvs.read_opt<std::uint32_t>("u32");
+    const auto i8 = nvs.read_opt<std::int8_t>("i8");
+    const auto i16 = nvs.read_opt<std::int16_t>("i16");
+    const auto i32 = nvs.read_opt<std::int32_t>("i32");
+    const auto f = nvs.read_opt<float>("f");
+    const auto b_true = nvs.read_opt<bool>("true");
+    const auto b_false = nvs.read_opt<bool>("false");
+
+    TEST_ASSERT_TRUE(u8.has_value());
+    TEST_ASSERT_TRUE(u16.has_value());
+    TEST_ASSERT_TRUE(u32.has_value());
+    TEST_ASSERT_TRUE(i8.has_value());
+    TEST_ASSERT_TRUE(i16.has_value());
+    TEST_ASSERT_TRUE(i32.has_value());
+    TEST_ASSERT_TRUE(f.has_value());
+    TEST_ASSERT_TRUE(b_true.has_value());
+    TEST_ASSERT_TRUE(b_false.has_value());
+
+    TEST_ASSERT_EQUAL_HEX8(0xA5U, u8.value_or(0));
+    TEST_ASSERT_EQUAL_HEX16(0xBEEFU, u16.value_or(0));
+    TEST_ASSERT_EQUAL_HEX32(0xDEADBEEFU, u32.value_or(0));
+    TEST_ASSERT_EQUAL_INT8(-42, i8.value_or(0));
+    TEST_ASSERT_EQUAL_INT16(-12345, i16.value_or(0));
+    TEST_ASSERT_EQUAL_INT32(-123456789, i32.value_or(0));
+    TEST_ASSERT_EQUAL_FLOAT(-12.5F, f.value_or(0.0F));
+    TEST_ASSERT_TRUE(b_true.value_or(false));
+    TEST_ASSERT_FALSE(b_false.value_or(true));
+}
+
+TEST_CASE("nvs: read_opt returns nullopt for missing scalars", "[nvs]")
+{
+    clear_namespace();
+    Nvs<NvsMode::ReadWrite> nvs{kNamespace};
+    TEST_ASSERT_FALSE(nvs.read_opt<std::uint8_t>("absent").has_value());
+    TEST_ASSERT_FALSE(nvs.read_opt<std::uint16_t>("absent").has_value());
+    TEST_ASSERT_FALSE(nvs.read_opt<std::uint32_t>("absent").has_value());
+    TEST_ASSERT_FALSE(nvs.read_opt<std::int8_t>("absent").has_value());
+    TEST_ASSERT_FALSE(nvs.read_opt<std::int16_t>("absent").has_value());
+    TEST_ASSERT_FALSE(nvs.read_opt<std::int32_t>("absent").has_value());
+    TEST_ASSERT_FALSE(nvs.read_opt<float>("absent").has_value());
+    TEST_ASSERT_FALSE(nvs.read_opt<bool>("absent").has_value());
+}
+
+// --- Blobs ------------------------------------------------------------------
+
+TEST_CASE("nvs: blob write and read round trip", "[nvs]")
+{
+    clear_namespace();
+    Nvs<NvsMode::ReadWrite> nvs{kNamespace};
+    static_vector<std::byte, 8> value;
+    value.push_back(std::byte{0x01});
+    value.push_back(std::byte{0x7F});
+    value.push_back(std::byte{0x80});
+    nvs.write("blob", value);
+
+    const auto read = nvs.read_opt<8>("blob");
+    TEST_ASSERT_TRUE(read.has_value());
+    TEST_ASSERT_EQUAL_UINT(3, read->size());
+    TEST_ASSERT_EQUAL_HEX8(0x01, std::to_integer<std::uint8_t>((*read)[0]));
+    TEST_ASSERT_EQUAL_HEX8(0x7F, std::to_integer<std::uint8_t>((*read)[1]));
+    TEST_ASSERT_EQUAL_HEX8(0x80, std::to_integer<std::uint8_t>((*read)[2]));
+}
+
+TEST_CASE("nvs: a blob at maximum capacity round trips", "[nvs]")
+{
+    clear_namespace();
+    Nvs<NvsMode::ReadWrite> nvs{kNamespace};
+    static_vector<std::byte, 4> value;
+    for (std::uint8_t i = 0; i < 4; ++i) {
+        value.push_back(std::byte{i});
+    }
+    nvs.write("full", value);
+
+    const auto read = nvs.read_opt<4>("full");
+    TEST_ASSERT_TRUE(read.has_value());
+    TEST_ASSERT_EQUAL_UINT(4, read->size());
+    for (std::size_t i = 0; i < read->size(); ++i) {
+        TEST_ASSERT_EQUAL_HEX8(i, std::to_integer<std::uint8_t>((*read)[i]));
+    }
+}
+
+TEST_CASE("nvs: read_opt returns nullopt for a missing blob", "[nvs]")
+{
+    clear_namespace();
+    Nvs<NvsMode::ReadWrite> nvs{kNamespace};
+    TEST_ASSERT_FALSE(nvs.read_opt<8>("absent_blob").has_value());
+}
+
+TEST_CASE("nvs: an empty blob round trips as an engaged empty vector", "[nvs]")
+{
+    clear_namespace();
+    Nvs<NvsMode::ReadWrite> nvs{kNamespace};
+    static_vector<std::byte, 4> empty;
+    nvs.write("empty_blob", empty);
+
+    const auto read = nvs.read_opt<4>("empty_blob");
+    TEST_ASSERT_TRUE(read.has_value());
+    TEST_ASSERT_TRUE(read->empty());
+    TEST_ASSERT_EQUAL_UINT(0, read->size());
 }
