@@ -1,0 +1,235 @@
+// The DS18B20 1-Wire protocol, independent of any GPIO or RTOS API.
+//
+// `LineLike` is the bit-slot transport and `DelayLike` is the conversion wait,
+// so the Dallas search and scratchpad decoding can be driven by a fake in host
+// tests and by the real GPIO in the wrapper. The algorithm is the Dallas/Maxim
+// search (AN187) with 1-based bit numbers: bit 1 is the first bit written,
+// which keeps the initial `last_discrepancy == 0` distinct from a real
+// position.
+#pragma once
+
+#include <array>
+
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <optional>
+
+#include "espidfcpp/ds18b20.hpp"
+
+namespace thermo::espidfcpp::detail {
+
+template<typename Line>
+concept LineLike = requires(Line& line) {
+    { line.reset() } noexcept -> std::same_as<bool>;
+    { line.write_bit(bool{}) } noexcept -> std::same_as<void>;
+    { line.read_bit() } noexcept -> std::same_as<bool>;
+};
+
+template<typename Delay>
+concept DelayLike = requires(Delay& delay) {
+    { delay.delay_ms(std::uint32_t{}) } noexcept -> std::same_as<void>;
+};
+
+// Dallas/Maxim CRC8, reflected polynomial 0x8C.
+[[nodiscard]] constexpr std::uint8_t crc8(const std::uint8_t* data,
+                                          std::size_t len) noexcept
+{
+    std::uint8_t crc = 0;
+    for (std::size_t i = 0; i < len; ++i) {
+        std::uint8_t in = data[i];
+        for (int bit = 0; bit < 8; ++bit) {
+            const std::uint8_t mix =
+                static_cast<std::uint8_t>((crc ^ in) & 0x01);
+            crc = static_cast<std::uint8_t>(crc >> 1U);
+            if (mix != 0) {
+                crc = static_cast<std::uint8_t>(crc ^ 0x8C);
+            }
+            in = static_cast<std::uint8_t>(in >> 1U);
+        }
+    }
+    return crc;
+}
+
+template<LineLike Line, DelayLike Delay>
+class Ds18b20Protocol {
+  public:
+    Ds18b20Protocol(Line& line, Delay& delay) noexcept
+        : line_(line), delay_(delay)
+    {
+    }
+
+    // Discovers the DS18B20s, converts once for the whole bus, and reads each
+    // scratchpad. An empty bus returns nothing and does neither of the latter.
+    [[nodiscard]] Ds18b20Readings read() noexcept
+    {
+        Ds18b20Readings readings;
+        discover(readings);
+        if (readings.empty()) {
+            return readings;
+        }
+
+        if (!line_.reset()) {
+            // Presence vanished between discovery and conversion: report the
+            // IDs with empty temperatures instead of waiting for a conversion
+            // no device accepted.
+            return readings;
+        }
+        write_byte(kSkipRom);
+        write_byte(kConvertT);
+        delay_.delay_ms(kConversionDelayMs);
+
+        for (std::size_t i = 0; i < readings.size(); ++i) {
+            readings[i].temperature_ = read_scratchpad(readings[i].device_id_);
+        }
+        return readings;
+    }
+
+  private:
+    static constexpr std::uint8_t kSearchRom = 0xF0;
+    static constexpr std::uint8_t kSkipRom = 0xCC;
+    static constexpr std::uint8_t kMatchRom = 0x55;
+    static constexpr std::uint8_t kConvertT = 0x44;
+    static constexpr std::uint8_t kReadScratchpad = 0xBE;
+    static constexpr std::uint8_t kFamilyDs18b20 = 0x28;
+    static constexpr std::uint32_t kConversionDelayMs = 750;
+    static constexpr std::size_t kDeviceIdBytes = 8;
+
+    void write_byte(std::uint8_t value) noexcept
+    {
+        for (int bit = 0; bit < 8; ++bit) {
+            line_.write_bit(((value >> bit) & 0x01U) != 0);
+        }
+    }
+
+    [[nodiscard]] std::uint8_t read_byte() noexcept
+    {
+        std::uint8_t value = 0;
+        for (int bit = 0; bit < 8; ++bit) {
+            if (line_.read_bit()) {
+                value = static_cast<std::uint8_t>(value | (1U << bit));
+            }
+        }
+        return value;
+    }
+
+    // Walks the full Dallas search space. Only family-0x28 ROMs with a valid
+    // CRC are retained; a bad ROM does not stop the walk, so a later valid
+    // device is still found.
+    void discover(Ds18b20Readings& readings) noexcept
+    {
+        std::uint8_t rom[kDeviceIdBytes] = {};
+        int last_discrepancy = 0;
+
+        for (;;) {
+            if (!line_.reset()) {
+                return;
+            }
+            write_byte(kSearchRom);
+
+            int last_zero = 0;
+            int bit_number = 1;
+            std::size_t byte_number = 0;
+            std::uint8_t mask = 1;
+            bool present = true;
+
+            while (byte_number < kDeviceIdBytes) {
+                const bool id_bit = line_.read_bit();
+                const bool complement_bit = line_.read_bit();
+
+                if (id_bit && complement_bit) {
+                    // No device drives the bus: the search is over.
+                    present = false;
+                    break;
+                }
+
+                bool direction = false;
+                if (id_bit != complement_bit) {
+                    // All devices agree on this bit.
+                    direction = id_bit;
+                } else {
+                    // A branch point. Follow the previously stored ROM below
+                    // the last discrepancy, and flip it exactly at the last
+                    // discrepancy. A zero picked here, including one copied
+                    // from the stored ROM, is the next discrepancy to flip.
+                    if (bit_number < last_discrepancy) {
+                        direction = (rom[byte_number] & mask) != 0;
+                    } else {
+                        direction = (bit_number == last_discrepancy);
+                    }
+                    if (!direction) {
+                        last_zero = bit_number;
+                    }
+                }
+
+                if (direction) {
+                    rom[byte_number] =
+                        static_cast<std::uint8_t>(rom[byte_number] | mask);
+                } else {
+                    rom[byte_number] = static_cast<std::uint8_t>(
+                        rom[byte_number] & static_cast<std::uint8_t>(~mask));
+                }
+                line_.write_bit(direction);
+
+                ++bit_number;
+                mask = static_cast<std::uint8_t>(mask << 1U);
+                if (mask == 0) {
+                    ++byte_number;
+                    mask = 1;
+                }
+            }
+
+            if (!present) {
+                return;
+            }
+
+            last_discrepancy = last_zero;
+
+            if (rom[0] == kFamilyDs18b20 && crc8(rom, 7) == rom[7]) {
+                DeviceId id{};
+                for (std::size_t i = 0; i < id.size(); ++i) {
+                    id[i] = static_cast<std::byte>(rom[i]);
+                }
+                readings.push_back({id, std::nullopt});
+            }
+
+            if (last_discrepancy == 0) {
+                return;
+            }
+        }
+    }
+
+    [[nodiscard]] std::optional<utility::CentiCelsius> read_scratchpad(
+        DeviceId const& id) noexcept
+    {
+        if (!line_.reset()) {
+            return std::nullopt;
+        }
+        write_byte(kMatchRom);
+        for (std::byte const byte : id) {
+            write_byte(std::to_integer<std::uint8_t>(byte));
+        }
+        write_byte(kReadScratchpad);
+
+        std::uint8_t scratchpad[9] = {};
+        for (std::uint8_t& byte : scratchpad) {
+            byte = read_byte();
+        }
+        if (crc8(scratchpad, 8) != scratchpad[8]) {
+            return std::nullopt;
+        }
+
+        const std::int16_t raw = static_cast<std::int16_t>(
+            (static_cast<std::uint16_t>(scratchpad[1]) << 8U) | scratchpad[0]);
+        // Default 12-bit resolution: 1/16 degC per LSB, so the centidegree
+        // value is raw * 100 / 16. Do the arithmetic in `int` before narrowing;
+        // negative values truncate toward zero.
+        const int centi = static_cast<int>(raw) * 100 / 16;
+        return utility::CentiCelsius{static_cast<std::int16_t>(centi)};
+    }
+
+    Line& line_;
+    Delay& delay_;
+};
+
+}  // namespace thermo::espidfcpp::detail

@@ -1,0 +1,71 @@
+// DS18B20 1-Wire thermometer driver.
+//
+// The public surface is DS18B20-specific on purpose: a future generic
+// multi-sensor bus can add its own type later without this one guessing its
+// shape. Construction only remembers the pin. Call `init()` once before
+// `read()`; reading before a successful `init()` is a contract violation.
+//
+// The bus is limited to the externally powered, 12-bit default-resolution
+// devices the reference board uses. More than `kMaxDs18b20Devices` on the wire
+// is a wiring fault and aborts through the fixed-capacity result.
+#pragma once
+
+#include <array>
+#include <optional>
+
+#include <cstddef>
+
+#include "espidfcpp/gpio.hpp"
+#include "hal/ds18b20_types.hpp"
+#include "utility/static_vector.hpp"
+#include "utility/temperature.hpp"
+
+namespace thermo::espidfcpp {
+
+// The shared system capacity: the same three sensors the HAL vocabulary and
+// `logic::limits` allow.
+inline constexpr std::size_t kMaxDs18b20Devices = hal::kMaxSensors;
+
+// A DS18B20 ROM ID in on-wire order: family byte at index 0, ROM CRC at index
+// 7.
+using DeviceId = std::array<std::byte, 8>;
+
+// One discovered device and its temperature. A missing or unreadable
+// scratchpad leaves the temperature empty.
+struct TemperatureSensorReading {
+    DeviceId device_id_{};
+    std::optional<utility::CentiCelsius> temperature_;
+};
+
+// Discovery order is the Dallas search order, not a sorted or stable order.
+using Ds18b20Readings =
+    utility::static_vector<TemperatureSensorReading, kMaxDs18b20Devices>;
+
+// A bit-banged DS18B20 bus on one open-drain GPIO. Not thread-safe: callers
+// must serialize access. Non-copyable and non-movable, so a pin cannot be
+// silently duplicated.
+class Ds18b20 {
+  public:
+    // `gpio` is the 1-Wire data pin. Does not touch hardware.
+    explicit Ds18b20(Gpio gpio) noexcept;
+
+    Ds18b20(Ds18b20 const&) = delete;
+    ~Ds18b20() noexcept;
+    Ds18b20& operator=(Ds18b20 const&) = delete;
+
+    // Configures the pin as an open-drain input/output with the internal
+    // pull-up enabled and releases the line high. A driver failure aborts
+    // through ESP_ERROR_CHECK. `initialized_` becomes true only on success.
+    void init() noexcept;
+
+    // Discovers every DS18B20 on the bus, runs one bus-wide conversion, waits
+    // for it, and reads each device's scratchpad. A device that stops
+    // responding or whose scratchpad CRC is bad yields an empty temperature.
+    Ds18b20Readings read() noexcept;
+
+  private:
+    Gpio gpio_;
+    bool initialized_ = false;
+};
+
+}  // namespace thermo::espidfcpp
