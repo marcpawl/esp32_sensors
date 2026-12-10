@@ -3,6 +3,9 @@
 `components/logic/` holds `liblogic` and its test-case library. Root guidance is
 in `../AGENTS.md`; layering rules are in the `platform_layers` skill.
 
+liblogic are the components that make up the business rules for
+the application.
+
 ## Layout
 
 - `liblogic/` — the component: public headers in `liblogic/include/logic/`,
