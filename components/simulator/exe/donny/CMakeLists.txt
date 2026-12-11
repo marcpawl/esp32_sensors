@@ -63,15 +63,8 @@ list(APPEND EXTRA_COMPONENT_DIRS
 # Without this the `linux` target also tries to build chip-specific components
 # such as esp_driver_ana_cmpr, which have no linux implementation and fail to
 # resolve. `hal_stub`, `liblogic`, and `libsimulator` are listed explicitly
-# because they are requirements of `main`; `hal_board` is deliberately excluded
-# (the two HAL implementations are mutually exclusive, and the GPIO-backed
-# drivers are not linkable on linux).
+# because they are requirements of `main`.
 set(COMPONENTS main hal_stub liblogic libsimulator)
-
-# This project links `hal_stub`. `hal_board` exposes the same headers and
-# defines the same symbols, so exclude it to keep exactly one implementation in
-# view. Must be set before project().
-set(EXCLUDE_COMPONENTS hal_board)
 
 # GCC's static analyzer for this repository's C++ code only; the module
 # explains why ESP-IDF and vendored components are excluded.

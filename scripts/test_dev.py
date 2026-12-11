@@ -3772,10 +3772,12 @@ class PlatformLayerOrderTests(unittest.TestCase):
     def test_hal_common_is_ordered_before_the_other_hal_components(self):
         common = self._path("components/hal/hal_common/include/hal/gpio.hpp")
         stub = self._path("components/hal/hal_stub/board_stub.cpp")
-        board = self._path("components/hal/hal_board/board.cpp")
+        hwsim = self._path(
+            "components/hal/hal_hwsim/src/wifi_driver_hwsim.cpp"
+        )
         self.assertEqual(
-            dev._ordered_by_layer([board, stub, common]),
-            [common, board, stub],
+            dev._ordered_by_layer([hwsim, stub, common]),
+            [common, stub, hwsim],
         )
 
     def test_hwsim_backend_precedes_its_application(self):
@@ -8581,7 +8583,7 @@ class HalComponentCoverageTests(unittest.TestCase):
     every move or, worse, keep passing while the move broke the gates.
     """
 
-    HAL_COMPONENTS = ("hal_common", "hal_board", "hal_stub")
+    HAL_COMPONENTS = ("hal_common", "hal_stub")
 
     # Directories that never hold a component of ours: the vendored trees
     # (copied verbatim from upstream), the git metadata, and the IDE state.

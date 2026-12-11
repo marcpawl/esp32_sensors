@@ -53,7 +53,6 @@ set(EXTRA_COMPONENT_DIRS
 # esp_driver_ana_cmpr, which have no linux implementation.
 set(COMPONENTS main hal_stub libutilitytestcases libespidfcpptestcases
     liblogictestcases libsimulatortestcases)
-set(EXCLUDE_COMPONENTS hal_board)
 
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/gcc-analyzer.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/../../cmake/ubsan.cmake")

@@ -33,9 +33,8 @@ set(EXTRA_COMPONENT_DIRS
 )
 
 # `hal_stub` supplies the esp_timer symbols on this target and `esp_timer_tests`
-# the cases. The linux target must not try to build the chip-only `hal_board`.
+# the cases.
 set(COMPONENTS main esp_timer_tests hal_stub)
-set(EXCLUDE_COMPONENTS hal_board)
 
 # GCC's static analyzer for this repository's C++ code only; the module
 # explains why ESP-IDF and vendored components are excluded.

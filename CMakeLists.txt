@@ -7,7 +7,7 @@ cmake_minimum_required(VERSION 3.22)
 # Each subproject is a standalone ESP-IDF project with its own `CMakeLists.txt`,
 # `sdkconfig.defaults`, and build directory inside its own folder:
 #
-#   mcgowan/         ESP32-S3 firmware (hal_board)   -> mcgowan/build_esp32s3/mcgowan.bin
+#   mcgowan/         ESP32-S3 firmware               -> mcgowan/build_esp32s3/mcgowan.bin
 #   components/hal/tests/test-hal-stub/
 #                    host tests for components/hal/hal_stub, `linux`
 #                                             -> .../test-hal-stub/build_linux/
