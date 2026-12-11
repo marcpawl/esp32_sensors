@@ -1,10 +1,9 @@
 // Shared, implementation-free types for deep-sleep wake reporting (§3.8).
 //
 // This header is the *single* definition of the wake-cause vocabulary used by
-// both board implementations:
+// `BoardStub` and the `BoardLike` contract:
 //
-//   - `hal_board` — reports ESP-IDF's wake-cause bitmap.
-//   - `hal_stub`  — reports the wake cause a host test asked for.
+//   - `hal_stub` — reports the wake cause a host test asked for.
 //
 // Deep sleep itself is provided by `thermo::espidfcpp::deep_sleep()`; the board
 // only reports why the last wake happened. The vocabulary lives here, in
@@ -28,9 +27,9 @@ namespace thermo::hal {
 // A wake source, named by its *bit position* in the wake-cause bitmap rather
 // than by a bit mask, because that is how ESP-IDF models it
 // (`esp_sleep_get_wakeup_causes()` returns `BIT(ESP_SLEEP_WAKEUP_*)`). The
-// values therefore match `esp_sleep_source_t` exactly, so `hal_board` can pass
-// ESP-IDF's bitmap straight through; `board.cpp` asserts that they still line
-// up. Only the sources this firmware can actually wake from are listed.
+// values therefore match `esp_sleep_source_t` exactly, so an ESP-IDF
+// wake-cause bitmap can be compared without translation. Only the sources this
+// firmware can actually wake from are listed.
 enum class WakeCause : std::uint8_t {
     // The reset was not caused by a wake from sleep (i.e. a cold boot). This
     // is what `esp_sleep_get_wakeup_causes()` reports while running normally.

@@ -1,20 +1,16 @@
-// Shared, implementation-free types for the aggregate Board — the
-// board-wide operations shared by both board implementations.
+// Shared, implementation-free types for the aggregate board — the
+// board-wide operations exposed to callers.
 //
 // This header is the *single* definition of the board's vocabulary — the
-// `BoardPins` description and the `BoardLike` concept — used by both board
-// implementations:
+// `BoardPins` description and the `BoardLike` concept:
 //
-//   - `hal_board` — real, GPIO-backed board operations.
-//   - `hal_stub`  — deterministic, pin-free board operations used by the host
-//     tests.
+//   - `hal_stub::BoardStub` — deterministic, pin-free board operations used by
+//     the host tests.
 //
-// Each implementation provides its own aggregate-board header
-// (`hal_board/board.hpp` or `hal_stub/board_stub.hpp`) that includes this
-// header and adds the concrete class, so there is exactly one definition of
-// the shared contract and the two implementations cannot drift. (A project
-// still links exactly one of `hal_board` / `hal_stub`, but both
-// `REQUIRES hal_common`.)
+// `hal_stub/board_stub.hpp` includes this header and adds the concrete class,
+// so the shared contract has exactly one definition. The firmware's board is
+// `logic::Board`, which owns the `espidfcpp` devices directly; it is not a HAL
+// implementation.
 //
 // The board is a convenience aggregate for board-wide operations: it owns no
 // peripheral driver after the 1-Wire bus moved to `libespidfcpp`. It reports
@@ -42,8 +38,8 @@ namespace thermo::hal {
 // keeps `create()` readable and lets a caller document the wiring in one place.
 //
 // The GPIO defaults are the real development-board pin map (§2.4, defined in
-// `hal/pin_map.hpp`), so a caller on the reference hardware can build a board
-// with `Board::create(BoardPins{})` and only override what differs (e.g. in
+// `hal/pin_map.hpp`), so a caller can build a board with
+// `BoardStub::create(BoardPins{})` and only override what differs (e.g. in
 // tests, where the pins are ignored).
 struct BoardPins {
     // Plain (user) switch input pin. The reference board has no dedicated
@@ -59,8 +55,8 @@ struct BoardPins {
 };
 
 // Concept: a board type that provides the board-wide operations, plus an
-// `init_all()`. Both implementations satisfy it, so a project can
-// `static_assert` which implementation it linked in.
+// `init_all()`. `BoardStub` satisfies it, and a test double can too, so a
+// caller can `static_assert` what it was given.
 //
 // Wake-cause reporting (§3.8) is part of the contract: the board reports why
 // the last wake happened (`sleep_get_wakeup_causes()`). Entering deep sleep is

@@ -69,7 +69,8 @@ list item:
 ```markdown
 ### `mcgowan/`
 
-The ESP32-S3 firmware. It links `hal_board` and produces `mcgowan.bin`.
+The ESP32-S3 firmware. It links `liblogic`, `libespidfcpp`, and `libutility`,
+and produces `mcgowan.bin`.
 
 ### `components/simulator/exe/donny/`
 

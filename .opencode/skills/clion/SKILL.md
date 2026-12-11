@@ -46,9 +46,9 @@ database CLion can use.
 
 The profiles coexist because the projects share sources (`mcgowan/src` is
 compiled by the firmware and the host suites; `components/*` by all of them)
-and need different defines and include paths — notably `hal_board` (Xtensa)
-versus `hal_stub` (host/linux). The active profile is chosen by the run
-configuration's `CONFIG_NAME`.
+and need different defines and include paths — notably the chip-only ESP-IDF
+drivers (Xtensa) versus the `hal_stub` host fakes (`linux`). The active profile
+is chosen by the run configuration's `CONFIG_NAME`.
 
 > **Verified reality (2026-10-27): the profiles do not deliver a code model.**
 > `GENERATION_DIR` sets only the *build* directory; the *source* directory is
@@ -74,9 +74,10 @@ The CMake profiles do not provide a code model. For hover documentation,
 
 1. Run `./scripts/dev.py build` so every subproject has a compile database.
 2. Run `./scripts/dev.py clion-compdb`. It merges the subproject databases
-   into `.clion/compile_commands.json` (git-ignored). The firmware and board
-   databases come first, so a source built for both targets keeps the ESP-IDF
-   include paths; host-only files keep their `linux` flags.
+   into `.clion/compile_commands.json` (git-ignored). The firmware database
+   comes first, then the other chip projects, so a source built for both
+   targets keeps the ESP-IDF include paths; host-only files keep their `linux`
+   flags.
 3. In CLion select *Remote Connections → ssh*. Use
    `ssh -p 2222 dev@localhost` with project directory
    `/project/.clion/compile_commands.json`, then choose *Open Project*.

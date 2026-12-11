@@ -22,7 +22,7 @@ The hardware-abstraction layer (layers 1 and 2 below) is documented in
 |---|---|---|
 | 0 (lowest) | `libutility` | `libutilitytestcases` |
 | 1 | `hal_common` | `test-hal-common` |
-| 2 | `hal_board`, `hal_stub`, `hal_hwsim` | `test-hal-stub` |
+| 2 | `hal_stub`, `hal_hwsim` | `test-hal-stub` |
 | 3 | `libespidfcpp` | `libespidfcpptestcases` |
 | 4 | `liblogic` | `liblogictestcases` |
 | 5 | `libsimulator` | `libsimulatortestcases` |
@@ -34,10 +34,9 @@ The hardware-abstraction layer (layers 1 and 2 below) is documented in
 
 `hal_common` is header-only.
 
-`hal_board` is the GPIO-backed implementation (ESP32-S3);
-
-`hal_stub` is the pin-free implementation (`linux`). `hal_hwsim` is the
-opt-in Linux WiFi backend that replaces only its driver source.
+`hal_stub` is the pin-free implementation (`linux`) for host tests, the
+simulator, and the host-side ESP-IDF fakes. `hal_hwsim` is the opt-in Linux
+WiFi backend that replaces only its driver source.
 
 `libespidfcpp` provides C++ wrappers around esp-idf code, to make usage less
 error prone.
@@ -62,21 +61,24 @@ registered cases in platform-layer order.
 - Layer N may require layers `< N`, never `> N`.
 - Never include a higher layer's header, even a header-only one.
 - A higher layer may freely use the lower layers: `liblogic` uses the
-  `hal_common` vocabulary, and `mcgowan` links `hal_board` and `liblogic`.
+  `hal_common` vocabulary, and `mcgowan` links `liblogic`, `libespidfcpp`, and
+  `libutility`. The firmware links no HAL implementation; `hal_stub` is
+  host-only.
 - third_part may be used by any layer.
 
 ## Platform rules
 
 | Target | May link | Must not link |
 |---|---|---|
-| ESP32-S3 (`mcgowan`, `test-esp_timer-board`, `unit-tests-esp32`) | `hal_board` | `hal_stub` |
-| `linux` (`test-hal-common`, `test-hal-stub`, `donny`, `unit-tests-linux`) | `hal_stub` | `hal_board` |
-| `linux` opt-in (`wifi_hwsim`) | `hal_stub`, `hal_hwsim` | `hal_board` |
-| Platform-neutral components (`libutility`, `hal_common`, `libespidfcpp`, `liblogic`) | neither | both |
+| ESP32-S3 (`mcgowan`, `test-esp_timer-board`, `unit-tests-esp32`) | no HAL implementation | `hal_stub`, `hal_hwsim` |
+| `linux` (`test-hal-common`, `test-hal-stub`, `donny`, `unit-tests-linux`) | `hal_stub` | `hal_hwsim` |
+| `linux` opt-in (`wifi_hwsim`) | `hal_stub`, `hal_hwsim` | — |
+| Platform-neutral components (`libutility`, `hal_common`, `libespidfcpp`, `liblogic`) | `hal_stub` on `linux` only | `hal_hwsim` |
 
 `libespidfcpp` and `liblogic` build for both the chip and the host. They must
-not name either HAL implementation except for `libespidfcpp`'s Linux driver
-substitution (`hal_stub`, or `hal_hwsim` for the opt-in radio project).
+not name a concrete board implementation; they may require `hal_stub` on
+`linux` for the mirrored ESP-IDF headers and GPIO mock, and `libespidfcpp`
+may require `hal_hwsim` there in the opt-in radio project.
 `liblogic` uses the `hal_common` vocabulary for shared types and `espidfcpp`
 wrappers for GPIO-backed devices:
 `logic::Board` owns the LEDs, `LedTask` drives that concrete board on both
@@ -93,12 +95,11 @@ the lowest layer to the highest.
 
 1. `libutility`
 2. `hal_common`
-3. `hal_board`
-4. `hal_stub`
-5. `hal_hwsim`
-6. `libespidfcpp`
-7. `liblogic`
-8. `libsimulator`
+3. `hal_stub`
+4. `hal_hwsim`
+5. `libespidfcpp`
+6. `liblogic`
+7. `libsimulator`
 
 **Test projects:**
 
@@ -137,13 +138,12 @@ test projects need an entry there so their place stays pinned.
 |---|---|
 | `libutility` | none |
 | `hal_common` | ESP-IDF `esp_common` only |
-| `hal_board` | `hal_common` |
 | `hal_stub` | `hal_common` |
 | `hal_hwsim` | `hal_stub` for the mirrored WiFi headers |
-| `libespidfcpp` | `libutility`; ESP-IDF `esp_http_server` only; `hal_stub` or `hal_hwsim` on linux for the WiFi driver |
-| `liblogic` | `libespidfcpp`, `libutility`, `hal_common`, `sml` |
+| `libespidfcpp` | `libutility`, `hal_common`; ESP-IDF `esp_http_server` only; `hal_stub` or `hal_hwsim` on `linux` for the GPIO/TSens/SNTP/WiFi mocks |
+| `liblogic` | `libespidfcpp`, `libutility`, `hal_common`, `sml`; privately `hal_stub` on `linux` for the GPIO mock |
 | `libsimulator` | none yet |
-| `mcgowan` | `hal_board`, `liblogic`, `libespidfcpp`, `libutility` |
+| `mcgowan` | `liblogic`, `libespidfcpp`, `libutility` |
 | `donny` | `hal_stub`, `liblogic`, `libespidfcpp`, `libsimulator`, vendored `json` |
 | `wifi_hwsim` | `hal_stub`, `hal_hwsim`, `libespidfcpp` |
 | `libutilitytestcases` | `libutility` |
@@ -159,9 +159,8 @@ Test projects and case libraries may privately link `hal_stub` even when their
 component is platform-neutral: `libespidfcpptestcases` uses the software GPIO
 model on the host, `liblogictestcases` instantiates the stub board, and
 `libsimulatortestcases` reads the restored levels through the software GPIO
-model. This is a test allowance, not a precedent for a component —
-`libespidfcpp` and `liblogic` themselves must never require either
-implementation.
+model. This mirrors the components' target-conditional `linux` dependency, not
+a precedent for shared logic to name a board implementation.
 
 ## Where the rule is enforced
 
@@ -178,8 +177,8 @@ implementation.
   All entries are needed: ESP-IDF scans a component directory one level deep
   (`__project_component_dir` globs `dir/*` and does not descend), so a grouping
   directory is only found when it is named on its own. Each project also sets
-  `EXCLUDE_COMPONENTS` before `project()`: `mcgowan` excludes `hal_stub`; every
-  `linux` project excludes `hal_board`. `hal_common` is never excluded.
+  `EXCLUDE_COMPONENTS` before `project()`: `mcgowan` and
+  `unit-tests-esp32` exclude `hal_stub`; `hal_common` is never excluded.
 - The projects also narrow `set(COMPONENTS ...)` to `main` plus the components
   they actually need: `hal_stub` on `linux`, `libutilitytestcases` and
   `libespidfcpptestcases` in the consolidated drivers, and the original
@@ -213,8 +212,10 @@ implementation.
    dependency. A template parameter constrained by a `hal_common` concept is
    the usual answer — see `thermo::logic::LedTask<Board>`.
 3. Never make `libespidfcpp`, `liblogic`, or `libsimulator` depend on
-   `hal_board` or `hal_stub`; that breaks one of the two builds. `libsimulator`
-   must not be built for the chip at all.
+   `hal_hwsim`, and do not let them name a concrete board implementation:
+   `hal_stub` may appear only as the target-conditional `linux` dependency that
+   supplies the GPIO and ESP-IDF fakes. `libsimulator` must not be built for
+   the chip at all.
 4. Before moving an existing class to another component, check what it depends
    on and what depends on it. If a dependency would have to move too, ask the
    user before starting: dependencies may need to move in their own steps

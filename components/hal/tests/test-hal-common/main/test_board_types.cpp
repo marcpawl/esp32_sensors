@@ -1,9 +1,8 @@
 // Tests for the board HAL vocabulary (`hal/board_types.hpp`).
 //
 // `BoardPins` is the board's wiring description, defaulting to the §2.4 pin
-// map. `BoardLike` is the shared contract both aggregate boards satisfy, and
-// the concrete boards are pinned where they live (`test_hal_board.cpp` for the
-// stub, the firmware build for `hal_board`). What a bare
+// map. `BoardLike` is the shared contract `BoardStub` satisfies, and its
+// concrete behavior is pinned in `test_board_stub.cpp`. What a bare
 // `static_assert(BoardLike<BoardStub>)` cannot prove is that the concept
 // *rejects* a board missing a piece: a concept that is too loose compiles
 // happily until the first caller relies on the missing member, and then fails
@@ -52,8 +51,8 @@ struct CompleteBoard : BoardDeviceSet {
 
 // --- BoardPins defaults -----------------------------------------------------
 
-TEST_CASE("hal board types: BoardPins defaults to the board pin map (§2.4)",
-          "[hal_board_types]")
+TEST_CASE("board types: BoardPins defaults to the board pin map (§2.4)",
+          "[board_types]")
 {
     // The default wiring comes from `hal/pin_map.hpp`, so a board can be built
     // on the reference hardware without repeating the numbers.
@@ -67,15 +66,14 @@ TEST_CASE("hal board types: BoardPins defaults to the board pin map (§2.4)",
 
 // --- The concept accepts a complete board ----------------------------------
 
-TEST_CASE("hal board types: a complete board models BoardLike",
-          "[hal_board_types]")
+TEST_CASE("board types: a complete board models BoardLike", "[board_types]")
 {
     static_assert(BoardLike<CompleteBoard>);
     TEST_PASS();
 }
 
-TEST_CASE("hal board types: BoardLike rejects a board without create()",
-          "[hal_board_types]")
+TEST_CASE("board types: BoardLike rejects a board without create()",
+          "[board_types]")
 {
     static_assert(!BoardLike<BoardDeviceSet>);
     TEST_PASS();
@@ -83,7 +81,7 @@ TEST_CASE("hal board types: BoardLike rejects a board without create()",
 
 // --- ...and rejects a type that is not a board -----------------------------
 
-TEST_CASE("hal board types: BoardLike rejects a non-board", "[hal_board_types]")
+TEST_CASE("board types: BoardLike rejects a non-board", "[board_types]")
 {
     static_assert(!BoardLike<NotABoard>);
     // A non-class cannot be a board.

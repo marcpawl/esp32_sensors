@@ -1,18 +1,13 @@
-// Hardware abstraction: the aggregate `BoardStub`, deterministic, pin-free stub
-// for the host tests.
+// Hardware abstraction: the aggregate `BoardStub`, deterministic, pin-free
+// board for the host tests.
 //
 // The shared board vocabulary (`BoardPins`, `BoardLike`) lives in the
 // header-only `hal_common` component (`hal/board_types.hpp`); this header adds
-// the concrete `BoardStub` class. `hal_board` provides its own `Board` with the
-// same shape (inline `create()` factory, `init_all()`, and board-wide
-// operations).
+// the concrete `BoardStub` class.
 //
-// The stub's class is deliberately named `BoardStub` rather than `Board`: the
-// two HAL implementations are mutually exclusive, so giving the stub its own
-// name lets a project name the implementation it actually linked instead of
-// relying on which aggregate-board header happened to be on the include path.
-// Code that must work with either takes the `hal::BoardLike` template
-// parameter.
+// `BoardStub` is deliberately named rather than `Board` so code names the
+// board it actually has; callers that must work with any `BoardLike` take the
+// concept as a template parameter.
 //
 // The board owns no peripheral driver after the 1-Wire bus moved to
 // `libespidfcpp`. Wake-cause reporting (§3.8) is stubbed deterministically:
@@ -49,8 +44,8 @@ class BoardStub {
     BoardStub& operator=(BoardStub const&) = delete;
     BoardStub& operator=(BoardStub&&) = delete;
 
-    // Builds a board for the given wiring. Same signature for the hardware and
-    // stub implementations; call init_all() before using the board.
+    // Builds a board for the given wiring; call init_all() before using the
+    // board.
     [[nodiscard]] static BoardStub create(BoardPins pins) noexcept
     {
         return BoardStub(pins);

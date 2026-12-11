@@ -1,6 +1,7 @@
-# This component must never require `hal_board`: the firmware links that
-# concrete board implementation and host/simulator projects link `hal_stub`
-# (see the `EXCLUDE_COMPONENTS` lines in the subproject CMakeLists.txt files).
+# This component must never require a concrete board implementation: host and
+# simulator projects link `hal_stub` for the GPIO mock, while the firmware's
+# GPIO-backed devices call the ESP-IDF GPIO API directly (see the
+# `EXCLUDE_COMPONENTS` lines in the subproject CMakeLists.txt files).
 #
 # The GPIO-backed devices call the ESP-IDF GPIO API directly. On the chip this
 # needs `esp_driver_gpio`; on `linux` that component is empty, so the mock

@@ -73,10 +73,10 @@
   The projects share sources - mcgowan/src is compiled by several linux
   suites, and components/* by all of them - and mcgowan (Xtensa, esp32s3)
   and the others (host, linux) genuinely need different defines and include
-  paths, notably which of hal_board / hal_stub is in view. CLion keeps each
-  profile's resolve configuration separate and switches with the active
-  profile (the run configuration's CONFIG_NAME), which is why every profile
-  must be kept, not merged.
+  paths, notably the chip-only ESP-IDF drivers versus the hal_stub host
+  fakes. CLion keeps each profile's resolve configuration separate and
+  switches with the active profile (the run configuration's CONFIG_NAME),
+  which is why every profile must be kept, not merged.
 
   TOOLCHAIN_NAME is the Dev Container toolchain ("Default", the system
   toolset inside the container); the generator is left unspecified so CLion

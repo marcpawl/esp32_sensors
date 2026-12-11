@@ -71,47 +71,60 @@ configures, and `rg 'EXCLUDE_COMPONENTS hal_board'` returns nothing.
 
 ### 3. Update live prose and source comments
 
-- [ ] `components/hal/AGENTS.md`: remove the `hal_board` row, the
+- [x] `components/hal/AGENTS.md`: remove the `hal_board` row, the
       "exactly one implementation" paragraph, and every claim that a
       hardware counterpart exists. Keep `BoardStub`, `BoardLike`, and
       `sleep_types` documented.
-- [ ] `.opencode/skills/platform_layers/SKILL.md`: update the layer table,
+- [x] `.opencode/skills/platform_layers/SKILL.md`: update the layer table,
       project/implementation table, dependency table, walk order, and prose.
-- [ ] `.opencode/skills/clion/SKILL.md`: replace the `hal_board` example of
+- [x] `.opencode/skills/clion/SKILL.md`: replace the `hal_board` example of
       an Xtensa-only component with one that still exists.
-- [ ] `.opencode/skills/markdown/SKILL.md`: the `mcgowan/` example says it
+- [x] `.opencode/skills/markdown/SKILL.md`: the `mcgowan/` example says it
       links `hal_board`.
-- [ ] `.opencode/skills/cpp-coding-standards/SKILL.md`: replace the
+- [x] `.opencode/skills/cpp-coding-standards/SKILL.md`: replace the
       `hal_board/switch.hpp` include example with a live header.
-- [ ] `components/simulator/AGENTS.md`: reword "`hal_board` cannot link on
+- [x] `components/simulator/AGENTS.md`: reword "`hal_board` cannot link on
       `linux`".
-- [ ] `components/logic/AGENTS.md` and
+- [x] `components/logic/AGENTS.md` and
       `components/logic/liblogic/CMakeLists.txt`: reword comments that use
       `hal_board` as the forbidden dependency.
-- [ ] Source comments in `hal_common` (`board_types.hpp`, `sleep_types.hpp`,
+- [x] Source comments in `hal_common` (`board_types.hpp`, `sleep_types.hpp`,
       `gpio.hpp`) and `hal_stub` (`board_stub.hpp`, `include/hal/gpio.hpp`,
       `CMakeLists.txt`) must describe `BoardStub` as the remaining board
       implementation, not as a mirror of `hal_board`.
-- [ ] Test comments and tags:
-  - `tests/test-hal-stub/main/test_hal_board.cpp`
-  - `tests/test-hal-common/main/test_hal_board_types.cpp`
+- [x] Test comments and tags:
+  - `tests/test-hal-stub/main/test_board_stub.cpp`
+  - `tests/test-hal-common/main/test_board_types.cpp`
   - `tests/test-hal-common/main/test_hal_gpio.cpp`
 
   Rename the `[hal_board]` and `[hal_board_types]` tags to `[board_stub]`
   and `[board_types]` so no stale component name survives.
-- [ ] Do not edit `doc/plans/archive/`.
+- [x] Do not edit `doc/plans/archive/`.
 
 **Done when:** `rg -n 'hal_board' --glob '!doc/plans/**'` returns nothing.
 
 ### 4. Verify
 
-- [ ] Run `./scripts/dev.py self-check`.
-- [ ] Run `./scripts/dev.py qc` (format, build, host tests, spreadsheet
+- [x] Run `./scripts/dev.py self-check`.
+- [x] Run `./scripts/dev.py qc` (format, build, host tests, spreadsheet
       tests, clang-tidy) and fix anything it reports.
-- [ ] Run the grep from bucket 3 one last time.
+- [x] Run the grep from bucket 3 one last time.
 
 **Done when:** `self-check` and `qc` pass, the grep is clean, and
 `git status` holds only intended changes.
 
 ## Deviations
+
+- Renamed `tests/test-hal-stub/main/test_hal_board.cpp` to
+  `test_board_stub.cpp` and `tests/test-hal-common/main/test_hal_board_types.cpp`
+  to `test_board_types.cpp` (with their `CMakeLists.txt` entries and
+  cross-references) so the done-when grep is clean; the plan's tag rename alone
+  would have left the component name in the file names.
+- Removed the remaining live `hal_board` references the plan did not list but
+  the done-when grep covers: `BACKLOG.md`, `.idea/cmake.xml`,
+  `components/logic/tests/liblogictestcases/test_led_runner.cpp`, and the
+  `sleep_types.hpp` / `board_types.hpp` comments that still named the deleted
+  component.
+- Renamed the `TEST_CASE` descriptions from "hal board" to "board stub" /
+  "board types" so the stale name does not survive in test output either.
 
