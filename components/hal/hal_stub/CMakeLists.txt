@@ -1,7 +1,5 @@
 # `hal_stub` supplies the host implementations of the ESP-IDF APIs this
-# repository wraps, plus the deterministic, pin-free `BoardStub`
-# (`hal_stub/board_stub.hpp`); chip builds link the real ESP-IDF drivers
-# instead.
+# repository wraps; chip builds link the real ESP-IDF drivers instead.
 #
 # Deep sleep (§3.8) needs no ESP-IDF dependency here: the stub implements it
 # entirely in software.
@@ -35,7 +33,6 @@ idf_component_register(
         "ntp_stub.cpp"
         "temperature_sensor_stub.cpp"
         ${WIFI_DRIVER_SOURCE}
-        "board_stub.cpp"
         "deep_sleep_stub.cpp"
     INCLUDE_DIRS
         "include"
@@ -62,7 +59,6 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/esp_wifi.h"
     "include/esp_wifi_default.h"
     "include/hal/gpio.hpp"
-    "include/hal_stub/board_stub.hpp"
     "include/hal_stub/esp_wifi_stub.hpp"
     "include/hal_stub/ntp_stub.hpp"
     "include/hal_stub/temperature_sensor_stub.hpp"
