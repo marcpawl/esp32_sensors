@@ -1,10 +1,10 @@
 // Interactive console task for host-side emulated applications.
 //
-// A host emulator runs the pin-free `hal_stub` board, so nothing ever changes
+// A host emulator runs the simulated board, so nothing ever changes
 // the hardware: a test driver has to. This task gives it a channel.
 // Each line read from stdin is a JSON document describing the *board's state*;
-// the task applies it to the `BoardStub`, then writes the resulting state back
-// as a single line of JSON.
+// the task applies it to the `BoardSimulator`, then writes the resulting state
+// back as a single line of JSON.
 //
 // Round-tripping is idempotent: feeding the task's own output back in changes
 // nothing and produces byte-identical output. That is what makes the driver's
@@ -57,7 +57,7 @@ class ConsoleRunner {
     BoardSimulator& board_;
 };
 
-/** FreeRTOS task that runs a `ConsoleRunner` against the stub board.
+/** FreeRTOS task that runs a `ConsoleRunner` against the simulated board.
  *
  * Started before the `Application` is constructed, so a driver can already
  * change the board while the application boots.

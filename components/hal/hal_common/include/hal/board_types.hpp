@@ -1,23 +1,3 @@
-// Shared, implementation-free types for the aggregate board — the
-// board-wide operations exposed to callers.
-//
-// This header is the *single* definition of the board's vocabulary — the
-// `BoardPins` description and the `BoardLike` concept:
-//
-//   - `hal_stub::BoardStub` — deterministic, pin-free board operations used by
-//     the host tests.
-//
-// `hal_stub/board_stub.hpp` includes this header and adds the concrete class,
-// so the shared contract has exactly one definition. The firmware's board is
-// `logic::Board`, which owns the `espidfcpp` devices directly; it is not a HAL
-// implementation.
-//
-// The board is a convenience aggregate for board-wide operations: it owns no
-// peripheral driver after the 1-Wire bus moved to `libespidfcpp`. It reports
-// why the last wake happened (a board-wide property, not a peripheral) and
-// keeps the `init_all()` hook. Deep sleep is provided by
-// `thermo::espidfcpp::deep_sleep()` instead of the board; the semantics of
-// each device live in that device's own driver.
 #pragma once
 
 // NOLINTBEGIN
@@ -53,21 +33,5 @@ struct BoardPins {
     Gpio config_switch = pins::kConfig;
     Gpio run_switch = pins::kRun;
 };
-
-// Concept: a board type that provides the board-wide operations, plus an
-// `init_all()`. `BoardStub` satisfies it, and a test double can too, so a
-// caller can `static_assert` what it was given.
-//
-// Wake-cause reporting (§3.8) is part of the contract: the board reports why
-// the last wake happened (`sleep_get_wakeup_causes()`). Entering deep sleep is
-// provided by `thermo::espidfcpp::deep_sleep()` instead of the board. See
-// `hal/sleep_types.hpp` for the wake-cause vocabulary.
-template<typename T>
-concept BoardLike =
-    std::is_class_v<T> && requires(T& board, T const& const_board) {
-        { T::create(BoardPins{}) } -> std::same_as<T>;
-        { board.init_all() } -> std::same_as<esp_err_t>;
-        { const_board.sleep_get_wakeup_causes() } -> std::same_as<WakeCauses>;
-    };
 
 }  // namespace thermo::hal

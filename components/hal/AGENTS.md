@@ -57,18 +57,6 @@ implementation and excludes `hal_stub` with `EXCLUDE_COMPONENTS` (set before
   the ESP-IDF WiFi driver and implements it in software so host tests of that
   wrapper need no radio.
 
-- **Boards name their concrete types differently on purpose.**
-  `logic::Board` is the firmware's board and `hal_stub::BoardStub` is the
-  host's; code that must work with either takes `hal::BoardLike`.
-- **The aggregate board is a thin shell.** It carries board-wide operations
-  only: `init_all()` and wake-cause reporting. It owns no peripheral driver
-  after the 1-Wire bus moved to `espidfcpp::Ds18b20`.
-- **Wake-cause reporting is a board operation; deep sleep is not.** The
-  vocabulary in `hal/sleep_types.hpp` is dependency-free because
-  `esp_sleep.h` is not self-contained on `linux` and its wake-cause
-  getter is unlinkable there; `WakeCause` mirrors ESP-IDF bit positions.
-  `BoardLike` requires `sleep_get_wakeup_causes()`; entering deep sleep
-  is provided by `thermo::espidfcpp::deep_sleep()` instead of the board.
 
 ## Tests
 

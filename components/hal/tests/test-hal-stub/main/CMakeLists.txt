@@ -7,7 +7,6 @@ set(test_srcs
     "test_freertos_timers.cpp"
     "test_freertos_task.cpp"
     "test_esp_restart.cpp"
-    "test_board_stub.cpp"
 )
 
 idf_component_register(

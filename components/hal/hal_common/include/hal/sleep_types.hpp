@@ -1,9 +1,5 @@
 // Shared, implementation-free types for deep-sleep wake reporting (§3.8).
 //
-// This header is the *single* definition of the wake-cause vocabulary used by
-// `BoardStub` and the `BoardLike` contract:
-//
-//   - `hal_stub` — reports the wake cause a host test asked for.
 //
 // Deep sleep itself is provided by `thermo::espidfcpp::deep_sleep()`; the board
 // only reports why the last wake happened. The vocabulary lives here, in
