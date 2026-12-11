@@ -9,7 +9,7 @@
 // construction leaves the LEDs alone, and that publishing a state never blocks.
 //
 // These tests run on the ESP-IDF `linux` target with Unity and link `hal_stub`
-// for the GPIO model (never `hal_board`).
+// for the GPIO model.
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #pragma GCC diagnostic pop

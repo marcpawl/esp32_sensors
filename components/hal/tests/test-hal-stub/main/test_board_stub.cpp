@@ -5,8 +5,7 @@
 // and the board-wide wake-cause reporting (§3.8).
 //
 // They run on the ESP-IDF `linux` target with Unity and link the pin-free
-// `hal_stub` component (never `hal_board`). The board is deterministic, so no
-// hardware is needed.
+// `hal_stub` component. The board is deterministic, so no hardware is needed.
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #pragma GCC diagnostic pop
@@ -33,8 +32,8 @@ using thermo::hal::WakeCauses;
 using thermo::hal::woke_from;
 using thermo::hal::stub::BoardStub;
 
-// Pin numbers are irrelevant to the stub, but the board takes them for
-// interface parity with the GPIO-backed implementation.
+// Pin numbers are irrelevant to the stub, but the board keeps the shared
+// `BoardPins` contract.
 constexpr BoardPins kPins{
     .user_switch = Gpio{0},
 };
@@ -50,25 +49,25 @@ BoardStub make_board()
 
 // --- Construction / factory -------------------------------------------------
 
-TEST_CASE("hal board: create() accepts the default BoardPins", "[hal_board]")
+TEST_CASE("board stub: create() accepts the default BoardPins", "[board_stub]")
 {
     // The defaults come from `hal/pin_map.hpp`; the stub ignores the pins, but
     // this proves `BoardStub::create({})` is usable on the reference wiring.
     // The pin values themselves are tested with the vocabulary that defines
-    // them (`test-hal-common/main/test_hal_board_types.cpp`).
+    // them (`test-hal-common/main/test_board_types.cpp`).
     BoardStub b = BoardStub::create({});
     TEST_ASSERT_EQUAL(ESP_OK, b.init_all());
 }
 
-TEST_CASE("hal board: create() returns a usable, inited board", "[hal_board]")
+TEST_CASE("board stub: create() returns a usable, inited board", "[board_stub]")
 {
     BoardStub b = BoardStub::create(kPins);
     // init_all() always succeeds for the stub.
     TEST_ASSERT_EQUAL(ESP_OK, b.init_all());
 }
 
-TEST_CASE("hal board: init_all() is idempotent and returns ESP_OK",
-          "[hal_board]")
+TEST_CASE("board stub: init_all() is idempotent and returns ESP_OK",
+          "[board_stub]")
 {
     BoardStub b = make_board();
     TEST_ASSERT_EQUAL(ESP_OK, b.init_all());
@@ -77,8 +76,8 @@ TEST_CASE("hal board: init_all() is idempotent and returns ESP_OK",
 
 // --- Deep sleep (§3.8) ------------------------------------------------------
 
-TEST_CASE("hal board: a fresh stub reports a cold boot, not a wake",
-          "[hal_board]")
+TEST_CASE("board stub: a fresh stub reports a cold boot, not a wake",
+          "[board_stub]")
 {
     const BoardStub b = make_board();
     // ESP-IDF reports BIT(ESP_SLEEP_WAKEUP_UNDEFINED) while running normally,
@@ -91,8 +90,8 @@ TEST_CASE("hal board: a fresh stub reports a cold boot, not a wake",
         woke_from(b.sleep_get_wakeup_causes(), WakeCause::kTimer));
 }
 
-TEST_CASE("hal board: set_wakeup_causes() overrides the modelled wake",
-          "[hal_board]")
+TEST_CASE("board stub: set_wakeup_causes() overrides the modelled wake",
+          "[board_stub]")
 {
     BoardStub b = make_board();
 
@@ -120,7 +119,7 @@ TEST_CASE("hal board: set_wakeup_causes() overrides the modelled wake",
 
 // --- The stub satisfies the shared concept ---------------------------------
 
-TEST_CASE("hal board: stub BoardStub models BoardLike", "[hal_board]")
+TEST_CASE("board stub: stub BoardStub models BoardLike", "[board_stub]")
 {
     static_assert(thermo::hal::BoardLike<BoardStub>);
     // create() must return the same concrete type (part of the concept).

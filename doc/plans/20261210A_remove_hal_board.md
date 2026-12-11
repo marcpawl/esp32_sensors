@@ -71,30 +71,30 @@ configures, and `rg 'EXCLUDE_COMPONENTS hal_board'` returns nothing.
 
 ### 3. Update live prose and source comments
 
-- [ ] `components/hal/AGENTS.md`: remove the `hal_board` row, the
+- [x] `components/hal/AGENTS.md`: remove the `hal_board` row, the
       "exactly one implementation" paragraph, and every claim that a
       hardware counterpart exists. Keep `BoardStub`, `BoardLike`, and
       `sleep_types` documented.
-- [ ] `.opencode/skills/platform_layers/SKILL.md`: update the layer table,
+- [x] `.opencode/skills/platform_layers/SKILL.md`: update the layer table,
       project/implementation table, dependency table, walk order, and prose.
-- [ ] `.opencode/skills/clion/SKILL.md`: replace the `hal_board` example of
+- [x] `.opencode/skills/clion/SKILL.md`: replace the `hal_board` example of
       an Xtensa-only component with one that still exists.
-- [ ] `.opencode/skills/markdown/SKILL.md`: the `mcgowan/` example says it
+- [x] `.opencode/skills/markdown/SKILL.md`: the `mcgowan/` example says it
       links `hal_board`.
-- [ ] `.opencode/skills/cpp-coding-standards/SKILL.md`: replace the
+- [x] `.opencode/skills/cpp-coding-standards/SKILL.md`: replace the
       `hal_board/switch.hpp` include example with a live header.
-- [ ] `components/simulator/AGENTS.md`: reword "`hal_board` cannot link on
+- [x] `components/simulator/AGENTS.md`: reword "`hal_board` cannot link on
       `linux`".
-- [ ] `components/logic/AGENTS.md` and
+- [x] `components/logic/AGENTS.md` and
       `components/logic/liblogic/CMakeLists.txt`: reword comments that use
       `hal_board` as the forbidden dependency.
-- [ ] Source comments in `hal_common` (`board_types.hpp`, `sleep_types.hpp`,
+- [x] Source comments in `hal_common` (`board_types.hpp`, `sleep_types.hpp`,
       `gpio.hpp`) and `hal_stub` (`board_stub.hpp`, `include/hal/gpio.hpp`,
       `CMakeLists.txt`) must describe `BoardStub` as the remaining board
       implementation, not as a mirror of `hal_board`.
-- [ ] Test comments and tags:
-  - `tests/test-hal-stub/main/test_hal_board.cpp`
-  - `tests/test-hal-common/main/test_hal_board_types.cpp`
+- [x] Test comments and tags:
+  - `tests/test-hal-stub/main/test_board_stub.cpp`
+  - `tests/test-hal-common/main/test_board_types.cpp`
   - `tests/test-hal-common/main/test_hal_gpio.cpp`
 
   Rename the `[hal_board]` and `[hal_board_types]` tags to `[board_stub]`

@@ -29,12 +29,6 @@ Doc updates needed
 - components/espidfcpp/AGENTS.md: add the dependency notes for public
   hal_common and the private target-conditional GPIO dependency (the
   interrupt_handle.hpp row is already there).
-- components/hal/AGENTS.md: InterruptHandle is now also an espidfcpp wrapper,
-  not only hal_board/interrupt_handle.hpp.
-- components/hal/hal_common/include/hal/gpio.hpp and its copy in
-  hal_stub/include/hal/gpio.hpp: the comment says hal_board is the only place
-  that calls the driver; logic/switch.cpp and espidfcpp/interrupt_handle.cpp
-  now do too.
 - components/hal/hal_stub/CMakeLists.txt: the comment says the mock
   driver/gpio.h is included by "the logic sources"; espidfcpp sources include
   it too.

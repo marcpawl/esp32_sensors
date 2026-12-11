@@ -12,12 +12,9 @@
 // is implementation-free and builds for the ESP-IDF `linux` target, where the
 // GPIO driver is not on the include path (the `linux` port registers
 // `esp_driver_gpio` as an empty component), so `gpio_num_t` does not exist
-// there. The conversion belongs to the GPIO-backed implementation
-// (`hal_board`), which is the only place that calls the driver:
-//
-//     static_cast<gpio_num_t>(pin.as_int())
-//
-// so `hal_stub` and every host test can include this header unchanged.
+// there. The chip-side drivers use `espidfcpp::Gpio`, which stores
+// `gpio_num_t` and does the conversion at the driver boundary, so `hal_stub`
+// and every host test can include this header unchanged.
 #pragma once
 
 namespace thermo::hal {
