@@ -467,3 +467,33 @@ TEST_CASE("nvs: an empty blob round trips as an engaged empty vector", "[nvs]")
     TEST_ASSERT_TRUE(read->empty());
     TEST_ASSERT_EQUAL_UINT(0, read->size());
 }
+
+TEST_CASE("nvs: blob std::array write and read round trip", "[nvs]")
+{
+    using Container = std::array<std::byte, 4>;
+    clear_namespace();
+    Nvs<NvsMode::ReadWrite> nvs{kNamespace};
+    Container value;
+    value.at(0) = std::byte{0x01};
+    value.at(1) = std::byte{0x7F};
+    value.at(2) = std::byte{0x80};
+    value.at(3) = std::byte{0x85};
+    nvs.write("blob", value);
+
+    const auto read_opt = nvs.read_opt<Container>("blob");
+    TEST_ASSERT_TRUE(read_opt.has_value());
+    TEST_ASSERT_EQUAL_UINT(4, read_opt->size());
+    TEST_ASSERT_EQUAL_HEX8(0x01, std::to_integer<std::uint8_t>((*read_opt)[0]));
+    TEST_ASSERT_EQUAL_HEX8(0x7F, std::to_integer<std::uint8_t>((*read_opt)[1]));
+    TEST_ASSERT_EQUAL_HEX8(0x80, std::to_integer<std::uint8_t>((*read_opt)[2]));
+    TEST_ASSERT_EQUAL_HEX8(0x85, std::to_integer<std::uint8_t>((*read_opt)[3]));
+
+    Container default_value = {std::byte{0}, std::byte{1}, std::byte{2},
+                               std::byte{3}};
+    const auto read = nvs.read("blob", default_value);
+    TEST_ASSERT_EQUAL_UINT(4, read.size());
+    TEST_ASSERT_EQUAL_HEX8(0x01, std::to_integer<std::uint8_t>(read[0]));
+    TEST_ASSERT_EQUAL_HEX8(0x7F, std::to_integer<std::uint8_t>(read[1]));
+    TEST_ASSERT_EQUAL_HEX8(0x80, std::to_integer<std::uint8_t>(read[2]));
+    TEST_ASSERT_EQUAL_HEX8(0x85, std::to_integer<std::uint8_t>(read[3]));
+}

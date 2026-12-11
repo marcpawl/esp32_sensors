@@ -36,7 +36,7 @@ template<typename T>
                                            esp_err_t (*getter)(nvs_handle_t,
                                                                char const*,
                                                                T*)) noexcept
-requires(std::is_scalar_v<std::remove_cvref_t<T>>)
+    requires(std::is_scalar_v<std::remove_cvref_t<T>>)
 {
     T value{};
     esp_err_t error = getter(handle, key, &value);
@@ -142,28 +142,42 @@ struct NvsReader<std::int32_t> {
     }
 };
 
+template<size_t max_length>
+constexpr void resize(std::array<std::byte, max_length>& container,
+                      size_t new_size) noexcept
+{
+    assert(new_size == container.size());
+}
+
+template<size_t max_length>
+constexpr void resize(utility::static_vector<std::byte, max_length>& container,
+                      size_t new_size) noexcept
+{
+    assert(new_size <= container.capacity());
+    container.resize(new_size);
+}
+
 // Reads a variable-length blob into inline storage. The first call reports
 // the stored length; the second copies it. An oversized blob is a hard error,
 // matching the string `read<max_length>()` contract.
 template<typename CONTAINER>
-[[nodiscard]] std::optional<CONTAINER>
-read_blob(nvs_handle_t handle, char const* key) noexcept
+[[nodiscard]] std::optional<CONTAINER> read_blob(nvs_handle_t handle,
+                                                 char const* key) noexcept
 {
-    std::size_t len = 0;
-    esp_err_t error = nvs_get_blob(handle, key, nullptr, &len);
+    std::size_t original_length = 0;
+    esp_err_t error = nvs_get_blob(handle, key, nullptr, &original_length);
     if (error == ESP_ERR_NVS_NOT_FOUND) {
         return std::nullopt;
     }
     ESP_ERROR_CHECK(error);
-    assert(len <= CONTAINER::capacity());
 
     CONTAINER buffer;
-    buffer.resize(len);
-    if (len > 0) {
-        error = nvs_get_blob(handle, key, buffer.data(), &len);
+    resize(buffer, original_length);
+    if (original_length > 0) {
+        std::size_t read_length;
+        error = nvs_get_blob(handle, key, buffer.data(), &read_length);
         ESP_ERROR_CHECK(error);
-        assert(len <= CONTAINER::capacity());
-        buffer.resize(len);
+        assert(read_length == original_length);
     }
     return buffer;
 }
@@ -239,7 +253,7 @@ class Nvs {
     // Booleans are stored as uint8 0/1.
     template<std::integral T>
     [[nodiscard]] T read(const char* key, T default_value) noexcept
-    requires(std::is_scalar_v<std::remove_cvref_t<T>>)
+        requires(std::is_scalar_v<std::remove_cvref_t<T>>)
     {
         return read_opt<T>(key).value_or(default_value);
     }
@@ -248,7 +262,7 @@ class Nvs {
     // @param key Name of the key that is stored.
     template<typename T>
     [[nodiscard]] std::optional<T> read_opt(const char* key) noexcept
-    requires(std::is_scalar_v<std::remove_cvref_t<T>>)
+        requires(std::is_scalar_v<std::remove_cvref_t<T>>)
     {
         return detail::NvsReader<T>::read(handle_, key);
     }
@@ -257,9 +271,8 @@ class Nvs {
     // @param key Name of the key that is stored.
     // The stored blob must fit in MAX_SIZE bytes; a larger blob aborts.
     template<typename CONTAINER>
-    [[nodiscard]] 
-    std::optional<CONTAINER>
-    read_opt(const char* key) noexcept
+    [[nodiscard]]
+    std::optional<CONTAINER> read_opt(const char* key) noexcept
     {
         return detail::read_blob<CONTAINER>(handle_, key);
     }
@@ -276,9 +289,8 @@ class Nvs {
     // @param key Name of the key that is stored.
     // @param default_value Value to use if there is no entry with the key.
     template<typename Container>
-    [[nodiscard]] Container read(
-        const char* key, Container const&
-                             default_value) noexcept
+    [[nodiscard]] Container read(const char* key,
+                                 Container const& default_value) noexcept
         requires(!std::is_scalar_v<Container>)
     {
         return read_opt<Container>(key).value_or(default_value);
@@ -331,11 +343,9 @@ class Nvs {
     // Store a variable-length blob from inline storage.
     // @param key Name of the key that is stored.
     // @param value Bytes to store.
-    template<std::size_t MAX_SIZE>
-    void write(
-        char const* key,
-        utility::static_vector<std::byte, MAX_SIZE> const& value) noexcept
-        requires(mode == NvsMode::ReadWrite)
+    template<typename Container>
+    void write(char const* key, Container const& value) noexcept
+        requires(mode == NvsMode::ReadWrite && !std::is_scalar_v<Container>)
     {
         esp_err_t error =
             nvs_set_blob(handle_, key, value.data(), value.size());
