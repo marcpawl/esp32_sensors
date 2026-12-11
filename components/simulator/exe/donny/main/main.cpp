@@ -27,7 +27,6 @@
 #include <sys/prctl.h>
 
 #include "flash_image.hpp"
-#include "hal/board_types.hpp"
 #include "logic/application.hpp"
 #include "logic/board.hpp"
 #include "simulator/board_simulator.hpp"
