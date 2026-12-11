@@ -105,13 +105,26 @@ configures, and `rg 'EXCLUDE_COMPONENTS hal_board'` returns nothing.
 
 ### 4. Verify
 
-- [ ] Run `./scripts/dev.py self-check`.
-- [ ] Run `./scripts/dev.py qc` (format, build, host tests, spreadsheet
+- [x] Run `./scripts/dev.py self-check`.
+- [x] Run `./scripts/dev.py qc` (format, build, host tests, spreadsheet
       tests, clang-tidy) and fix anything it reports.
-- [ ] Run the grep from bucket 3 one last time.
+- [x] Run the grep from bucket 3 one last time.
 
 **Done when:** `self-check` and `qc` pass, the grep is clean, and
 `git status` holds only intended changes.
 
 ## Deviations
+
+- Renamed `tests/test-hal-stub/main/test_hal_board.cpp` to
+  `test_board_stub.cpp` and `tests/test-hal-common/main/test_hal_board_types.cpp`
+  to `test_board_types.cpp` (with their `CMakeLists.txt` entries and
+  cross-references) so the done-when grep is clean; the plan's tag rename alone
+  would have left the component name in the file names.
+- Removed the remaining live `hal_board` references the plan did not list but
+  the done-when grep covers: `BACKLOG.md`, `.idea/cmake.xml`,
+  `components/logic/tests/liblogictestcases/test_led_runner.cpp`, and the
+  `sleep_types.hpp` / `board_types.hpp` comments that still named the deleted
+  component.
+- Renamed the `TEST_CASE` descriptions from "hal board" to "board stub" /
+  "board types" so the stale name does not survive in test output either.
 

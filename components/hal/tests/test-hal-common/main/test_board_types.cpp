@@ -66,8 +66,7 @@ TEST_CASE("board types: BoardPins defaults to the board pin map (§2.4)",
 
 // --- The concept accepts a complete board ----------------------------------
 
-TEST_CASE("board types: a complete board models BoardLike",
-          "[board_types]")
+TEST_CASE("board types: a complete board models BoardLike", "[board_types]")
 {
     static_assert(BoardLike<CompleteBoard>);
     TEST_PASS();
