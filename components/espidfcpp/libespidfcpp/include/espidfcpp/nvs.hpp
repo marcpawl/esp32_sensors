@@ -145,8 +145,8 @@ struct NvsReader<std::int32_t> {
 // Reads a variable-length blob into inline storage. The first call reports
 // the stored length; the second copies it. An oversized blob is a hard error,
 // matching the string `read<max_length>()` contract.
-template<std::size_t MAX_SIZE>
-[[nodiscard]] std::optional<utility::static_vector<std::byte, MAX_SIZE>>
+template<typename CONTAINER>
+[[nodiscard]] std::optional<CONTAINER>
 read_blob(nvs_handle_t handle, char const* key) noexcept
 {
     std::size_t len = 0;
@@ -155,14 +155,14 @@ read_blob(nvs_handle_t handle, char const* key) noexcept
         return std::nullopt;
     }
     ESP_ERROR_CHECK(error);
-    assert(len <= MAX_SIZE);
+    assert(len <= CONTAINER::capacity());
 
-    utility::static_vector<std::byte, MAX_SIZE> buffer;
+    CONTAINER buffer;
     buffer.resize(len);
     if (len > 0) {
         error = nvs_get_blob(handle, key, buffer.data(), &len);
         ESP_ERROR_CHECK(error);
-        assert(len <= MAX_SIZE);
+        assert(len <= CONTAINER::capacity());
         buffer.resize(len);
     }
     return buffer;
@@ -239,6 +239,7 @@ class Nvs {
     // Booleans are stored as uint8 0/1.
     template<std::integral T>
     [[nodiscard]] T read(const char* key, T default_value) noexcept
+    requires(std::is_scalar_v<std::remove_cvref_t<T>>)
     {
         return read_opt<T>(key).value_or(default_value);
     }
@@ -255,11 +256,12 @@ class Nvs {
     // Retrieve an optional blob from the NVS storage.
     // @param key Name of the key that is stored.
     // The stored blob must fit in MAX_SIZE bytes; a larger blob aborts.
-    template<std::size_t MAX_SIZE>
-    [[nodiscard]] std::optional<utility::static_vector<std::byte, MAX_SIZE>>
+    template<typename CONTAINER>
+    [[nodiscard]] 
+    std::optional<CONTAINER>
     read_opt(const char* key) noexcept
     {
-        return detail::read_blob<MAX_SIZE>(handle_, key);
+        return detail::read_blob<CONTAINER>(handle_, key);
     }
 
     // Retrieve a number from the NVS storage.
@@ -273,12 +275,13 @@ class Nvs {
     // Retrieve a blob from the NVS storage.
     // @param key Name of the key that is stored.
     // @param default_value Value to use if there is no entry with the key.
-    template<std::size_t MAX_SIZE>
-    [[nodiscard]] utility::static_vector<std::byte, MAX_SIZE> read(
-        const char* key, utility::static_vector<std::byte, MAX_SIZE> const&
+    template<typename Container>
+    [[nodiscard]] Container read(
+        const char* key, Container const&
                              default_value) noexcept
+        requires(!std::is_scalar_v<Container>)
     {
-        return read_opt<MAX_SIZE>(key).value_or(default_value);
+        return read_opt<Container>(key).value_or(default_value);
     }
 
     template<std::size_t max_length>
