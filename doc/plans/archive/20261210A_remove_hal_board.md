@@ -99,7 +99,7 @@ configures, and `rg 'EXCLUDE_COMPONENTS hal_board'` returns nothing.
 
   Rename the `[hal_board]` and `[hal_board_types]` tags to `[board_stub]`
   and `[board_types]` so no stale component name survives.
-- [ ] Do not edit `doc/plans/archive/`.
+- [x] Do not edit `doc/plans/archive/`.
 
 **Done when:** `rg -n 'hal_board' --glob '!doc/plans/**'` returns nothing.
 
