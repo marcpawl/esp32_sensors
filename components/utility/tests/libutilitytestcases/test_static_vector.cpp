@@ -224,3 +224,25 @@ TEST_CASE("static_vector: empty data pointer is valid", "[static_vector]")
     TEST_ASSERT_NOT_NULL(v.data());
     TEST_ASSERT_EQUAL_PTR(v.begin(), v.end());
 }
+
+// --- initializer list -------------------------------------------------------
+
+TEST_CASE("static_vector: initializer_list", "[static_vector]")
+{
+    static_vector actual_one{1};
+    static_vector<int, 1> expected_one;
+    expected_one.push_back(1);
+    TEST_ASSERT_EQUAL(actual_one.size(), expected_one.size());
+    TEST_ASSERT_EQUAL(actual_one.capacity(), expected_one.capacity());
+    TEST_ASSERT_TRUE(actual_one == expected_one);
+
+    static_vector actual_four{1, 2, 3, 4};
+    static_vector<int, 4> expected_four;
+    expected_four.push_back(1);
+    expected_four.push_back(2);
+    expected_four.push_back(3);
+    expected_four.push_back(4);
+    TEST_ASSERT_EQUAL(actual_four.size(), expected_four.size());
+    TEST_ASSERT_EQUAL(actual_four.capacity(), expected_four.capacity());
+    TEST_ASSERT_TRUE(actual_four == expected_four);
+}

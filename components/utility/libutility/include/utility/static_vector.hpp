@@ -22,6 +22,8 @@
 // NOLINTEND
 
 #include <array>
+#include <initializer_list>
+#include <type_traits>
 #include <utility>
 
 #include <cassert>
@@ -45,6 +47,15 @@ class static_vector {
     [[nodiscard]] static constexpr size_type capacity() noexcept { return N; }
 
     constexpr static_vector() noexcept = default;
+
+    // Constructs from an initializer list. Asserts if the list does not fit.
+    constexpr static_vector(std::initializer_list<T> init) noexcept
+    {
+        for (const T& value : init) {
+            assert(size_ < N);
+            data_[size_++] = value;
+        }
+    }
 
     // Constructs from an iterator range. Asserts if the range does not fit.
     template<typename It>
@@ -113,6 +124,22 @@ class static_vector {
         return data_[size_ - 1];
     }
 
+    // Element-wise comparison; capacities need not match.
+    template<std::size_t M>
+    [[nodiscard]] constexpr bool operator==(
+        const static_vector<T, M>& other) const noexcept
+    {
+        if (size_ != other.size()) {
+            return false;
+        }
+        for (size_type i = 0; i < size_; ++i) {
+            if (!(data_[i] == other[i])) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     // Appends a copy of `value`. Aborts when the vector is full.
     constexpr void push_back(const T& value)
     {
@@ -173,5 +200,10 @@ class static_vector {
     std::array<T, N> data_{};
     size_type size_ = 0;
 };
+
+template<typename T, typename... U>
+static_vector(T, U...)
+    -> static_vector<std::enable_if_t<(std::is_same_v<T, U> && ...), T>,
+                     1 + sizeof...(U)>;
 
 }  // namespace thermo::utility
