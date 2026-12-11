@@ -36,6 +36,7 @@ template<typename T>
                                            esp_err_t (*getter)(nvs_handle_t,
                                                                char const*,
                                                                T*)) noexcept
+requires(std::is_scalar_v<std::remove_cvref_t<T>>)
 {
     T value{};
     esp_err_t error = getter(handle, key, &value);
@@ -246,6 +247,7 @@ class Nvs {
     // @param key Name of the key that is stored.
     template<typename T>
     [[nodiscard]] std::optional<T> read_opt(const char* key) noexcept
+    requires(std::is_scalar_v<std::remove_cvref_t<T>>)
     {
         return detail::NvsReader<T>::read(handle_, key);
     }
