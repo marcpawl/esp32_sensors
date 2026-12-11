@@ -394,15 +394,16 @@ TEST_CASE("nvs: read_opt returns nullopt for missing scalars", "[nvs]")
 
 TEST_CASE("nvs: blob write and read round trip", "[nvs]")
 {
+    using Container = static_vector<std::byte, 8>;
     clear_namespace();
     Nvs<NvsMode::ReadWrite> nvs{kNamespace};
-    static_vector<std::byte, 8> value;
+    Container value;
     value.push_back(std::byte{0x01});
     value.push_back(std::byte{0x7F});
     value.push_back(std::byte{0x80});
     nvs.write("blob", value);
 
-    const auto read = nvs.read_opt<8>("blob");
+    const auto read = nvs.read_opt<Container>("blob");
     TEST_ASSERT_TRUE(read.has_value());
     TEST_ASSERT_EQUAL_UINT(3, read->size());
     TEST_ASSERT_EQUAL_HEX8(0x01, std::to_integer<std::uint8_t>((*read)[0]));
@@ -412,15 +413,16 @@ TEST_CASE("nvs: blob write and read round trip", "[nvs]")
 
 TEST_CASE("nvs: a blob at maximum capacity round trips", "[nvs]")
 {
+    using Container = static_vector<std::byte, 4>;
     clear_namespace();
     Nvs<NvsMode::ReadWrite> nvs{kNamespace};
-    static_vector<std::byte, 4> value;
+    Container value;
     for (std::uint8_t i = 0; i < 4; ++i) {
         value.push_back(std::byte{i});
     }
     nvs.write("full", value);
 
-    const auto read = nvs.read_opt<4>("full");
+    const auto read = nvs.read_opt<Container>("full");
     TEST_ASSERT_TRUE(read.has_value());
     TEST_ASSERT_EQUAL_UINT(4, read->size());
     for (std::size_t i = 0; i < read->size(); ++i) {
@@ -430,14 +432,16 @@ TEST_CASE("nvs: a blob at maximum capacity round trips", "[nvs]")
 
 TEST_CASE("nvs: read_opt returns nullopt for a missing blob", "[nvs]")
 {
+    using Container = static_vector<std::byte, 8>;
     clear_namespace();
     Nvs<NvsMode::ReadWrite> nvs{kNamespace};
-    TEST_ASSERT_FALSE(nvs.read_opt<8>("absent_blob").has_value());
+    TEST_ASSERT_FALSE(nvs.read_opt<Container>("absent_blob").has_value());
 }
 
 TEST_CASE("nvs: read returns default value for a missing blob", "[nvs]")
 {
-    static_vector<std::byte, 4> default_value;
+    using Container = static_vector<std::byte, 4>;
+    Container default_value;
     for (std::uint8_t i = 0; i < 4; ++i) {
         default_value.push_back(std::byte{i});
     }
@@ -452,13 +456,44 @@ TEST_CASE("nvs: read returns default value for a missing blob", "[nvs]")
 
 TEST_CASE("nvs: an empty blob round trips as an engaged empty vector", "[nvs]")
 {
+    using Container = static_vector<std::byte, 4>;
     clear_namespace();
     Nvs<NvsMode::ReadWrite> nvs{kNamespace};
     static_vector<std::byte, 4> empty;
     nvs.write("empty_blob", empty);
 
-    const auto read = nvs.read_opt<4>("empty_blob");
+    const auto read = nvs.read_opt<Container>("empty_blob");
     TEST_ASSERT_TRUE(read.has_value());
     TEST_ASSERT_TRUE(read->empty());
     TEST_ASSERT_EQUAL_UINT(0, read->size());
+}
+
+TEST_CASE("nvs: blob std::array write and read round trip", "[nvs]")
+{
+    using Container = std::array<std::byte, 4>;
+    clear_namespace();
+    Nvs<NvsMode::ReadWrite> nvs{kNamespace};
+    Container value;
+    value.at(0) = std::byte{0x01};
+    value.at(1) = std::byte{0x7F};
+    value.at(2) = std::byte{0x80};
+    value.at(3) = std::byte{0x85};
+    nvs.write("blob", value);
+
+    const auto read_opt = nvs.read_opt<Container>("blob");
+    TEST_ASSERT_TRUE(read_opt.has_value());
+    TEST_ASSERT_EQUAL_UINT(4, read_opt->size());
+    TEST_ASSERT_EQUAL_HEX8(0x01, std::to_integer<std::uint8_t>((*read_opt)[0]));
+    TEST_ASSERT_EQUAL_HEX8(0x7F, std::to_integer<std::uint8_t>((*read_opt)[1]));
+    TEST_ASSERT_EQUAL_HEX8(0x80, std::to_integer<std::uint8_t>((*read_opt)[2]));
+    TEST_ASSERT_EQUAL_HEX8(0x85, std::to_integer<std::uint8_t>((*read_opt)[3]));
+
+    Container default_value = {std::byte{0}, std::byte{1}, std::byte{2},
+                               std::byte{3}};
+    const auto read = nvs.read("blob", default_value);
+    TEST_ASSERT_EQUAL_UINT(4, read.size());
+    TEST_ASSERT_EQUAL_HEX8(0x01, std::to_integer<std::uint8_t>(read[0]));
+    TEST_ASSERT_EQUAL_HEX8(0x7F, std::to_integer<std::uint8_t>(read[1]));
+    TEST_ASSERT_EQUAL_HEX8(0x80, std::to_integer<std::uint8_t>(read[2]));
+    TEST_ASSERT_EQUAL_HEX8(0x85, std::to_integer<std::uint8_t>(read[3]));
 }
