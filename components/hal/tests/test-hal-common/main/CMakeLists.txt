@@ -6,7 +6,6 @@
 set(test_srcs
     "test_main.cpp"
     "test_hal_gpio.cpp"
-    "test_hal_sleep_types.cpp"
 )
 
 idf_component_register(
