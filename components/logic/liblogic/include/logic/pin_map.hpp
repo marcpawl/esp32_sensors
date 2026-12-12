@@ -20,12 +20,17 @@
 namespace thermo::logic::pins {
 
 // §2.4 GPIO assignment.
-constexpr espidfcpp::Gpio kWireBus{hardware_config::kWireBus};       // 1-Wire bus + pull-up
-constexpr espidfcpp::Gpio kLedRed{hardware_config::kLedRed};       // Red LED
-constexpr espidfcpp::Gpio kLedGreen{hardware_config::kLedGreen};     // Green LED
-constexpr espidfcpp::Gpio kSwitchConfig{hardware_config::kSwitchConfig};  // Mode sense: Configure
-constexpr espidfcpp::Gpio kSwitchRun{hardware_config::kSwitchRun};     // Mode sense: Run
-constexpr espidfcpp::Gpio kResetButton{hardware_config::kResetButton};  // Factory-reset input
-constexpr espidfcpp::Gpio kBatteryAdc{hardware_config::kBatteryAdc};   // Battery voltage ADC
+constexpr espidfcpp::Gpio kWireBus{
+    hardware_config::kWireBus};  // 1-Wire bus + pull-up
+constexpr espidfcpp::Gpio kLedRed{hardware_config::kLedRed};      // Red LED
+constexpr espidfcpp::Gpio kLedGreen{hardware_config::kLedGreen};  // Green LED
+constexpr espidfcpp::Gpio kSwitchConfig{
+    hardware_config::kSwitchConfig};  // Mode sense: Configure
+constexpr espidfcpp::Gpio kSwitchRun{
+    hardware_config::kSwitchRun};  // Mode sense: Run
+constexpr espidfcpp::Gpio kResetButton{
+    hardware_config::kResetButton};  // Factory-reset input
+constexpr espidfcpp::Gpio kBatteryAdc{
+    hardware_config::kBatteryAdc};  // Battery voltage ADC
 
 }  // namespace thermo::logic::pins
