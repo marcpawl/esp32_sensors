@@ -37,15 +37,15 @@ Renumber contiguously. The numbers live in the `platform_layers` skill,
 |---|---|---|
 | -1 | — | `unit-tests/esp-idf-stability` |
 | 0 | `libutility` | `libutilitytestcases` |
-| 1 | `hal_stub`, `hal_hwsim` | `test-hal-stub`, `esp_timer` host and board |
+| 1 | `hal_stub`, `hal_hwsim`, `hwconfig` | `test-hal-stub`, `esp_timer` host and board |
 | 2 | `libespidfcpp` | `libespidfcpptestcases` |
 | 3 | `liblogic` | `liblogictestcases` |
 | 4 | `libsimulator` | `libsimulatortestcases` |
 | 5 | — | `mcgowan`, `donny`, `wifi_hwsim` |
 | 6 | — | `unit-tests-linux`, `unit-tests-esp32` |
 
-Within layer 1 the walk order is `hal_stub`, `hal_hwsim`, `test-hal-stub`,
-`esp_timer`.
+Within layer 1 the walk order is `hal_stub`, `hal_hwsim`, `hwconfig`,
+`test-hal-stub`, `esp_timer`.
 
 ## Buckets
 
@@ -125,4 +125,9 @@ Within layer 1 the walk order is `hal_stub`, `hal_hwsim`, `test-hal-stub`,
     `## Deviations`.
 
 ## Deviations
+
+- **Bucket 1 — Rewrite the live prose.** The plan's layer table omitted
+  `hwconfig`, which sits in layer 1 below `hal_stub` and above
+  `libespidfcpp`. Added it to the plan, layer table, walk order, platform
+  rules, dependency edges, and enforcement list. Corrected during user review.
 

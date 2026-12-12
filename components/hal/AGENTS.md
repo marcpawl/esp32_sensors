@@ -15,7 +15,7 @@ the mirrored ESP-IDF headers.
 The HAL is a host-side ESP-IDF shim layer; the concrete device drivers, such
 as `espidfcpp::Switch` and `espidfcpp::Ds18b20`, live in `libespidfcpp`.
 
-A project links at most one HAL implementation: `hal_stub` is the pin-free
+`hal_stub` is the pin-free (linux target)
 implementation for host tests, while the firmware links no HAL implementation
 and excludes `hal_stub` with `EXCLUDE_COMPONENTS` (set before `project()`).
 `hal_hwsim` replaces only `hal_stub`'s WiFi driver source in the opt-in

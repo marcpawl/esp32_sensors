@@ -22,7 +22,7 @@ The host-side HAL shim layer (layer 1 below) is documented in
 |---|---|---|
 | -1 (lowest) | — | `unit-tests/esp-idf-stability` |
 | 0 | `libutility` | `libutilitytestcases` |
-| 1 | `hal_stub`, `hal_hwsim` | `test-hal-stub`, `esp_timer` host and board |
+| 1 | `hal_stub`, `hal_hwsim`, `hwconfig` | `test-hal-stub`, `esp_timer` host and board |
 | 2 | `libespidfcpp` | `libespidfcpptestcases` |
 | 3 | `liblogic` | `liblogictestcases` |
 | 4 | `libsimulator` | `libsimulatortestcases` |
@@ -36,6 +36,10 @@ The host-side HAL shim layer (layer 1 below) is documented in
 simulator, and the host-side ESP-IDF fakes. `hal_hwsim` is the opt-in Linux
 WiFi backend that replaces only its driver source. They are the only two HAL
 components.
+
+`hwconfig` is header-only. It owns the compile-time hardware configuration
+(the pin map and sensor capacities) and requires only `hal_stub` on `linux` or
+ESP-IDF's `esp_driver_gpio` on the chip.
 
 `libespidfcpp` provides C++ wrappers around esp-idf code, to make usage less
 error prone.
@@ -59,17 +63,17 @@ their shared ordered runner. It is the highest layer because each driver links
 the test-case libraries from every layer below it. The runner executes the
 registered cases in platform-layer order.
 
-Within layer 1 the walk order is `hal_stub`, `hal_hwsim`, `test-hal-stub`,
-`esp_timer`.
+Within layer 1 the walk order is `hal_stub`, `hal_hwsim`, `hwconfig`,
+`test-hal-stub`, `esp_timer`.
 
 ## Dependency direction
 
 - Layer N may require layers `< N`, never `> N`.
 - Never include a higher layer's header, even a header-only one.
 - A higher layer may freely use the lower layers: `liblogic` uses the
-  `espidfcpp` wrappers, and `mcgowan` links `liblogic`, `libespidfcpp`, and
-  `libutility`. The firmware links no HAL implementation; `hal_stub` is
-  host-only.
+  `espidfcpp` wrappers and `hwconfig`, and `mcgowan` links `liblogic`,
+  `libespidfcpp`, and `libutility`. The firmware links no HAL implementation;
+  `hal_stub` is host-only.
 - third_part may be used by any layer.
 
 ## Platform rules
@@ -79,7 +83,7 @@ Within layer 1 the walk order is `hal_stub`, `hal_hwsim`, `test-hal-stub`,
 | ESP32-S3 (`mcgowan`, `test-esp_timer-board`, `unit-tests-esp32`) | no HAL implementation | `hal_stub`, `hal_hwsim` |
 | `linux` (`test-hal-stub`, `donny`, `unit-tests-linux`) | `hal_stub` | `hal_hwsim` |
 | `linux` opt-in (`wifi_hwsim`) | `hal_stub`, `hal_hwsim` | — |
-| Platform-neutral components (`libutility`, `libespidfcpp`, `liblogic`) | `hal_stub` on `linux` only | `hal_hwsim` |
+| Platform-neutral components (`libutility`, `hwconfig`, `libespidfcpp`, `liblogic`) | `hal_stub` on `linux` only | `hal_hwsim` |
 
 `libespidfcpp` and `liblogic` build for both the chip and the host. They must
 not name a concrete board implementation; they may require `hal_stub` on
@@ -99,9 +103,10 @@ the lowest layer to the highest.
 1. `libutility`
 2. `hal_stub`
 3. `hal_hwsim`
-4. `libespidfcpp`
-5. `liblogic`
-6. `libsimulator`
+4. `hwconfig`
+5. `libespidfcpp`
+6. `liblogic`
+7. `libsimulator`
 
 **Test projects:**
 
@@ -141,8 +146,9 @@ test projects need an entry there so their place stays pinned.
 | `libutility` | none |
 | `hal_stub` | none (ESP-IDF only) |
 | `hal_hwsim` | `hal_stub` for the mirrored WiFi headers |
-| `libespidfcpp` | `libutility`; ESP-IDF `esp_http_server` only; `hal_stub` or `hal_hwsim` on `linux` for the GPIO/TSens/SNTP/WiFi mocks |
-| `liblogic` | `libespidfcpp`, `libutility`, `sml`; privately `hal_stub` on `linux` for the GPIO mock |
+| `hwconfig` | `hal_stub` on `linux`; ESP-IDF `esp_driver_gpio` on chip |
+| `libespidfcpp` | `libutility`, `hwconfig`; ESP-IDF `esp_http_server` only; `hal_stub` or `hal_hwsim` on `linux` for the GPIO/TSens/SNTP/WiFi mocks |
+| `liblogic` | `libespidfcpp`, `libutility`, `hwconfig`, `sml`; privately `hal_stub` on `linux` for the GPIO mock |
 | `libsimulator` | none yet |
 | `mcgowan` | `liblogic`, `libespidfcpp`, `libutility` |
 | `donny` | `hal_stub`, `liblogic`, `libespidfcpp`, `libsimulator`, vendored `json` |
@@ -166,7 +172,7 @@ a precedent for shared logic to name a board implementation.
 
 - Each subproject's top-level `CMakeLists.txt` points `EXTRA_COMPONENT_DIRS`
   at one entry per grouping directory:
-  - the repo-root `components/` (the `sml` wrapper);
+  - the repo-root `components/` (the `sml` wrapper and `hwconfig`);
   - `components/utility/` (the shared containers);
   - `components/hal/` (the two HAL components);
   - `components/espidfcpp/` (the ESP-IDF wrappers);
