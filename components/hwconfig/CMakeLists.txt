@@ -1,6 +1,3 @@
-# `hwconfig` is header-only and sits below the HAL layer: it must stay
-# free of ESP-IDF and of every other repository component so the firmware, the
-# simulator, and the host suites can share one compile-time configuration.
 
 idf_component_register(
     INCLUDE_DIRS
