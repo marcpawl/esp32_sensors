@@ -2,24 +2,20 @@
 
 `components/hal/` holds the host-side Linux implementations of the ESP-IDF
 APIs the distribution does not provide. Root guidance is in `../AGENTS.md`;
-layering rules are in the `platform_layers` skill. `hal_stub/AGENTS.md` covers
-the mirrored ESP-IDF headers.
+layer positions, platform rules, and dependency edges are in
+`.opencode/skills/platform_layers/SKILL.md`. `hal_stub/AGENTS.md` covers the
+mirrored ESP-IDF headers.
 
 ## Components
 
-| Component | Kind | Linked by | Provides |
-|---|---|---|---|
-| `hal_stub` | `.cpp` | host tests, simulator | pin-free software stubs |
-| `hal_hwsim` | `.cpp` | opt-in `wifi_hwsim` | real Linux WiFi backend |
+| Component | Kind | Provides |
+|---|---|---|
+| `hal_stub` | `.cpp` | pin-free software stubs |
+| `hal_hwsim` | `.cpp` | real Linux WiFi backend |
 
 The HAL is a host-side ESP-IDF shim layer; the concrete device drivers, such
 as `espidfcpp::Switch` and `espidfcpp::Ds18b20`, live in `libespidfcpp`.
-
-`hal_stub` is the pin-free (linux target)
-implementation for host tests, while the firmware links no HAL implementation
-and excludes `hal_stub` with `EXCLUDE_COMPONENTS` (set before `project()`).
-`hal_hwsim` replaces only `hal_stub`'s WiFi driver source in the opt-in
-`wifi_hwsim` project.
+Which shim a project links is recorded in the `platform_layers` skill.
 
 ## Non-obvious contracts
 

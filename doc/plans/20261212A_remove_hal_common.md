@@ -130,4 +130,10 @@ Within layer 1 the walk order is `hal_stub`, `hal_hwsim`, `hwconfig`,
   `hwconfig`, which sits in layer 1 below `hal_stub` and above
   `libespidfcpp`. Added it to the plan, layer table, walk order, platform
   rules, dependency edges, and enforcement list. Corrected during user review.
+- **Bucket 1 — Rewrite the live prose.** The plan restated the
+  one-implementation rule and `liblogic`'s layer requirements in the component
+  documents. The user asked live docs to refer to
+  `.opencode/skills/platform_layers/SKILL.md` instead of duplicating layer
+  information, so `components/hal/AGENTS.md` and `components/logic/AGENTS.md`
+  now point at that skill and keep only component-local details.
 
