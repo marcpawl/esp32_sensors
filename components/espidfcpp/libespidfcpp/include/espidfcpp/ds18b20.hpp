@@ -16,15 +16,13 @@
 #include <cstddef>
 
 #include "espidfcpp/gpio.hpp"
-#include "hal/ds18b20_types.hpp"
+#include "hwconfig/hwconfig.hpp"
 #include "utility/static_vector.hpp"
 #include "utility/temperature.hpp"
 
 namespace thermo::espidfcpp {
 
-// The shared system capacity: the same three sensors the HAL vocabulary and
-// `logic::limits` allow.
-inline constexpr std::size_t kMaxDs18b20Devices = hal::kMaxSensors;
+inline constexpr std::size_t kMaxDs18b20Devices = hardware_config::onewire_max_sensors;
 
 // A DS18B20 ROM ID in on-wire order: family byte at index 0, ROM CRC at index
 // 7.

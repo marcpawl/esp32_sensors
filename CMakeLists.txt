@@ -11,9 +11,6 @@ cmake_minimum_required(VERSION 3.22)
 #   components/hal/tests/test-hal-stub/
 #                    host tests for components/hal/hal_stub, `linux`
 #                                             -> .../test-hal-stub/build_linux/
-#   components/hal/tests/test-hal-common/
-#                    host tests for components/hal/hal_common, `linux`
-#                                            -> .../test-hal-common/build_linux/
 #   components/simulator/exe/donny/
 #                    linux-emulated application (hal_stub, `linux`)
 #                                              -> .../donny/build_linux/
@@ -52,7 +49,7 @@ cmake_minimum_required(VERSION 3.22)
 #                                   && cmake --build build_root
 #
 # Every target in this file is prefixed with its subproject name (e.g.
-# mcgowan_build, test-hal-stub_build, test-hal-common_build,
+# mcgowan_build, test-hal-stub_build, 
 # donny_build, unit-tests-linux_build,
 # unit-tests-esp32_build) so it cannot collide
 # with another target in this project,
@@ -97,11 +94,11 @@ project(esp32_sensors_subprojects NONE)
 
 # Which subprojects to build. Default: all of them.
 set(SUBPROJECTS
-    "mcgowan;test-hal-stub;test-hal-common;donny;wifi-hwsim;test-esp_timer-stub;test-esp_timer-board;esp-idf-stability;unit-tests-linux;unit-tests-esp32"
+    "mcgowan;test-hal-stub;donny;wifi-hwsim;test-esp_timer-stub;test-esp_timer-board;esp-idf-stability;unit-tests-linux;unit-tests-esp32"
     CACHE STRING
-    "Subprojects to build: mcgowan, test-hal-stub, test-hal-common, donny, wifi-hwsim, test-esp_timer-stub, test-esp_timer-board, esp-idf-stability, unit-tests-linux, unit-tests-esp32")
+    "Subprojects to build: mcgowan, test-hal-stub, donny, wifi-hwsim, test-esp_timer-stub, test-esp_timer-board, esp-idf-stability, unit-tests-linux, unit-tests-esp32")
 set_property(CACHE SUBPROJECTS PROPERTY STRINGS
-    mcgowan test-hal-stub test-hal-common donny wifi-hwsim
+    mcgowan test-hal-stub donny wifi-hwsim
     test-esp_timer-stub test-esp_timer-board
     esp-idf-stability unit-tests-linux unit-tests-esp32)
 
@@ -114,7 +111,7 @@ option(THERMO_GCC_ANALYZER
     "Enable GCC's static analyzer for the C++ subprojects" OFF)
 
 set(KNOWN_SUBPROJECTS
-    mcgowan test-hal-stub test-hal-common donny wifi-hwsim
+    mcgowan test-hal-stub donny wifi-hwsim
     test-esp_timer-stub test-esp_timer-board
     esp-idf-stability unit-tests-linux unit-tests-esp32)
 foreach(sub IN LISTS SUBPROJECTS)
@@ -201,14 +198,6 @@ endif()
 # `scripts/dev.py test-hal-stub`'s job (`test` runs every host suite).
 if(test-hal-stub IN_LIST SUBPROJECTS)
     _idf_subproject(test-hal-stub components/hal/tests/test-hal-stub build_linux
-        "--preview|set-target|linux" "build")
-endif()
-
-# --- test-hal-common: hal_common vocabulary tests (linux) -> *_build ------
-# Same `linux` target rules as the host test projects; built (not run) here, since running is
-# `scripts/dev.py test-hal-common`'s job (`test` runs every host suite).
-if(test-hal-common IN_LIST SUBPROJECTS)
-    _idf_subproject(test-hal-common components/hal/tests/test-hal-common build_linux
         "--preview|set-target|linux" "build")
 endif()
 

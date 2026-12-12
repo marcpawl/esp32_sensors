@@ -40,10 +40,6 @@ constexpr int layer_for_source(const char* source) noexcept
     if (path.find("components/utility/tests") != std::string_view::npos) {
         return 0;
     }
-    if (path.find("components/hal/tests/test-hal-common") !=
-        std::string_view::npos) {
-        return 1;
-    }
     if (path.find("components/hal/tests/esp_timer") != std::string_view::npos) {
         return 2;
     }
