@@ -16,7 +16,10 @@
 
 namespace thermo::logic {
 
-InterruptHandle::InterruptHandle(hal::Gpio gpio) noexcept : gpio_(gpio) {}
+InterruptHandle::InterruptHandle(thermo::espidfcpp::Gpio const& gpio) noexcept
+    : gpio_(gpio)
+{
+}
 
 InterruptHandle::InterruptHandle(InterruptHandle&& other) noexcept
     : gpio_(std::exchange(other.gpio_, std::nullopt))
@@ -49,8 +52,7 @@ void InterruptHandle::release() noexcept
     if (!gpio_.has_value()) {
         return;
     }
-    ESP_ERROR_CHECK(
-        gpio_isr_handler_remove(static_cast<gpio_num_t>(gpio_->as_int())));
+    ESP_ERROR_CHECK(gpio_isr_handler_remove(gpio_.value().as_gpio_num_t()));
     gpio_.reset();
 }
 

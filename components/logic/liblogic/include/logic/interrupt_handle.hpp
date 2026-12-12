@@ -16,7 +16,7 @@
 
 #include <cstdint>
 
-#include "hal/gpio.hpp"
+#include "espidfcpp/gpio.hpp"
 
 namespace thermo::logic {
 
@@ -33,7 +33,7 @@ class InterruptHandle {
     InterruptHandle() noexcept = default;
 
     // Owns `gpio`: destroying the handle removes that pin's ISR handler.
-    explicit InterruptHandle(hal::Gpio gpio) noexcept;
+    explicit InterruptHandle(thermo::espidfcpp::Gpio const& gpio) noexcept;
 
     // A registration must have exactly one owner, so copying is not allowed.
     InterruptHandle(InterruptHandle const&) = delete;
@@ -54,7 +54,7 @@ class InterruptHandle {
     void release() noexcept;
 
   private:
-    std::optional<hal::Gpio> gpio_;
+    std::optional<thermo::espidfcpp::Gpio> gpio_;
 };
 
 }  // namespace thermo::logic
