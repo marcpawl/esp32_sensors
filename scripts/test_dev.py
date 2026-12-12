@@ -3397,7 +3397,6 @@ class SubprojectBuildTests(unittest.TestCase):
             [dev._repo_relative(path) for path in projects],
             [
                 dev.ESP_IDF_STABILITY_DIR,
-                dev.HAL_COMMON_TEST_DIR,
                 dev.HAL_STUB_TEST_DIR,
                 "components/hal/tests/esp_timer/board",
                 dev.ESP_TIMER_STUB_DIR,
@@ -6749,7 +6748,6 @@ class HostTestCommandTests(unittest.TestCase):
         expected = []
         for relative in (
             dev.ESP_IDF_STABILITY_DIR,
-            dev.HAL_COMMON_TEST_DIR,
             dev.HAL_STUB_TEST_DIR,
             dev.ESP_TIMER_STUB_DIR,
             dev.UNIT_TESTS_LINUX_DIR,
