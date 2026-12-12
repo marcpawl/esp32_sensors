@@ -16,7 +16,7 @@
 
 namespace thermo::logic {
 
-InterruptHandle::InterruptHandle(thermo::espidfcpp::Gpio gpio) noexcept
+InterruptHandle::InterruptHandle(thermo::espidfcpp::Gpio const& gpio) noexcept
     : gpio_(gpio)
 {
 }
