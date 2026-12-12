@@ -37,7 +37,6 @@ idf_component_register(
     INCLUDE_DIRS
         "include"
     REQUIRES
-        hal_common
     # `esp_timer_stub.cpp` implements the `esp_timer` C API for the host; the
     # IDF component supplies only the headers on `linux`, and `esp_etm.h` (via
     # `esp_timer.h`) comes from `esp_hw_support`. FreeRTOS provides the

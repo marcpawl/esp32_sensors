@@ -138,7 +138,6 @@ LAYER_ORDER: tuple[tuple[str, tuple[int, int]], ...] = (
     ("components/utility", (0, 0)),
     ("components/utility/tests", (0, 1)),
     ("components/hal/hal_common", (1, 0)),
-    ("components/hal/tests/test-hal-common", (1, 1)),
     ("components/hal/hal_stub", (2, 1)),
     ("components/hal/hal_hwsim", (2, 2)),
     ("components/hal/tests/test-hal-stub", (2, 2)),
@@ -349,9 +348,6 @@ FORMAT_ARGS = ("--dry-run", "--Werror")
 #   components/hal/tests/test-hal-stub/
 #             host tests for components/hal/hal_stub (linux target)
 #                                             -> .../test-hal-stub/build_linux
-#   components/hal/tests/test-hal-common/
-#             host tests for components/hal/hal_common (linux target)
-#                                            -> .../test-hal-common/build_linux
 #   components/simulator/exe/donny/
 #             linux-emulated application (hal_stub, linux target)
 #                                              -> .../donny/build_linux
@@ -373,7 +369,6 @@ FORMAT_ARGS = ("--dry-run", "--Werror")
 # drivers under `unit-tests/`.
 FIRMWARE_DIR = "mcgowan"
 HAL_STUB_TEST_DIR = "components/hal/tests/test-hal-stub"
-HAL_COMMON_TEST_DIR = "components/hal/tests/test-hal-common"
 DONNY_DIR = "components/simulator/exe/donny"
 WIFI_HWSIM_DIR = "components/simulator/exe/wifi_hwsim"
 ESP_TIMER_STUB_DIR = "components/hal/tests/esp_timer/stub"
@@ -475,7 +470,6 @@ ANALYZER_BUILD_DIRS = (FW_ANALYZER_BUILD_DIR, TEST_ANALYZER_BUILD_DIR)
 ROOT_SUBPROJECTS = (
     "mcgowan",
     "test-hal-stub",
-    "test-hal-common",
     "donny",
     "wifi-hwsim",
     "test-esp_timer-stub",

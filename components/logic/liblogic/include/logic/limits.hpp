@@ -18,14 +18,15 @@
 
 #include <cstddef>
 
-#include "hal/ds18b20_types.hpp"  // kMaxSensors
+#include "hwconfig/hwconfig.hpp"
 
 namespace thermo::logic::limits {
 
 // The application logs every sensor the shared bus can carry (§2.1). The
 // bus capacity is the single definition; this name is the application's
 // view of it, so the two can never disagree.
-constexpr std::size_t kSensorCount = hal::kMaxSensors;
+constexpr std::size_t kSensorCount =
+    thermo::hardware_config::onewire_max_sensors;
 
 // Longest friendly sensor name the config form accepts (§5.1.3). The
 // payload keys are built from it, so the name is held in a fixed-capacity

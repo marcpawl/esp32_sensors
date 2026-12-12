@@ -17,16 +17,17 @@
 #include "espidfcpp/switch.hpp"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "hal/pin_map.hpp"
 #include "unity.h"
+
+#include "hwconfig/hwconfig.hpp"
 
 namespace {
 
 // The unit-test pins are named once in the shared pin map.
 constexpr gpio_num_t kTestGpio =
-    static_cast<gpio_num_t>(thermo::pins::test::kSoftSwitch1.as_int());
+    static_cast<gpio_num_t>(thermo::hardware_config::kSoftSwitch1);
 constexpr gpio_num_t kTestGpio2 =
-    static_cast<gpio_num_t>(thermo::pins::test::kSoftSwitch2.as_int());
+    static_cast<gpio_num_t>(thermo::hardware_config::kSoftSwitch2);
 constexpr TickType_t kSwitchIsrWaitTicks = pdMS_TO_TICKS(1000);
 constexpr TickType_t kNoSwitchIsrWaitTicks = pdMS_TO_TICKS(200);
 

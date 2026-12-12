@@ -42,7 +42,7 @@ set(EXTRA_COMPONENT_DIRS
 # Restrict the component set to `main` (and its requirements) plus `hal_stub`.
 # Without this the `linux` target also tries to build chip-specific components
 # such as esp_driver_ana_cmpr, which have no linux implementation and fail to
-# resolve. `hal_stub` pulls in the header-only `hal_common` it implements.
+# resolve. 
 set(COMPONENTS main hal_stub)
 
 # GCC's static analyzer for this repository's C++ code only; the module

@@ -3380,7 +3380,6 @@ class SubprojectBuildTests(unittest.TestCase):
             {
                 ("mcgowan", "esp32s3"),
                 ("components/hal/tests/test-hal-stub", "linux"),
-                ("components/hal/tests/test-hal-common", "linux"),
                 ("components/simulator/exe/donny", "linux"),
                 (dev.WIFI_HWSIM_DIR, "linux"),
                 ("components/hal/tests/esp_timer/stub", "linux"),
@@ -3398,7 +3397,6 @@ class SubprojectBuildTests(unittest.TestCase):
             [dev._repo_relative(path) for path in projects],
             [
                 dev.ESP_IDF_STABILITY_DIR,
-                dev.HAL_COMMON_TEST_DIR,
                 dev.HAL_STUB_TEST_DIR,
                 "components/hal/tests/esp_timer/board",
                 dev.ESP_TIMER_STUB_DIR,
@@ -3742,7 +3740,6 @@ class PlatformLayerOrderTests(unittest.TestCase):
                 "components/utility/tests",
                 "components/simulator/tests",
                 "components/espidfcpp/tests",
-                "components/hal/tests/test-hal-common",
                 "components/hal/hal_common",
                 "components/simulator/exe/donny",
                 dev.UNIT_TESTS_ESP32_DIR,
@@ -3757,7 +3754,6 @@ class PlatformLayerOrderTests(unittest.TestCase):
             [
                 "components/utility/tests",
                 "components/hal/hal_common",
-                "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
                 "components/espidfcpp/tests",
                 "components/logic/tests",
@@ -6438,7 +6434,6 @@ class CommandRegistryTests(unittest.TestCase):
             ],
             [
                 "unit-tests/esp-idf-stability",
-                "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
                 "components/hal/tests/esp_timer/stub",
                 dev.UNIT_TESTS_LINUX_DIR,
@@ -6727,7 +6722,6 @@ class HostTestCommandTests(unittest.TestCase):
         for removed in (
             "test",
             "test-utility",
-            "test-hal-common",
             "test-hal-stub",
             "test-logic",
             "test-espidf-cpp-linux",
@@ -6754,7 +6748,6 @@ class HostTestCommandTests(unittest.TestCase):
         expected = []
         for relative in (
             dev.ESP_IDF_STABILITY_DIR,
-            dev.HAL_COMMON_TEST_DIR,
             dev.HAL_STUB_TEST_DIR,
             dev.ESP_TIMER_STUB_DIR,
             dev.UNIT_TESTS_LINUX_DIR,

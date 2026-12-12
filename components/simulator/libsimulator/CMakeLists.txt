@@ -10,7 +10,7 @@
 # `logic::Board`. `libespidfcpp` is public because
 # `simulator/console_task.hpp` derives from `espidfcpp::Task`. `libutility` is
 # public because `simulator/console_protocol.hpp` exposes its fixed-capacity
-# string. The `hal_common` vocabulary is a private implementation detail.
+# string. 
 if(NOT IDF_TARGET STREQUAL "linux")
     message(FATAL_ERROR
         "libsimulator targets the ESP-IDF 'linux' target only "
@@ -33,7 +33,6 @@ idf_component_register(
         liblogic
         libutility
     PRIV_REQUIRES
-        hal_common
 )
 
 # Headers are target sources so a CMake file-API client (CLion) attaches them

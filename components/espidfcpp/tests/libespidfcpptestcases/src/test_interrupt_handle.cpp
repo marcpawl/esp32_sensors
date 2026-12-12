@@ -19,16 +19,16 @@
 #include "espidfcpp/interrupt_handle.hpp"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "hal/pin_map.hpp"
+#include "hwconfig/hwconfig.hpp"
 #include "unity.h"
 
 namespace {
 
 // The unit-test pins are named once in the shared pin map.
 constexpr gpio_num_t kTestGpio =
-    static_cast<gpio_num_t>(thermo::pins::test::kSoftSwitch1.as_int());
+    gpio_num_t(thermo::hardware_config::kSoftSwitch1);
 constexpr gpio_num_t kTestGpio2 =
-    static_cast<gpio_num_t>(thermo::pins::test::kSoftSwitch2.as_int());
+    gpio_num_t(thermo::hardware_config::kSoftSwitch2);
 constexpr TickType_t kIsrWaitTicks = pdMS_TO_TICKS(1000);
 constexpr TickType_t kNoIsrWaitTicks = pdMS_TO_TICKS(200);
 
