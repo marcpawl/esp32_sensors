@@ -40,6 +40,7 @@ idf_component_register(
         "include"
     REQUIRES
         libespidfcpp
+	hwconfig
         # `logic/rtc_state.hpp` names `utility::static_vector` in its public
         # members, so the plain-capacity container is a public requirement too.
         libutility
