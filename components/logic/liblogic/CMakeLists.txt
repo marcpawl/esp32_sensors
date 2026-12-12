@@ -77,7 +77,6 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/reboot.hpp"
     "include/logic/reset_gesture.hpp"
     "include/logic/rom_id.hpp"
-    "include/logic/rtc_state.hpp"
     "include/logic/self_signed_cert.hpp"
     "include/logic/temp_format.hpp"
     "include/logic/web/configuration_page.hpp"
