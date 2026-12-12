@@ -15,10 +15,10 @@
 
 #include <cstdint>
 
-#include "hwconfig/hwconfig.hpp"
 #include "espidfcpp/gpio.hpp"
 #include "espidfcpp/led.hpp"
 #include "espidfcpp/softled.hpp"
+#include "hwconfig/hwconfig.hpp"
 #include "unity.h"
 
 namespace {

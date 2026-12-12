@@ -22,7 +22,8 @@
 
 namespace thermo::espidfcpp {
 
-inline constexpr std::size_t kMaxDs18b20Devices = hardware_config::onewire_max_sensors;
+inline constexpr std::size_t kMaxDs18b20Devices =
+    hardware_config::onewire_max_sensors;
 
 // A DS18B20 ROM ID in on-wire order: family byte at index 0, ROM CRC at index
 // 7.

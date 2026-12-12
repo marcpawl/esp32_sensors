@@ -49,8 +49,7 @@ void InterruptHandle::release() noexcept
     if (!gpio_.has_value()) {
         return;
     }
-    ESP_ERROR_CHECK(
-        gpio_isr_handler_remove(gpio_->as_gpio_num_t()));
+    ESP_ERROR_CHECK(gpio_isr_handler_remove(gpio_->as_gpio_num_t()));
     gpio_.reset();
 }
 
