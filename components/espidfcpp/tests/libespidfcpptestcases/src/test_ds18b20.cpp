@@ -20,7 +20,7 @@
 
 #include "espidfcpp/detail/ds18b20_protocol.hpp"
 #include "espidfcpp/ds18b20.hpp"
-#include "hal/pin_map.hpp"
+#include "hwconfig/hwconfig.hpp"
 #include "unity.h"
 
 namespace {
@@ -382,8 +382,7 @@ void expect_reading(const Ds18b20Readings& readings, std::size_t index,
     }
 }
 
-constexpr gpio_num_t kTestPin =
-    static_cast<gpio_num_t>(thermo::pins::test::kDs18b20.as_int());
+constexpr gpio_num_t kTestPin = thermo::hardware_config::kSoftDs18b20;
 constexpr Gpio kTestGpio{kTestPin};
 
 void cleanup_pin() noexcept

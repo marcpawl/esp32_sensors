@@ -18,7 +18,7 @@
 #include "espidfcpp/gpio.hpp"
 #include "espidfcpp/led.hpp"
 #include "espidfcpp/softled.hpp"
-#include "hal/pin_map.hpp"
+#include "hwconfig/hwconfig.hpp"
 #include "unity.h"
 
 namespace {
@@ -31,10 +31,8 @@ using thermo::espidfcpp::SoftLed;
 // The unit-test pins are named once in the shared pin map. They are spare,
 // output-capable pins that are never part of the physical wiring, so driving
 // them cannot disturb the board or the USB-Serial/JTAG console.
-constexpr gpio_num_t kFirstPinNumber =
-    static_cast<gpio_num_t>(thermo::pins::test::kSoftLed1.as_int());
-constexpr gpio_num_t kSecondPinNumber =
-    static_cast<gpio_num_t>(thermo::pins::test::kSoftLed2.as_int());
+constexpr gpio_num_t kFirstPinNumber = thermo::hardware_config::kSoftLed1;
+constexpr gpio_num_t kSecondPinNumber = thermo::hardware_config::kSoftLed2;
 constexpr Gpio kFirstPin{kFirstPinNumber};
 constexpr Gpio kSecondPin{kSecondPinNumber};
 
