@@ -79,6 +79,7 @@ idf_component_register(
     REQUIRES
         libutility
         hal_common
+	hwconfig
         esp_http_server
         esp_ringbuf
         esp_timer

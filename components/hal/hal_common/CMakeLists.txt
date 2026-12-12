@@ -10,7 +10,6 @@
 
 idf_component_register(
     INCLUDE_DIRS
-        "include"
     REQUIRES
         esp_common
 )
@@ -18,5 +17,4 @@ idf_component_register(
 # Headers are target sources so a CMake file-API client (CLion) attaches them
 # to this target; CMake adds no compile step for a header.
 target_sources(${COMPONENT_LIB} PRIVATE
-    "include/hal/ds18b20_types.hpp"
 )
