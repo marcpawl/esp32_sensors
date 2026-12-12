@@ -115,7 +115,6 @@ commands; the rest are native CLion **CMake** run configurations.
 One configuration exists per `linux` project:
 
 - `test-hal-stub (linux ELF, container)`
-- `test-hal-common (linux ELF, container)`
 - `test-esp_timer-stub (linux ELF, container)`
 - `donny (linux ELF, container)`
 - `unit-tests-linux (linux ELF, container)`
@@ -148,7 +147,7 @@ One configuration exists per component owning a buildable ESP-IDF project:
 - `Build espidfcpp component (container)` — `components/espidfcpp`
 - `Build simulator component (container)` — `components/simulator`
 
-Each passes its directory to `scripts/dev.py build`, so `hal` builds all four
+Each passes its directory to `scripts/dev.py build`, so `hal` builds all three
 of its test projects in one go. `components/sml` is header-only, has no
 project to discover, and intentionally has no configuration.
 

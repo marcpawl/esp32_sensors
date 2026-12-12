@@ -1,72 +1,40 @@
-# The HAL layer
+# The HAL shims
 
-`components/hal/` holds the hardware abstraction shared by firmware and
-host tests. Root guidance is in `../AGENTS.md`; layering rules are in the
-`platform_layers` skill. `hal_stub/AGENTS.md` covers the mirrored ESP-IDF
-headers.
+`components/hal/` holds the host-side Linux implementations of the ESP-IDF
+APIs the distribution does not provide. Root guidance is in `../AGENTS.md`;
+layering rules are in the `platform_layers` skill. `hal_stub/AGENTS.md` covers
+the mirrored ESP-IDF headers.
 
 ## Components
 
 | Component | Kind | Linked by | Provides |
 |---|---|---|---|
-| `hal_common` | header-only | everything | shared types and concepts |
 | `hal_stub` | `.cpp` | host tests, simulator | pin-free software stubs |
 | `hal_hwsim` | `.cpp` | opt-in `wifi_hwsim` | real Linux WiFi backend |
 
-The HAL keeps implementation-free vocabulary and the host stubs; the
-concrete device drivers, such as `espidfcpp::Switch` and
-`espidfcpp::Ds18b20`, live in `libespidfcpp`.
+The HAL is a host-side ESP-IDF shim layer; the concrete device drivers, such
+as `espidfcpp::Switch` and `espidfcpp::Ds18b20`, live in `libespidfcpp`.
 
 A project links at most one HAL implementation: `hal_stub` is the pin-free
-implementation for host tests, while the firmware links no HAL
-implementation and excludes `hal_stub` with `EXCLUDE_COMPONENTS` (set before
-`project()`). `hal_common` is never excluded.
+implementation for host tests, while the firmware links no HAL implementation
+and excludes `hal_stub` with `EXCLUDE_COMPONENTS` (set before `project()`).
+`hal_hwsim` replaces only `hal_stub`'s WiFi driver source in the opt-in
+`wifi_hwsim` project.
 
 ## Non-obvious contracts
 
-- **Header pair.** Each device the HAL still owns has shared vocabulary in
-  `hal_common` (`hal/<device>_types.hpp`) and a same-named
-  per-implementation header under `hal_stub/` that adds the concrete class.
-  The stub cannot drift from the vocabulary. `hal/ds18b20_types.hpp` is
-  vocabulary-only now: the DS18B20 driver lives in `espidfcpp::Ds18b20`.
-- **Switches are poles, not push buttons.** A momentary button is a switch
-  a caller closes and opens again. `SwitchCallback` is a move-only
-  `std::move_only_function<void() noexcept>`: the `noexcept` is part of
-  the ISR contract, and an empty callback unregisters. `set_interrupt()`
-  marks its parameter `[[thermo::isr_safe]]`. The destructor calls
-  `remove_interrupt()`, and `espidfcpp::Switch` asserts that the ISR is not
-  still inside the callback — a handler entered during removal would read a
-  destroyed switch, so the firmware aborts instead of proceeding.
-- **`hal::Gpio` is a strong type.** Every wired device takes `Gpio`, not
-  `int`: the constructor is `explicit` and `as_int()` is the only way out,
-  so conversions are greppable. It stores `int`, not `gpio_num_t`,
-  because `hal_common` builds on `linux`, where the driver header is
-  absent; the cast lives in `libespidfcpp` next to the driver call.
-- **The HAL is semantics-free.** `SwitchState::kOn` means the pole is
-  closed; edge detection, debouncing, and hold timing belong to callers.
-- **LEDs are not HAL devices.** Their vocabulary and GPIO wrapper live in
-  `libespidfcpp`; `logic::Board` owns the two LEDs and `LedTask` drives them.
-- **The mode switch is two switches.** ESP-IDF has no DPDT notion, so
-  `config_switch()` and `run_switch()` are independent `Switch`es and the
-  pole mapping lives in `logic/mode_selection.hpp`: both on is invalid,
-  both off is center/Off, one on selects Configure or Run. `set()` on the
-  stub reproduces bad hardware.
-
-- **WiFi is not a HAL device.** `espidfcpp::WifiRadio` owns the AP and the
-  station; callers decide when each interface runs. `hal_stub` still mirrors
-  the ESP-IDF WiFi driver and implements it in software so host tests of that
-  wrapper need no radio.
-
+- **Mirrored headers.** `hal_stub` mirrors the ESP-IDF headers that cannot be
+  used on the `linux` target, so sources keep the ESP-IDF include spelling on
+  both targets. `hal_stub/AGENTS.md` defines the contract.
 
 ## Tests
 
-The implementation-free vocabulary is covered by `tests/test-hal-common/`,
-the pin-free stubs by `tests/test-hal-stub/`. The `esp_timer` cases are shared
-between `tests/esp_timer/stub/` (host) and `tests/esp_timer/board/` (chip,
-flashed by its `test.py` driver). Read the test sources for what each case
-pins.
+The pin-free stubs are covered by `tests/test-hal-stub/`. The `esp_timer` cases
+are shared between `tests/esp_timer/stub/` (host) and `tests/esp_timer/board/`
+(chip, flashed by its `test.py` driver). Read the test sources for what each
+case pins.
 
 Run them with
-`./scripts/dev.py test-linux components/hal/tests/test-hal-common` and
-`./scripts/dev.py test-linux components/hal/tests/test-hal-stub`, or the
+`./scripts/dev.py test-linux components/hal/tests/test-hal-stub` and
+`./scripts/dev.py test-linux components/hal/tests/esp_timer/stub`, or the
 on-target ones with `./scripts/dev.py test-esp32`.

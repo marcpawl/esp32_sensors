@@ -49,7 +49,7 @@ Within layer 1 the walk order is `hal_stub`, `hal_hwsim`, `test-hal-stub`,
 
 ## Buckets
 
-- [ ] **Bucket 1 — Rewrite the live prose.**
+- [x] **Bucket 1 — Rewrite the live prose.**
   - `components/hal/AGENTS.md`: retitle and redefine the group as the Linux
     shims, delete the `hal_common` row, the header-pair contract, the
     strong-type / switch / pole / LED / "WiFi is not a HAL device" vocabulary
