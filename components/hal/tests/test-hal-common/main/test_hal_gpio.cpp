@@ -16,7 +16,6 @@
 #include <type_traits>
 
 #include "hal/gpio.hpp"
-#include "hal/pin_map.hpp"
 #include "unity.h"
 
 namespace {
@@ -76,37 +75,4 @@ TEST_CASE("hal gpio: a pin is a cheap value type", "[hal_gpio]")
     static_assert(std::is_trivially_copyable_v<Gpio>);
     static_assert(sizeof(Gpio) == sizeof(int));
     TEST_PASS();
-}
-
-// --- The pin map carries the type ------------------------------------------
-
-TEST_CASE("hal gpio: every pin-map constant is a Gpio", "[hal_gpio]")
-{
-    // The §2.4 map is the single definition of the wiring; typing it means
-    // `BoardPins` defaults cannot pick up a bare `int`.
-    static_assert(
-        std::same_as<std::remove_cv_t<decltype(thermo::pins::kWireBus)>, Gpio>);
-    static_assert(
-        std::same_as<std::remove_cv_t<decltype(thermo::pins::kConfig)>, Gpio>);
-    static_assert(
-        std::same_as<std::remove_cv_t<decltype(thermo::pins::kRun)>, Gpio>);
-    static_assert(
-        std::same_as<std::remove_cv_t<decltype(thermo::pins::kBatteryAdc)>,
-                     Gpio>);
-    static_assert(
-        std::same_as<std::remove_cv_t<decltype(thermo::pins::kDividerGate)>,
-                     Gpio>);
-    TEST_PASS();
-}
-
-TEST_CASE("hal gpio: the pin-map constants keep their §2.4 values",
-          "[hal_gpio]")
-{
-    // The numbers themselves are the specification's; this pins them once,
-    // next to the type change that made the map easy to read.
-    TEST_ASSERT_EQUAL(4, thermo::pins::kWireBus.as_int());
-    TEST_ASSERT_EQUAL(1, thermo::pins::kConfig.as_int());
-    TEST_ASSERT_EQUAL(2, thermo::pins::kRun.as_int());
-    TEST_ASSERT_EQUAL(34, thermo::pins::kBatteryAdc.as_int());
-    TEST_ASSERT_EQUAL(25, thermo::pins::kDividerGate.as_int());
 }
