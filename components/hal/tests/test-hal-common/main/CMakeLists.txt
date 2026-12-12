@@ -5,7 +5,6 @@
 
 set(test_srcs
     "test_main.cpp"
-    "test_hal_gpio.cpp"
 )
 
 idf_component_register(

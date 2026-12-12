@@ -58,6 +58,7 @@ idf_component_register(
         "src"
     PRIV_REQUIRES
         unity
+	hwconfig
         libespidfcpp
         ${GPIO_DEPENDENCY}
         freertos
