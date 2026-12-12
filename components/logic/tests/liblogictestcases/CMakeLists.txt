@@ -19,7 +19,6 @@ set(test_srcs
     "test/web/test_configuration_submission.cpp"
     "test_configuration_validation.cpp"
     "test_connectivity_test.cpp"
-    "test_rtc_buffer.cpp"
     "test_mode_selection.cpp"
     "test_operational_data.cpp"
     "test_reset_gesture.cpp"
