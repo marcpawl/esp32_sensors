@@ -41,7 +41,8 @@ own grouping directory as well as `components/`.
   repository root, name a project such as `mcgowan`).
 - CLion setup and the merged compilation database are in the `clion` skill.
 - Plans live in `doc/plans/` and completed plans move to `doc/plans/archive/`;
-  the `interview` skill defines their naming, contents, and upkeep.
+  the `interview` skill defines their naming, contents, and upkeep, and the
+  `plan_execution` skill defines how an agreed plan is delivered.
 
 ## Testing
 
@@ -79,6 +80,8 @@ flags.
   is one narrow, unambiguous operation, such as committing, pushing, and
   creating a non-draft pull request; anything larger uses the interview's
   plan-and-buckets workflow.
+- Once a plan is agreed, load the `plan_execution` skill and work its buckets
+  one at a time, stopping for review after each.
 - When a bug turns up during a task, follow the `bug_found` skill.
 - Explain the plan and each step before doing the work.
 - If more than five minutes has passed after output that needs a user
