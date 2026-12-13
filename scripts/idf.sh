@@ -67,4 +67,15 @@ if [ -z "${IDF_PYTHON_ENV_PATH-}" ] || [ -z "${ESP_IDF_VERSION-}" ]; then
     . "${IDF_PATH}/export.sh" > /dev/null
 fi
 
+# Cap the parallelism of this build unless the caller already chose a value.
+# The root aggregator invokes one `idf.py build` per subproject, and each one
+# starts its own Ninja at the default cores+2 jobs. With nine subprojects that
+# oversubscribes both CPU and RAM - on the project's 16-vCPU / 8 GB dev VM it
+# exhausts memory and the host swaps hard enough to freeze. CLion and dev.py
+# both drive idf.py through this wrapper, so defaulting here covers them;
+# docker-compose.yml sets the same value for raw `docker compose run` calls
+# that skip the wrapper. Override by exporting IDF_PY_BUILD_JOBS yourself.
+IDF_PY_BUILD_JOBS="${IDF_PY_BUILD_JOBS:-8}"
+export IDF_PY_BUILD_JOBS
+
 exec "$@"

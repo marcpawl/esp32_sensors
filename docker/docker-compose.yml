@@ -177,6 +177,13 @@ services:
     working_dir: /project
     environment:
       HISTFILE: /home/dev/.commandhistory/.bash_history
+      # Cap the parallelism of each subproject's Ninja. The root aggregator
+      # runs one `idf.py build` per subproject, and Ninja defaults to
+      # cores+2 jobs, so without this a single serialized CLion build still
+      # fans out to every CPU. scripts/idf.sh defaults this to 8 as well;
+      # setting it here covers a raw `docker compose run --rm dev idf.py ...`
+      # that does not go through the wrapper.
+      IDF_PY_BUILD_JOBS: "8"
       # UBSan reports abort with a stack trace in the linux test suites, so a
       # finding cannot be printed and then lost in the rest of the output.
       UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"

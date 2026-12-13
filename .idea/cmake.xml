@@ -83,6 +83,16 @@
   compile database carries debug info and CLion's default CONFIG_NAME=Debug
   matches a configuration that actually exists.
 
+  BUILD_OPTIONS is "-j 1" on every profile. Each profile configures the repo
+  root (see KNOWN LIMITATION), so its build tree holds all nine *_build custom
+  targets, and Ninja would otherwise run them concurrently: nine `idf.py build`
+  processes, each starting its own Ninja with cores+2 jobs. On a 16-vCPU Linux
+  VM that is ~160 simultaneous compilers, which exhausts the VM's RAM and makes
+  the host swap hard enough to freeze. `-j 1` serializes the subprojects, the
+  same way `scripts/dev.py build` already does with its Unix Makefiles tree;
+  each subproject still builds in parallel internally, capped separately by
+  IDF_PY_BUILD_JOBS (defaulted in scripts/idf.sh, set in docker-compose.yml).
+
   KNOWN LIMITATION: the profiles above do NOT actually configure their
   subproject yet, so the code model they were meant to provide does not
   exist. GENERATION_DIR is only the *build* directory; the *source* directory
@@ -103,12 +113,12 @@
 <project version="4">
   <component name="CMakeSharedSettings">
     <configurations>
-      <configuration PROFILE_NAME="Espressif ESP32-S3" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/mcgowan/cmake-build-esp32s3" GENERATION_OPTIONS="-DIDF_TARGET=esp32s3 -DCMAKE_BUILD_TYPE=Debug" />
-      <configuration PROFILE_NAME="Host tests (esp_timer stub)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/hal/tests/esp_timer/stub/cmake-build-linux-esp-timer-stub" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
-      <configuration PROFILE_NAME="Host tests (test-hal-stub)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/hal/tests/test-hal-stub/cmake-build-linux-test-hal-stub" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
-      <configuration PROFILE_NAME="Linux app (donny)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/simulator/exe/donny/cmake-build-linux-donny" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
-      <configuration PROFILE_NAME="Host tests (esp-idf-stability)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/unit-tests/esp-idf-stability/cmake-build-linux-esp-idf-stability" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
-      <configuration PROFILE_NAME="Host tests (unit-tests-linux)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/unit-tests/unit-tests-linux/cmake-build-linux-unit-tests-linux" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
+      <configuration PROFILE_NAME="Espressif ESP32-S3" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/mcgowan/cmake-build-esp32s3" GENERATION_OPTIONS="-DIDF_TARGET=esp32s3 -DCMAKE_BUILD_TYPE=Debug" BUILD_OPTIONS="-j 1" />
+      <configuration PROFILE_NAME="Host tests (esp_timer stub)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/hal/tests/esp_timer/stub/cmake-build-linux-esp-timer-stub" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" BUILD_OPTIONS="-j 1" />
+      <configuration PROFILE_NAME="Host tests (test-hal-stub)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/hal/tests/test-hal-stub/cmake-build-linux-test-hal-stub" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" BUILD_OPTIONS="-j 1" />
+      <configuration PROFILE_NAME="Linux app (donny)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/simulator/exe/donny/cmake-build-linux-donny" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" BUILD_OPTIONS="-j 1" />
+      <configuration PROFILE_NAME="Host tests (esp-idf-stability)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/unit-tests/esp-idf-stability/cmake-build-linux-esp-idf-stability" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" BUILD_OPTIONS="-j 1" />
+      <configuration PROFILE_NAME="Host tests (unit-tests-linux)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/unit-tests/unit-tests-linux/cmake-build-linux-unit-tests-linux" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" BUILD_OPTIONS="-j 1" />
     </configurations>
   </component>
 </project>
