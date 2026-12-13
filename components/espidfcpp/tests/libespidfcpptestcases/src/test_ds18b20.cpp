@@ -25,10 +25,10 @@
 
 namespace {
 
-using thermo::espidfcpp::OnewireDeviceId;
 using thermo::espidfcpp::Ds18b20;
 using thermo::espidfcpp::Ds18b20Readings;
 using thermo::espidfcpp::Gpio;
+using thermo::espidfcpp::OnewireDeviceId;
 using thermo::espidfcpp::detail::Ds18b20Protocol;
 
 constexpr std::size_t kMaxFakeDevices = 3;
@@ -44,7 +44,7 @@ constexpr std::uint8_t kReadScratchpad = 0xBE;
 constexpr std::uint8_t kFamilyDs18b20 = 0x28;
 
 OnewireDeviceId make_rom(std::uint8_t family,
-                  std::array<std::uint8_t, 6> serial) noexcept
+                         std::array<std::uint8_t, 6> serial) noexcept
 {
     std::uint8_t bytes[8] = {family,    serial[0], serial[1], serial[2],
                              serial[3], serial[4], serial[5], 0};

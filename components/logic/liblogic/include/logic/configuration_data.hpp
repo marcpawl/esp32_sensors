@@ -49,9 +49,16 @@ struct SensorNameMapping {
 using SensorNameMappings =
     utility::static_vector<SensorNameMapping, espidfcpp::kMaxDs18b20Devices>;
 
+template<typename Container>
+constexpr std::size_t max_size() noexcept {
+    return std::tuple_size_v<Container>;
+}
+
+
 // A ROM ID written as hex: 16 characters, uppercase, on-wire order (family
 // byte first, CRC last).
-inline constexpr std::size_t kOnewireDeviceIdHexLength = 16;
+inline constexpr std::size_t kOnewireDeviceIdHexLength =
+    2 * max_size<espidfcpp::OnewireDeviceId>();
 using OnewireDeviceIdText = utility::static_string<kOnewireDeviceIdHexLength>;
 
 [[nodiscard]] OnewireDeviceIdText format_device_id(

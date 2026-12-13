@@ -271,7 +271,7 @@ constexpr void append_sensor_name_mappings_section(
     Page& out, SensorNameMappings const& data,
     ConfigurationErrors const& errors) noexcept
 {
-// TODO(AI)  table with mappings from OnewireDeviceId (read-only)
+    // TODO(AI)  table with mappings from OnewireDeviceId (read-only)
     // to SensorName (editable UTF-8).
 }
 
@@ -523,7 +523,8 @@ void render_form(ConfigurationData const& data,
     append_access_point_section(out, data, errors);
     append_station_section(out, data, errors);
     append_connectivity_section(out, data, errors);
-    append_sensor_name_mappings_section(out, data.sensor_name_mappings_, errors);
+    append_sensor_name_mappings_section(out, data.sensor_name_mappings_,
+                                        errors);
     append_document_end(out);
 }
 
