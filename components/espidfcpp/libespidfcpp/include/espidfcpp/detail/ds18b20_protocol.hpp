@@ -186,7 +186,7 @@ class Ds18b20Protocol {
             last_discrepancy = last_zero;
 
             if (rom[0] == kFamilyDs18b20 && crc8(rom, 7) == rom[7]) {
-                DeviceId id{};
+                OnewireDeviceId id{};
                 for (std::size_t i = 0; i < id.size(); ++i) {
                     id[i] = static_cast<std::byte>(rom[i]);
                 }
@@ -200,7 +200,7 @@ class Ds18b20Protocol {
     }
 
     [[nodiscard]] std::optional<utility::CentiCelsius> read_scratchpad(
-        DeviceId const& id) noexcept
+        OnewireDeviceId const& id) noexcept
     {
         if (!line_.reset()) {
             return std::nullopt;

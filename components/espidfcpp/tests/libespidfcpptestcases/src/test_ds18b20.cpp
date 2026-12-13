@@ -25,7 +25,7 @@
 
 namespace {
 
-using thermo::espidfcpp::DeviceId;
+using thermo::espidfcpp::OnewireDeviceId;
 using thermo::espidfcpp::Ds18b20;
 using thermo::espidfcpp::Ds18b20Readings;
 using thermo::espidfcpp::Gpio;
@@ -43,21 +43,21 @@ constexpr std::uint8_t kConvertT = 0x44;
 constexpr std::uint8_t kReadScratchpad = 0xBE;
 constexpr std::uint8_t kFamilyDs18b20 = 0x28;
 
-DeviceId make_rom(std::uint8_t family,
+OnewireDeviceId make_rom(std::uint8_t family,
                   std::array<std::uint8_t, 6> serial) noexcept
 {
     std::uint8_t bytes[8] = {family,    serial[0], serial[1], serial[2],
                              serial[3], serial[4], serial[5], 0};
     bytes[7] = thermo::espidfcpp::detail::crc8(bytes, 7);
 
-    DeviceId id{};
+    OnewireDeviceId id{};
     for (std::size_t i = 0; i < id.size(); ++i) {
         id[i] = static_cast<std::byte>(bytes[i]);
     }
     return id;
 }
 
-DeviceId with_bad_rom_crc(DeviceId id) noexcept
+OnewireDeviceId with_bad_rom_crc(OnewireDeviceId id) noexcept
 {
     id[7] =
         static_cast<std::byte>(std::to_integer<std::uint8_t>(id[7]) ^ 0xFFU);
@@ -69,19 +69,19 @@ DeviceId with_bad_rom_crc(DeviceId id) noexcept
 // the three-device fixture take a second-pass branch below the last
 // discrepancy where the stored ROM bit is zero, which is the `last_zero`
 // update the old 0-based HAL search missed.
-const DeviceId kRomA =
+const OnewireDeviceId kRomA =
     make_rom(kFamilyDs18b20, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
-const DeviceId kRomB =
+const OnewireDeviceId kRomB =
     make_rom(kFamilyDs18b20, {0x03, 0x00, 0x00, 0x00, 0x00, 0x00});
-const DeviceId kRomC =
+const OnewireDeviceId kRomC =
     make_rom(kFamilyDs18b20, {0x0C, 0x00, 0x00, 0x00, 0x00, 0x00});
 // A different family differs from 0x28 at ROM bit 0, exercising the initial
 // 1-based-position case that collided with the old `last_discrepancy == 0`.
-const DeviceId kRomWrongFamily =
+const OnewireDeviceId kRomWrongFamily =
     make_rom(0x29, {0x00, 0x00, 0x00, 0x00, 0x00, 0x00});
 
 struct FakeDevice {
-    DeviceId rom{};
+    OnewireDeviceId rom{};
     std::int16_t raw = 0;
     bool scratchpad_crc_valid = true;
     bool converted = false;
@@ -363,7 +363,7 @@ Ds18b20Readings run_protocol(FakeLine& line, FakeDelay& delay) noexcept
 }
 
 void expect_reading(const Ds18b20Readings& readings, std::size_t index,
-                    const DeviceId& id,
+                    const OnewireDeviceId& id,
                     std::optional<std::int16_t> temperature) noexcept
 {
     TEST_ASSERT_TRUE(index < readings.size());

@@ -29,12 +29,12 @@ inline constexpr std::size_t kMaxDs18b20Devices =
 
 // A DS18B20 ROM ID in on-wire order: family byte at index 0, ROM CRC at index
 // 7.
-using DeviceId = std::array<std::byte, 8>;
+using OnewireDeviceId = std::array<std::byte, 8>;
 
 // One discovered device and its temperature. A missing or unreadable
 // scratchpad leaves the temperature empty.
 struct TemperatureSensorReading {
-    DeviceId device_id_{};
+    OnewireDeviceId device_id_{};
     std::optional<utility::CentiCelsius> temperature_;
 };
 
