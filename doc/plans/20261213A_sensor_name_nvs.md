@@ -98,7 +98,7 @@ Maximum size: `1 + 3 * (8 + 1 + 32) = 124` bytes.
 Implementation follows `.opencode/skills/plan_execution/SKILL.md`: work one
 bucket at a time, tick it off, record deviations, commit, and stop for review.
 
-- [ ] **Bucket 1 — Replace the duplicate-field mask with `std::bitset`.**
+- [x] **Bucket 1 — Replace the duplicate-field mask with `std::bitset`.**
   In `components/logic/liblogic/src/web/configuration_submission.cpp`:
   - Add `#include <bitset>`.
   - Replace `std::uint8_t seen = 0;` with
@@ -356,3 +356,12 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
   **Done when:** every gate prints its success line and exits zero.
 
 ## Deviations
+
+- **Bucket 1 — pre-existing formatting drift left for Bucket 8.** Running
+  `./scripts/dev.py format` also rewrote three files this bucket does not
+  touch (`test_ds18b20.cpp`, `configuration_data.hpp`, and
+  `configuration_page.cpp`), so they were already unformatted on the base
+  commit. Those changes were reverted to keep this commit a pure refactor;
+  Bucket 8's `format` gate will pick them up. `clang-tidy` also refused to run
+  until `scripts/dev.py build components/espidfcpp/tests/wifi_ap_death` created
+  that project's `compile_commands.json`; after that build it passed.

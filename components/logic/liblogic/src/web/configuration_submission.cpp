@@ -10,6 +10,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <bitset>
 #include <string_view>
 
 #include <cstddef>
@@ -144,7 +145,7 @@ constexpr void apply_value(ConfigurationData& candidate,
         return result;
     }
 
-    std::uint8_t seen = 0;
+    std::bitset<kConfigurationFieldCount> seen;
     for (const HttpField& field : request.fields) {
         const std::string_view name(field.name.c_str(), field.name.size());
         const std::string_view value = field.value;
@@ -159,12 +160,11 @@ constexpr void apply_value(ConfigurationData& candidate,
         }
 
         const auto index = static_cast<std::size_t>(*parsed);
-        const auto bit = static_cast<std::uint8_t>(std::uint8_t{1} << index);
-        if ((seen & bit) != 0) {
+        if (seen[index]) {
             result.status = SubmissionStatus::kMalformed;
             return result;
         }
-        seen = static_cast<std::uint8_t>(seen | bit);
+        seen[index] = true;
 
         result.changed_fields.push_back(*parsed);
         apply_value(result.candidate, *parsed, value, result.errors);
