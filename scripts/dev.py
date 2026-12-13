@@ -3287,9 +3287,9 @@ def _layer_order(path: Path | str, root: Path = REPO_ROOT) -> tuple[int, int]:
 
     Repo-relative paths and `/project/...` container paths are both accepted.
     The longest matching prefix wins, so `components/hal/hal_stub` is ordered
-    before the other HAL components even though both sit under `components/hal`.
-    A path with no entry in `LAYER_ORDER` is unlayered and sorts before the
-    stack.
+    before the other HAL components even though both sit under
+    `components/hal`. A path with no entry in `LAYER_ORDER` is unlayered and
+    sorts before the stack.
     """
     candidate = _path_pattern(str(path), root=root, cwd=root)
     relative = _repo_relative(candidate, root)
