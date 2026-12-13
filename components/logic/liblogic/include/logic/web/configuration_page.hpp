@@ -36,6 +36,11 @@ using Page = thermo::utility::static_string<kPageCapacity>;
 // changes the URL instead of waiting this lifetime out.
 inline constexpr std::uint32_t kScriptMaxAgeSeconds = 300;
 
+// Prefix of a sensor name input name: `sensor_name_` followed by the ROM ID
+// text. Every row posts `ConfigurationField::kSensorNames`, so these names are
+// deliberately absent from `ConfigurationField`.
+inline constexpr std::string_view kSensorNameFieldPrefix = "sensor_name_";
+
 // The JavaScript asset served at `/config.js`. It is a string constant rather
 // than a generated file so the host tests and the firmware serve the same
 // bytes, and so the renderer stays allocation-free.

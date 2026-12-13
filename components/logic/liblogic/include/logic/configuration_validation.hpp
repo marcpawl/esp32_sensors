@@ -44,6 +44,8 @@ inline constexpr std::string_view kNtpHostMessage =
     "NTP host must be 1-64 characters without spaces or ':'";
 inline constexpr std::string_view kDestinationMessage =
     "Destination must be a Google Apps Script /exec URL";
+inline constexpr std::string_view kSensorNameMessage =
+    "Sensor names must be printable ASCII, at most 32 characters";
 
 // The editable configuration fields, in page order. The form renderer and the
 // submission parser both key their per-field data off this enum.

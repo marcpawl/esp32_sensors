@@ -218,7 +218,7 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
   **Done when:** the host `test_configuration_data` cases pass, and the existing
   page/submission tests still compile and pass with the ninth enum value.
 
-- [ ] **Bucket 4 — Submission parsing for sensor name fields.**
+- [x] **Bucket 4 — Submission parsing for sensor name fields.**
   In `components/logic/liblogic/include/logic/web/configuration_page.hpp`:
   - Add
     `inline constexpr std::string_view kSensorNameFieldPrefix = "sensor_name_";`.
@@ -265,9 +265,8 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
 
 - [ ] **Bucket 5 — Validation rules for names.**
   In `components/logic/liblogic/include/logic/configuration_validation.hpp`:
-  - Add
-    `kSensorNameMessage = "Sensor names must be printable ASCII, at most 32 characters"`
-    and `kSensorNameDuplicateMessage = "Sensor names must be unique"`.
+  - Add `kSensorNameDuplicateMessage = "Sensor names must be unique"`;
+    `kSensorNameMessage` already exists from Bucket 4.
   - In `detail`, add constexpr helpers:
     - `printable_ascii(std::string_view)` — every byte is `0x20`..`0x7E`;
     - `ascii_lower(char)`;
@@ -289,6 +288,12 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
   - a name at 32 printable characters is valid;
   - exact and case-insensitive duplicates are invalid, including duplicates
     that only match after trimming.
+
+  Also add the two submission cases deferred from Bucket 4 to
+  `components/logic/tests/liblogictestcases/test/web/test_configuration_submission.cpp`:
+  - a posted control/non-ASCII name is `kInvalid`;
+  - two mappings posted with the same name, including differing only by case,
+    are `kInvalid`.
 
   **Done when:** the host `test_configuration_validation` cases pass.
 
@@ -392,3 +397,16 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
   progress, commit `5bed37b` redefined `kOnewireDeviceIdHexLength` as
   `2 * max_size<OnewireDeviceId>()` and reformatted three files. That commit
   was kept as-is; the bucket only builds on it.
+
+- **Bucket 4 — `kSensorNameMessage` moved into this bucket.** The parser's
+  oversized-name error needs the message, but the bucket plan introduced it in
+  Bucket 5. It is now defined with the other messages; Bucket 5 only adds the
+  duplicate-name message.
+
+- **Bucket 4 — two test cases deferred to Bucket 5.** “A control/non-ASCII
+  character is invalid” and “two mappings with the same name are invalid”
+  depend on the printable-ASCII and duplicate checks that Bucket 5 adds to
+  `validate_configuration()`; neither can pass one bucket early. Both remain
+  listed under Bucket 5's own validation tests. Two extra parser cases were
+  added here: a lower-case ROM ID suffix is accepted, and a 32-character name
+  is accepted (the maximum).
