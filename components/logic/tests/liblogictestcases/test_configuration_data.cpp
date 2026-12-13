@@ -550,7 +550,8 @@ constexpr char kSensorNamesKey[] = "sensor_names";
 
 // The documented blob size: one count byte plus three maximum-size records.
 using SensorNamesBlob =
-    static_vector<std::byte, 1 + 3 * (8 + 1 + kSensorNameMaxLength)>;
+    static_vector<std::byte, 1 + 3 * (thermo::espidfcpp::kOnewireDeviceIdBytes +
+                                      1 + kSensorNameMaxLength)>;
 
 void append_device_id(SensorNamesBlob& blob, OnewireDeviceId const& device_id)
 {

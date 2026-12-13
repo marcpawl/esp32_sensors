@@ -38,7 +38,8 @@ constexpr char kSensorNames[] = "sensor_names";
 //   byte 0:            mapping count
 //   per mapping:       8 ROM ID bytes, 1 name length, then the name bytes
 constexpr std::size_t kMaxSensorNamesBlobBytes =
-    1 + espidfcpp::kMaxDs18b20Devices * (8 + 1 + kSensorNameMaxLength);
+    1 + espidfcpp::kMaxDs18b20Devices *
+            (espidfcpp::kOnewireDeviceIdBytes + 1 + kSensorNameMaxLength);
 using SensorNamesBlob =
     utility::static_vector<std::byte, kMaxSensorNamesBlobBytes>;
 
@@ -100,7 +101,7 @@ SensorNameMappings deserialize_mappings(SensorNamesBlob const& blob) noexcept
 
     SensorNameMappings mappings;
     for (std::size_t index = 0; index < count; ++index) {
-        if (blob.size() - offset < 8) {
+        if (blob.size() - offset < espidfcpp::kOnewireDeviceIdBytes) {
             return discard_mappings("truncated ROM ID");
         }
         SensorNameMapping mapping{};
