@@ -17,8 +17,11 @@ calls that finish a task. Use it unless the user asks for another workflow.
    from the branch point, and which handover files exist.
 2. Write the three files with the Write tool:
    - `.git/commit_msg.txt` — the commit message;
-   - `.git/pr_title.txt` — a title derived from all commits on the branch;
-   - `.git/pr_body.md` — a description under 100 words.
+   - `.git/pr_title.txt` — a title derived only from the commits between
+     the `v0.1` branch point and HEAD (the commits the dry run lists), not
+     from the branch's full history;
+   - `.git/pr_body.md` — a description under 100 words, drawn from those
+     same commits.
    Do not add a `pull_request:` trailer: the command appends or rewrites it
    once the pull request exists.
 3. Run `./scripts/dev.py git ship`. Success is one line:
@@ -256,8 +259,9 @@ The description is the merge commit's body, so write it the way the body of a
 commit is written in this repository, not the way a review comment is:
 
 - derive it from the issue the pull request is bound to, when there is one;
-  from the pull request summary; and from the git log entries for the commits
-  in the request;
+  from the pull request summary; and from the commits between the `v0.1`
+  branch point and HEAD — exactly the commits `git ship --dry-run` lists,
+  never the branch's full history or commits already on `v0.1`;
 - **under 100 words**, in one paragraph, describing what the commits solve
   rather than listing them;
 - wrapped at **72–79 columns**, so the commit body matches the log;
