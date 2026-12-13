@@ -1,14 +1,11 @@
 // Fixed capacities shared by the sample buffer, the payload, and the sensor
 // layer (§2.1, §4.1, §4.2).
 //
-// Part of the `liblogic` component. The sensor count is defined by the shared
-// `hal_common` vocabulary, so the bus and the application cannot disagree;
+// Part of the `liblogic` component. The sensor count comes from `hwconfig`,
+// so the bus and the application cannot disagree;
 // the RTC buffer capacity is an application property. Both the firmware and
 // the host tests use these names, and the header pulls in no board or
 // ESP-IDF driver.
-//
-// The GPIO assignment is a different kind of constant and lives with the HAL
-// vocabulary (`hal/pin_map.hpp`, namespace `thermo::pins`).
 #pragma once
 
 // NOLINTBEGIN
@@ -46,8 +43,5 @@ constexpr std::size_t kMaxPayloadBytes = 1024;
 // §4.1 record is ~12-18 bytes; §4.2 RTC slow memory yields ~450 samples.
 // Caps are deliberately conservative to keep the RTC struct small.
 constexpr std::size_t kMaxBufferRecords = 256;
-
-// The DS18B20 ROM-ID byte count lives with the type in `hal_common`
-// (`hal/ds18b20_types.hpp`: `thermo::hal::kRomIdBytes`).
 
 }  // namespace thermo::logic::limits

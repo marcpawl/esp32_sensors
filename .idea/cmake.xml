@@ -48,7 +48,6 @@
       profile                       subproject
       Espressif ESP32-S3            mcgowan/
       Host tests (test-hal-stub)    components/hal/tests/test-hal-stub/
-      Host tests (test-hal-common)  components/hal/tests/test-hal-common/
       Host tests (esp_timer stub)   components/hal/tests/esp_timer/stub/
       Linux app (donny)             components/simulator/exe/donny/
       Host tests (unit-tests-linux) unit-tests/unit-tests-linux/
@@ -106,7 +105,6 @@
     <configurations>
       <configuration PROFILE_NAME="Espressif ESP32-S3" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/mcgowan/cmake-build-esp32s3" GENERATION_OPTIONS="-DIDF_TARGET=esp32s3 -DCMAKE_BUILD_TYPE=Debug" />
       <configuration PROFILE_NAME="Host tests (esp_timer stub)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/hal/tests/esp_timer/stub/cmake-build-linux-esp-timer-stub" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
-      <configuration PROFILE_NAME="Host tests (test-hal-common)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/hal/tests/test-hal-common/cmake-build-linux-test-hal-common" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
       <configuration PROFILE_NAME="Host tests (test-hal-stub)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/hal/tests/test-hal-stub/cmake-build-linux-test-hal-stub" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
       <configuration PROFILE_NAME="Linux app (donny)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/components/simulator/exe/donny/cmake-build-linux-donny" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />
       <configuration PROFILE_NAME="Host tests (esp-idf-stability)" ENABLED="true" CONFIG_NAME="Debug" TOOLCHAIN_NAME="Default" GENERATION_DIR="$PROJECT_DIR$/unit-tests/esp-idf-stability/cmake-build-linux-esp-idf-stability" GENERATION_OPTIONS="-DIDF_TARGET=linux -DCMAKE_BUILD_TYPE=Debug" />

@@ -12,8 +12,6 @@
 # `esp_ringbuf` is public because `handle.hpp` and `ring_buffer.hpp` include
 # `freertos/ringbuf.h`; the component is available for the `linux` target too.
 #
-# `hal_common` is public because `interrupt_handle.hpp` names `hal::Gpio`.
-#
 # `nvs_flash` is public because `nvs.hpp` includes `nvs_flash.h` and
 # `nvs.cpp` calls the flash initialization API.
 #
@@ -78,7 +76,6 @@ idf_component_register(
         "include"
     REQUIRES
         libutility
-        hal_common
 	hwconfig
         esp_http_server
         esp_ringbuf

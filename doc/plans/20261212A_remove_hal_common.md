@@ -70,7 +70,7 @@ Within layer 1 the walk order is `hal_stub`, `hal_hwsim`, `hwconfig`,
   - Done when no live prose names `hal_common` or `test-hal-common` and the
     HAL prose describes only `hal_stub` and `hal_hwsim`.
 
-- [ ] **Bucket 2 — Remove the references and delete the projects.**
+- [x] **Bucket 2 — Remove the references and delete the projects.**
   - Root `CMakeLists.txt`: remove `test-hal-common` from the layout comment,
     the target-name example, `SUBPROJECTS`, the `STRINGS` property, and
     `KNOWN_SUBPROJECTS`; delete the `if(test-hal-common ...)` block.
