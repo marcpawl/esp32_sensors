@@ -36,6 +36,7 @@ constexpr char kAccessPointPassword_default[] = "thermo12";
 
 ConfigurationData read_configuration_data() noexcept
 {
+    // TODO(AI!) read sensor_name_mappings_
     {
         // Create the NVS namespace if it does not exist. This is a no-op if it
         // already exists; the handle closes (and commits) at the end of scope.
@@ -73,6 +74,8 @@ ConfigurationData read_configuration_data() noexcept
 void write_configuration_fields(const ConfigurationData& data,
                                 const ConfigurationFields& fields) noexcept
 {
+    // TODO(AI!) write sensor_name_mappings_
+
     espidfcpp::Nvs<espidfcpp::NvsMode::ReadWrite> nvs(kNamespace);
     for (const ConfigurationField field : fields) {
         switch (field) {
@@ -112,6 +115,8 @@ void write_configuration_fields(const ConfigurationData& data,
 
 void write_configuration_data(const ConfigurationData& data) noexcept
 {
+    // TODO(AI!) write sensor_name_mappings_
+
     ConfigurationFields all;
     for (std::size_t index = 0; index < kConfigurationFieldCount; ++index) {
         all.push_back(static_cast<ConfigurationField>(index));

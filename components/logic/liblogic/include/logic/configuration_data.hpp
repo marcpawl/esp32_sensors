@@ -10,8 +10,13 @@
 #include <cstddef>
 #include <cstdint>
 
+#include "espidfcpp/ds18b20.hpp"
+#include "espidfcpp/http_server.hpp"
+#include "espidfcpp/http_server_types.hpp"
+#include "espidfcpp/task.hpp"
 #include "espidfcpp/wifi_types.hpp"
 #include "utility/static_vector.hpp"
+#include "utility/static_string.hpp"
 
 namespace thermo::logic {
 
@@ -29,6 +34,18 @@ inline constexpr char kDefaultNtpHost[] = "time.nrc.ca";
 inline constexpr char kDefaultDestination[] =
     "https://script.google.com/macros/s/DEPLOYMENT_ID/exec";
 
+inline constexpr size_t kSensorNameMaxLength = 32;
+
+// In UTF-8.
+using SensorName = utility::static_string<kSensorNameMaxLength>;
+
+struct SensorNameMapping {
+    espidfcpp::OnewireDeviceId device_id_;
+    SensorName sensor_name_;
+};
+
+using SensorNameMappings = utility::static_vector<SensorNameMapping, espidfcpp::kMaxDs18b20Devices>;
+
 struct ConfigurationData {
     using AccessPoint = espidfcpp::AccessPointConfig;
     using Station = espidfcpp::StationConfig;
@@ -45,6 +62,8 @@ struct ConfigurationData {
         utility::static_string<kMaxDestinationLength> destination{
             kDefaultDestination};
     } connectivity_;
+
+    SensorNameMappings sensor_name_mappings_;
 };
 
 // The persisted, editable fields in page order. The config page, the

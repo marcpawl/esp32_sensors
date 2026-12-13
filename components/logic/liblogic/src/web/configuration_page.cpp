@@ -267,6 +267,14 @@ constexpr void append_connectivity_section(
     out += "</fieldset>\n";
 }
 
+constexpr void append_sensor_name_mappings_section(
+    Page& out, SensorNameMappings const& data,
+    ConfigurationErrors const& errors) noexcept
+{
+// TODO(AI)  table with mappings from OnewireDeviceId (read-only)
+    // to SensorName (editable UTF-8).
+}
+
 // The page script. Served separately so the form stays small and the browser
 // can cache it; kept here rather than in a generated file so the host tests
 // exercise exactly the bytes the firmware serves.
@@ -515,6 +523,7 @@ void render_form(ConfigurationData const& data,
     append_access_point_section(out, data, errors);
     append_station_section(out, data, errors);
     append_connectivity_section(out, data, errors);
+    append_sensor_name_mappings_section(out, data.sensor_name_mappings_, errors);
     append_document_end(out);
 }
 
