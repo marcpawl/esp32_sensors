@@ -93,7 +93,7 @@ appear automatically.
 
 ## Buckets
 
-- [ ] **Bucket 1 — Generate the module in `scripts/dev.py`.**
+- [x] **Bucket 1 — Generate the module in `scripts/dev.py`.**
   - Add `CLION_MODULE_FILE = ".idea/esp32_sensors.iml"` beside
     `CLION_RUN_CONFIG_DIR`.
   - Add a target-to-build-directory helper (for example
