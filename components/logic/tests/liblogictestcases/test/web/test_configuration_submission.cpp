@@ -572,3 +572,24 @@ TEST_CASE("configuration submission: the sensor name marker is malformed",
     TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kMalformed),
                           static_cast<int>(result.status));
 }
+
+TEST_CASE("configuration submission: a non-printable sensor name is rejected",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current_with_sensors(), request_with({{kFirstField, "Gar\tage"}}));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kInvalid),
+                          static_cast<int>(result.status));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kSensorNames));
+}
+
+TEST_CASE("configuration submission: duplicate sensor names are rejected",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current_with_sensors(),
+        request_with({{kFirstField, "Patio"}, {kSecondField, "patio"}}));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kInvalid),
+                          static_cast<int>(result.status));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kSensorNames));
+}

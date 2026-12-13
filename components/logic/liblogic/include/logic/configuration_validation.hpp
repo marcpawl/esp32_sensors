@@ -46,6 +46,8 @@ inline constexpr std::string_view kDestinationMessage =
     "Destination must be a Google Apps Script /exec URL";
 inline constexpr std::string_view kSensorNameMessage =
     "Sensor names must be printable ASCII, at most 32 characters";
+inline constexpr std::string_view kSensorNameDuplicateMessage =
+    "Sensor names must be unique";
 
 // The editable configuration fields, in page order. The form renderer and the
 // submission parser both key their per-field data off this enum.
@@ -144,6 +146,37 @@ constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
     return std::string_view(value.data(), value.size());
 }
 
+[[nodiscard]] constexpr bool printable_ascii(std::string_view text) noexcept
+{
+    return std::ranges::all_of(text, [](char c) noexcept {
+        const auto byte = static_cast<unsigned char>(c);
+        return byte >= 0x20U && byte <= 0x7EU;
+    });
+}
+
+[[nodiscard]] constexpr char ascii_lower(char c) noexcept
+{
+    if (c >= 'A' && c <= 'Z') {
+        return static_cast<char>(c - 'A' + 'a');
+    }
+    return c;
+}
+
+// Names are compared case-insensitively: "Garage" and "GARAGE" collide.
+[[nodiscard]] constexpr bool equals_ignore_ascii_case(
+    std::string_view left, std::string_view right) noexcept
+{
+    if (left.size() != right.size()) {
+        return false;
+    }
+    for (std::size_t index = 0; index < left.size(); ++index) {
+        if (ascii_lower(left[index]) != ascii_lower(right[index])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 }  // namespace detail
 
 // Validates every editable field of `data`.
@@ -159,7 +192,9 @@ constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
 //   * NTP host: 1-64 characters, no spaces or ':' (the SNTP port is fixed);
 //   * destination: empty ("not configured"), or an
 //     `https://script.google.com/.../exec` Apps Script URL, with no spaces or
-//     control characters.
+//     control characters;
+//   * sensor names: printable ASCII after trimming, at most 32 characters, and
+//     unique case-insensitively (a blank name means the ROM ID).
 //
 // Unrepresentable values (longer than a field's capacity) cannot reach this
 // function: `static_string` asserts on assignment instead.
@@ -216,6 +251,30 @@ constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
     if (!detail::valid_destination(detail::text_of(connectivity.destination))) {
         detail::add_error(result.errors, ConfigurationField::kDestination,
                           kDestinationMessage);
+    }
+
+    // Sensor names are user-visible payload keys, so they must survive JSON and
+    // HTML escaping: trim, default a blank name to the ROM ID, then require
+    // printable ASCII and a unique name. Every mapping reports through the one
+    // `kSensorNames` field, and `add_error` keeps the first message for it.
+    const auto& mappings = data.sensor_name_mappings_;
+    for (std::size_t index = 0; index < mappings.size(); ++index) {
+        const SensorName name = effective_sensor_name(mappings[index]);
+        const std::string_view text = detail::text_of(name);
+        if (!detail::printable_ascii(text)) {
+            detail::add_error(result.errors, ConfigurationField::kSensorNames,
+                              kSensorNameMessage);
+        }
+        for (std::size_t earlier = 0; earlier < index; ++earlier) {
+            const SensorName other = effective_sensor_name(mappings[earlier]);
+            if (detail::equals_ignore_ascii_case(text,
+                                                 detail::text_of(other))) {
+                detail::add_error(result.errors,
+                                  ConfigurationField::kSensorNames,
+                                  kSensorNameDuplicateMessage);
+                break;
+            }
+        }
     }
 
     return result;

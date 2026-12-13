@@ -263,7 +263,7 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
 
   **Done when:** the host `test_configuration_submission` cases pass.
 
-- [ ] **Bucket 5 — Validation rules for names.**
+- [x] **Bucket 5 — Validation rules for names.**
   In `components/logic/liblogic/include/logic/configuration_validation.hpp`:
   - Add `kSensorNameDuplicateMessage = "Sensor names must be unique"`;
     `kSensorNameMessage` already exists from Bucket 4.
@@ -410,3 +410,7 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
   listed under Bucket 5's own validation tests. Two extra parser cases were
   added here: a lower-case ROM ID suffix is accepted, and a 32-character name
   is accepted (the maximum).
+
+- **Bucket 5 — one extra validation case.** “Distinct sensor names are valid”
+  was added to cover three mappings with different names, including one that
+  starts with another name, so the duplicate check is shown not to overmatch.
