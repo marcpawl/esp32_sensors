@@ -113,7 +113,7 @@ Within layer 1 the walk order is `hal_stub`, `hal_hwsim`, `hwconfig`,
   - Done when `git grep -n -e hal_common -e test-hal-common -- ':!doc/plans/archive'`
     returns nothing and both directories are gone.
 
-- [ ] **Bucket 3 — Verify.**
+- [x] **Bucket 3 — Verify.**
   - Run `./scripts/dev.py self-check` (the host-side `scripts/test_dev.py`
     suite, including the CLion and layer-order checks). Done when it passes.
   - Run `./scripts/dev.py test-linux` and record the exact result. If the
@@ -123,6 +123,10 @@ Within layer 1 the walk order is `hal_stub`, `hal_hwsim`, `hwconfig`,
     under `doc/plans/archive/`.
   - Done when the checks pass, or a pre-existing failure is recorded under
     `## Deviations`.
+  - Results: `self-check: ok (796 tests, 12s)` and
+    `test-linux: ok (3 suites, 1:17)`. Both passed.
+  - Confirmed: after moving this plan into `doc/plans/archive/`, the only
+    remaining matches are under that directory.
 
 ## Deviations
 
