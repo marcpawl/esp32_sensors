@@ -133,7 +133,7 @@ appear automatically.
   - Done when self-check passes with the working-tree `.iml` both present and
     temporarily moved aside.
 
-- [ ] **Bucket 3 — Untrack and ignore the module.**
+- [x] **Bucket 3 — Untrack and ignore the module.**
   - `git rm .idea/esp32_sensors.iml` (index and working tree).
   - In `.gitignore`, move `.idea/esp32_sensors.iml` from the tracked list to
     the explicitly ignored list, with a comment that
@@ -189,3 +189,7 @@ appear automatically.
   discovery. `cmd_clion_run_configs` now passes `REPO_ROOT` explicitly. In
   normal use the value is unchanged; the test now exercises the temporary
   tree instead of the real repository.
+- **Bucket 3 — Untrack and ignore the module.** The `.gitignore` comment
+  block was updated here rather than in Bucket 4: the tracked/ignored bucket
+  lists describe the rule itself, so they belong with the rule change.
+  Bucket 4 therefore only updates `doc/CLion.md` and the CLion skill.
