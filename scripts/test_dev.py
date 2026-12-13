@@ -2260,6 +2260,33 @@ class ClionRunConfigTests(unittest.TestCase):
         self.assertIn('PROFILE_NAME="Host tests (esp_timer stub)"', cmake)
         self.assertIn('PROFILE_NAME="Espressif ESP32-S3"', cmake)
 
+    def test_cmd_clion_run_configs_writes_the_module(self):
+        import xml.etree.ElementTree as ET
+
+        original_repo_root = dev.REPO_ROOT
+        try:
+            dev.REPO_ROOT = self.root
+            rc = dev.cmd_clion_run_configs()
+        finally:
+            dev.REPO_ROOT = original_repo_root
+        self.assertEqual(rc, 0)
+        module = self.root / dev.CLION_MODULE_FILE
+        self.assertTrue(module.is_file())
+        root = ET.parse(module).getroot()
+        prefix = "file://$MODULE_DIR$/"
+        excluded = {
+            (folder.get("url") or "")[len(prefix):]
+            for folder in root.iter("excludeFolder")
+        }
+        self.assertIn(
+            "components/utility/tests/test-utility/build_linux", excluded
+        )
+        self.assertIn(
+            "components/simulator/exe/donny/build_linux_analyzer",
+            excluded,
+        )
+        self.assertIn(dev.CLION_DB_DIRECTORY, excluded)
+
 
 class ClionCompilationDatabaseTests(unittest.TestCase):
     """`clion-compdb` merges the subproject databases for CLion."""
@@ -4889,11 +4916,13 @@ class ClionRunConfigurationTests(unittest.TestCase):
 
 
 class ClionExclusionTests(unittest.TestCase):
-    """CLion's module excludes every generated and vendored tree.
+    """CLion's generated module excludes every generated and vendored tree.
 
     CLion does not honour .gitignore for project analysis, so build output
-    and vendored trees have to be marked excluded in the committed `.iml`.
-    Derive the expected list from the same sources that create those trees:
+    and vendored trees have to be marked excluded in the generated `.iml`.
+    Validate the generator instead of reading the working-tree file: a
+    running CLion can rewrite the file, and it is no longer tracked. Derive
+    the expected list from the same sources that create those trees:
     `dev._discover_projects` for the subproject build directories,
     `.idea/cmake.xml` for CLion's own trees, and the fixed set of
     documentation/container/vendored directories. A new subproject or
@@ -4903,15 +4932,17 @@ class ClionExclusionTests(unittest.TestCase):
     def _excluded_directories(self) -> set[str]:
         import xml.etree.ElementTree as ET
 
-        iml = dev.REPO_ROOT / ".idea" / "esp32_sensors.iml"
-        root = ET.parse(iml).getroot()
+        content = dev._render_clion_module(
+            dev._clion_excluded_directories(dev.REPO_ROOT)
+        )
+        root = ET.fromstring(content)
         prefix = "file://$MODULE_DIR$/"
         excluded = set()
         for folder in root.iter("excludeFolder"):
             url = folder.get("url") or ""
             self.assertTrue(
                 url.startswith(prefix),
-                f"{iml.name}: unexpected excludeFolder URL {url!r}",
+                f"unexpected excludeFolder URL {url!r}",
             )
             excluded.add(url[len(prefix):])
         return excluded
@@ -4951,11 +4982,52 @@ class ClionExclusionTests(unittest.TestCase):
                 self.assertIn(generation_dir[len(prefix):], excluded)
         self.assertTrue(found, "no CMake generation directories found")
 
+    def test_excludes_every_analyzer_build_directory(self) -> None:
+        excluded = self._excluded_directories()
+        projects = dev._discover_projects(dev.REPO_ROOT)
+        self.assertTrue(projects, "no subprojects discovered")
+        for project in projects:
+            relative = project.directory.relative_to(dev.REPO_ROOT).as_posix()
+            analyzer = dev._analyzer_build_dir(project.target)
+            with self.subTest(project=relative):
+                self.assertIn(f"{relative}/{analyzer}", excluded)
+
     def test_excludes_root_build_and_non_source_trees(self) -> None:
         excluded = self._excluded_directories()
-        for directory in (dev.ROOT_BUILD_DIR, "doc", "docker", "third_party"):
+        for directory in (
+            dev.ROOT_BUILD_DIR,
+            "doc",
+            "docker",
+            "third_party",
+            dev.CLION_DB_DIRECTORY,
+        ):
             with self.subTest(directory=directory):
                 self.assertIn(directory, excluded)
+
+    def test_drops_dead_exclusion_paths(self) -> None:
+        excluded = self._excluded_directories()
+        for stale in (
+            "donny/cmake-build-linux-donny",
+            "espidf-cpp-test/cmake-build-linux-espidf-cpp-test",
+            "test/cmake-build-linux-test",
+        ):
+            with self.subTest(path=stale):
+                self.assertNotIn(stale, excluded)
+
+    def test_module_output_is_stable_and_self_describing(self) -> None:
+        exclusions = dev._clion_excluded_directories(dev.REPO_ROOT)
+        first = dev._render_clion_module(exclusions)
+        second = dev._render_clion_module(list(reversed(exclusions)))
+        self.assertEqual(first, second)
+        self.assertEqual(exclusions, sorted(set(exclusions)))
+        self.assertIn(
+            "Generated by scripts/dev.py clion-run-configs", first
+        )
+        self.assertTrue(first.endswith("\n"))
+
+    def test_modules_xml_references_the_generated_module(self) -> None:
+        content = (dev.REPO_ROOT / ".idea" / "modules.xml").read_text()
+        self.assertIn(f"$PROJECT_DIR$/{dev.CLION_MODULE_FILE}", content)
 
 
 class DevImageTests(unittest.TestCase):
@@ -9602,10 +9674,3 @@ class CiSkipWorkflowTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
-
-# CODE INSPECTION FINDING (scripts/test_dev.py:2681-2692)
-# ClionExclusionTests._excluded_directories() parses the working-tree
-# .idea/esp32_sensors.iml. A running CLion can rewrite that tracked file to a
-# minimal module, causing 23 failures even when committed exclusions are
-# correct. Consider reading the committed blob instead, e.g.:
-#   git show HEAD:.idea/esp32_sensors.iml

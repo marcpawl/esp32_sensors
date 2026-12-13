@@ -7027,7 +7027,7 @@ def cmd_clion_run_configs() -> int:
     module, whose exclusions come from the discovered projects, the CMake
     profiles, and the fixed non-source trees.
     """
-    descriptors = _clion_linux_descriptors()
+    descriptors = _clion_linux_descriptors(REPO_ROOT)
     if not descriptors:
         print(
             "clion-run-configs: no linux executable projects found.",

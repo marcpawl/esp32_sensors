@@ -112,7 +112,7 @@ appear automatically.
   - Done when running the command in a temp tree writes the expected module,
     and a second run produces identical bytes.
 
-- [ ] **Bucket 2 — Validate the generator in `scripts/test_dev.py`.**
+- [x] **Bucket 2 — Validate the generator in `scripts/test_dev.py`.**
   - Stop reading `.idea/esp32_sensors.iml` from the working tree. Make
     `ClionExclusionTests` render the module from
     `_clion_excluded_directories(dev.REPO_ROOT)` and parse that, or assert on
@@ -182,4 +182,10 @@ appear automatically.
 
 ## Deviations
 
-- (none yet)
+- **Bucket 2 — Validate the generator in `scripts/test_dev.py`.** The
+  temp-root test for `cmd_clion_run_configs` exposed that
+  `_clion_linux_descriptors()` bound `REPO_ROOT` as a default argument at
+  import time, so replacing `dev.REPO_ROOT` in a test did not affect
+  discovery. `cmd_clion_run_configs` now passes `REPO_ROOT` explicitly. In
+  normal use the value is unchanged; the test now exercises the temporary
+  tree instead of the real repository.
