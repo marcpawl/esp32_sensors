@@ -120,7 +120,7 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
   suite passes unchanged. This is a pure refactor; duplicate-field behavior is
   identical.
 
-- [ ] **Bucket 2 — ROM ID text helpers and name normalization.**
+- [x] **Bucket 2 — ROM ID text helpers and name normalization.**
   In `components/logic/liblogic/include/logic/configuration_data.hpp`:
   - Add `#include <optional>` and `#include <string_view>`.
   - Add
@@ -365,3 +365,11 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
   Bucket 8's `format` gate will pick them up. `clang-tidy` also refused to run
   until `scripts/dev.py build components/espidfcpp/tests/wifi_ap_death` created
   that project's `compile_commands.json`; after that build it passed.
+
+- **Bucket 2 — two helper cases beyond the listed tests.** The bucket's test
+  list named formatting, parsing, and `effective_sensor_name` only. Cases for
+  `trim_ascii_spaces` and `normalize_sensor_name` were added because this
+  bucket is where both are implemented, so a later bucket will not add them
+  retroactively. `format` also fixed the pre-existing include order and long
+  alias line in `configuration_data.hpp`; that file is part of this bucket, so
+  the fixes were kept.

@@ -6,8 +6,11 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string_view>
 
 #include "espidfcpp/nvs.hpp"
 #include "espidfcpp/wifi_types.hpp"
@@ -32,7 +35,88 @@ constexpr char kDestination[] = "dest_url";
 constexpr char kAccessPointSsid_default[] = "thermo";
 constexpr char kAccessPointPassword_default[] = "thermo12";
 
+constexpr char kHexDigits[] = "0123456789ABCDEF";
+
+// Value of one hex digit, or -1 when `c` is not a hex digit.
+constexpr int hex_value(char c) noexcept
+{
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'a' && c <= 'f') {
+        return c - 'a' + 10;
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return -1;
+}
+
 }  // namespace
+
+OnewireDeviceIdText format_device_id(
+    espidfcpp::OnewireDeviceId const& device_id) noexcept
+{
+    OnewireDeviceIdText text;
+    for (const std::byte byte : device_id) {
+        const auto value = std::to_integer<unsigned int>(byte);
+        text.push_back(kHexDigits[value >> 4]);
+        text.push_back(kHexDigits[value & 0x0FU]);
+    }
+    return text;
+}
+
+std::optional<espidfcpp::OnewireDeviceId> parse_device_id(
+    std::string_view text) noexcept
+{
+    if (text.size() != kOnewireDeviceIdHexLength) {
+        return std::nullopt;
+    }
+
+    espidfcpp::OnewireDeviceId device_id{};
+    for (std::size_t index = 0; index < device_id.size(); ++index) {
+        const int high = hex_value(text[2 * index]);
+        const int low = hex_value(text[2 * index + 1]);
+        if (high < 0 || low < 0) {
+            return std::nullopt;
+        }
+        device_id[index] = static_cast<std::byte>((high << 4) | low);
+    }
+    return device_id;
+}
+
+std::string_view trim_ascii_spaces(std::string_view text) noexcept
+{
+    while (!text.empty() && text.front() == ' ') {
+        text.remove_prefix(1);
+    }
+    while (!text.empty() && text.back() == ' ') {
+        text.remove_suffix(1);
+    }
+    return text;
+}
+
+SensorName effective_sensor_name(SensorNameMapping const& mapping) noexcept
+{
+    const std::string_view name(mapping.sensor_name_.data(),
+                                mapping.sensor_name_.size());
+    const std::string_view trimmed = trim_ascii_spaces(name);
+    if (trimmed.empty()) {
+        return SensorName{format_device_id(mapping.device_id_)};
+    }
+    return SensorName{trimmed};
+}
+
+SensorName normalize_sensor_name(espidfcpp::OnewireDeviceId const& device_id,
+                                 std::string_view value) noexcept
+{
+    const std::string_view trimmed = trim_ascii_spaces(value);
+    if (trimmed.empty()) {
+        return SensorName{format_device_id(device_id)};
+    }
+    assert(trimmed.size() <= kSensorNameMaxLength);
+    return SensorName{trimmed};
+}
 
 ConfigurationData read_configuration_data() noexcept
 {

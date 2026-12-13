@@ -9,14 +9,16 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string_view>
 
 #include "espidfcpp/ds18b20.hpp"
 #include "espidfcpp/http_server.hpp"
 #include "espidfcpp/http_server_types.hpp"
 #include "espidfcpp/task.hpp"
 #include "espidfcpp/wifi_types.hpp"
-#include "utility/static_vector.hpp"
 #include "utility/static_string.hpp"
+#include "utility/static_vector.hpp"
 
 namespace thermo::logic {
 
@@ -44,7 +46,36 @@ struct SensorNameMapping {
     SensorName sensor_name_;
 };
 
-using SensorNameMappings = utility::static_vector<SensorNameMapping, espidfcpp::kMaxDs18b20Devices>;
+using SensorNameMappings =
+    utility::static_vector<SensorNameMapping, espidfcpp::kMaxDs18b20Devices>;
+
+// A ROM ID written as hex: 16 characters, uppercase, on-wire order (family
+// byte first, CRC last).
+inline constexpr std::size_t kOnewireDeviceIdHexLength = 16;
+using OnewireDeviceIdText = utility::static_string<kOnewireDeviceIdHexLength>;
+
+[[nodiscard]] OnewireDeviceIdText format_device_id(
+    espidfcpp::OnewireDeviceId const& device_id) noexcept;
+
+// Parses exactly 16 hex characters, upper or lower case. Returns `std::nullopt`
+// for any other length or for a non-hex character.
+[[nodiscard]] std::optional<espidfcpp::OnewireDeviceId> parse_device_id(
+    std::string_view text) noexcept;
+
+// Removes leading and trailing ASCII spaces (0x20), and nothing else.
+[[nodiscard]] std::string_view trim_ascii_spaces(
+    std::string_view text) noexcept;
+
+// The mapping's name with surrounding spaces trimmed. A blank name becomes the
+// mapping's ROM ID text.
+[[nodiscard]] SensorName effective_sensor_name(
+    SensorNameMapping const& mapping) noexcept;
+
+// Trims `value`; a blank value becomes the ROM ID text.
+// Precondition: the trimmed value is at most `kSensorNameMaxLength` bytes.
+[[nodiscard]] SensorName normalize_sensor_name(
+    espidfcpp::OnewireDeviceId const& device_id,
+    std::string_view value) noexcept;
 
 struct ConfigurationData {
     using AccessPoint = espidfcpp::AccessPointConfig;

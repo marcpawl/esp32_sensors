@@ -12,7 +12,8 @@
 //   * write/read round trips and replacement of stored values for both the
 //     access point and the station;
 //   * empty strings and strings at each field's maximum capacity;
-//   * the station and AP-setting NVS keys in both read and write directions.
+//   * the station and AP-setting NVS keys in both read and write directions;
+//   * ROM ID formatting/parsing and sensor-name trimming/normalization.
 
 #include "logic/configuration_data.hpp"
 
@@ -22,9 +23,11 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <cassert>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <initializer_list>
 
 #include "espidfcpp/nvs.hpp"
 #include "espidfcpp/wifi_types.hpp"
@@ -416,4 +419,121 @@ TEST_CASE("configuration data: AP settings use their NVS keys",
     TEST_ASSERT_EQUAL_UINT8(1, read_back.wifi_.access_point_.max_connections);
     TEST_ASSERT_TRUE(read_back.wifi_.access_point_.visibility ==
                      SsidVisibility::visible);
+}
+
+// --- Sensor name helpers ----------------------------------------------------
+
+namespace {
+
+using thermo::espidfcpp::OnewireDeviceId;
+using thermo::logic::effective_sensor_name;
+using thermo::logic::format_device_id;
+using thermo::logic::kOnewireDeviceIdHexLength;
+using thermo::logic::normalize_sensor_name;
+using thermo::logic::parse_device_id;
+using thermo::logic::SensorNameMapping;
+using thermo::logic::trim_ascii_spaces;
+
+OnewireDeviceId make_device_id(
+    std::initializer_list<std::uint8_t> bytes) noexcept
+{
+    assert(bytes.size() == OnewireDeviceId{}.size());
+    OnewireDeviceId device_id{};
+    std::size_t index = 0;
+    for (const std::uint8_t byte : bytes) {
+        device_id[index++] = static_cast<std::byte>(byte);
+    }
+    return device_id;
+}
+
+}  // namespace
+
+TEST_CASE("configuration data: a ROM ID formats as uppercase hex",
+          "[configuration]")
+{
+    const OnewireDeviceId device_id =
+        make_device_id({0x00, 0x0A, 0x28, 0xFF, 0x01, 0x9B, 0x00, 0x7F});
+
+    const auto text = format_device_id(device_id);
+    TEST_ASSERT_EQUAL_UINT(kOnewireDeviceIdHexLength, text.size());
+    TEST_ASSERT_EQUAL_STRING("000A28FF019B007F", text.c_str());
+}
+
+TEST_CASE("configuration data: a formatted ROM ID parses back",
+          "[configuration]")
+{
+    const OnewireDeviceId device_id =
+        make_device_id({0x28, 0xFF, 0x64, 0xA1, 0xB2, 0x16, 0x03, 0xC4});
+
+    const auto parsed = parse_device_id("28FF64A1B21603C4");
+    TEST_ASSERT_TRUE(parsed.has_value());
+    TEST_ASSERT_EQUAL_MEMORY(device_id.data(), parsed->data(),
+                             device_id.size());
+
+    // Lower-case hex is the same ID.
+    const auto lower = parse_device_id("28ff64a1b21603c4");
+    TEST_ASSERT_TRUE(lower.has_value());
+    TEST_ASSERT_EQUAL_MEMORY(device_id.data(), lower->data(), device_id.size());
+
+    TEST_ASSERT_TRUE(format_device_id(*parsed) == "28FF64A1B21603C4");
+}
+
+TEST_CASE("configuration data: a malformed ROM ID text does not parse",
+          "[configuration]")
+{
+    TEST_ASSERT_TRUE(!parse_device_id("").has_value());
+    TEST_ASSERT_TRUE(!parse_device_id("28FF64A1").has_value());
+    TEST_ASSERT_TRUE(!parse_device_id("28FF64A1B21603C4FF").has_value());
+    // Right length, but 'G' is not a hex digit.
+    TEST_ASSERT_TRUE(!parse_device_id("28FF64A1B21603CG").has_value());
+    TEST_ASSERT_TRUE(!parse_device_id("28FF64A1B21603C ").has_value());
+}
+
+TEST_CASE("configuration data: trimming removes only ASCII spaces",
+          "[configuration]")
+{
+    TEST_ASSERT_TRUE(trim_ascii_spaces("") == "");
+    TEST_ASSERT_TRUE(trim_ascii_spaces("    ") == "");
+    TEST_ASSERT_TRUE(trim_ascii_spaces("  outside  ") == "outside");
+    TEST_ASSERT_TRUE(trim_ascii_spaces("a b") == "a b");
+    // Tabs and non-breaking spaces are not ASCII spaces.
+    TEST_ASSERT_TRUE(trim_ascii_spaces("\toutside\t") == "\toutside\t");
+}
+
+TEST_CASE("configuration data: an empty name reads as the ROM ID",
+          "[configuration]")
+{
+    const OnewireDeviceId device_id =
+        make_device_id({0x28, 0xFF, 0x64, 0xA1, 0xB2, 0x16, 0x03, 0xC4});
+
+    SensorNameMapping mapping{};
+    mapping.device_id_ = device_id;
+    TEST_ASSERT_EQUAL_STRING("28FF64A1B21603C4",
+                             effective_sensor_name(mapping).c_str());
+
+    mapping.sensor_name_ = "    ";
+    TEST_ASSERT_EQUAL_STRING("28FF64A1B21603C4",
+                             effective_sensor_name(mapping).c_str());
+
+    mapping.sensor_name_ = "  Outside  ";
+    TEST_ASSERT_EQUAL_STRING("Outside", effective_sensor_name(mapping).c_str());
+}
+
+TEST_CASE("configuration data: normalizing a name trims and defaults",
+          "[configuration]")
+{
+    const OnewireDeviceId device_id =
+        make_device_id({0x28, 0xFF, 0x64, 0xA1, 0xB2, 0x16, 0x03, 0xC4});
+
+    TEST_ASSERT_EQUAL_STRING("28FF64A1B21603C4",
+                             normalize_sensor_name(device_id, "").c_str());
+    TEST_ASSERT_EQUAL_STRING("28FF64A1B21603C4",
+                             normalize_sensor_name(device_id, "   ").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "Outside", normalize_sensor_name(device_id, "  Outside  ").c_str());
+    // A name at maximum capacity is not truncated.
+    TEST_ASSERT_EQUAL_UINT(
+        thermo::logic::kSensorNameMaxLength,
+        normalize_sensor_name(device_id, "abcdefghijklmnopqrstuvwxyz012345")
+            .size());
 }
