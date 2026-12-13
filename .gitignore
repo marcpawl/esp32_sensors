@@ -6,7 +6,6 @@
 #
 #   mcgowan/build_esp32s3/        ESP32-S3 firmware (mcgowan.bin)
 #   components/hal/tests/test-hal-stub/build_linux/    host tests for hal/hal_stub
-#   components/hal/tests/test-hal-common/build_linux/  host tests for hal/hal_common
 #   components/simulator/exe/donny/build_linux/
 #                                 linux-emulated application (donny)
 #   unit-tests/esp-idf-stability/build_linux/
@@ -27,7 +26,6 @@ build_linux_analyzer/
 # CLion's own CMake build tree (see .idea/cmake.xml).
 cmake-build-*/
 components/hal/tests/test-hal-stub/build_linux/
-components/hal/tests/test-hal-common/build_linux/
 components/hal/tests/esp_timer/board/build_esp32s3/
 components/hal/tests/esp_timer/stub/build_linux/
 components/simulator/exe/donny/build_linux/
@@ -49,7 +47,6 @@ __pycache__/
 sdkconfig
 mcgowan/sdkconfig
 components/hal/tests/test-hal-stub/sdkconfig
-components/hal/tests/test-hal-common/sdkconfig
 components/simulator/exe/donny/sdkconfig
 unit-tests/esp-idf-stability/sdkconfig
 unit-tests/unit-tests-linux/sdkconfig
@@ -57,7 +54,6 @@ unit-tests/unit-tests-esp32/sdkconfig
 sdkconfig.old
 mcgowan/sdkconfig.old
 components/hal/tests/test-hal-stub/sdkconfig.old
-components/hal/tests/test-hal-common/sdkconfig.old
 components/simulator/exe/donny/sdkconfig.old
 unit-tests/esp-idf-stability/sdkconfig.old
 unit-tests/unit-tests-linux/sdkconfig.old

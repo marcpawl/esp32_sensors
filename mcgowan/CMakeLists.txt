@@ -23,7 +23,7 @@ endif()
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
 # Reusable components live in the repo-root `components/` (the sml wrapper),
-# `components/hal/` (the three HAL components), `components/espidfcpp/` (the
+# `components/hal/` (the two HAL components), `components/espidfcpp/` (the
 # ESP-IDF C++ wrappers) and `components/logic/` (the application logic). None
 # is on this project's default search path (that would be
 # `mcgowan/components/`), and each needs its own entry: ESP-IDF scans a

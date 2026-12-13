@@ -1,7 +1,8 @@
 # The application logic
 
 `components/logic/` holds `liblogic` and its test-case library. Root guidance is
-in `../AGENTS.md`; layering rules are in the `platform_layers` skill.
+in `../AGENTS.md`; layer requirements and platform rules are in
+`.opencode/skills/platform_layers/SKILL.md`.
 
 liblogic are the components that make up the business rules for
 the application.
@@ -20,13 +21,11 @@ functions; no API inventory is kept here.
 
 ## Rules
 
-- `liblogic` requires only lower layers: `libespidfcpp`, `hal_common`, and
-  `sml` (the state machines), plus `hal_stub` privately on `linux` for the
-  GPIO mock. It must **never** require `hal_hwsim` or a concrete board
-  implementation: board-facing code is templated on `hal_common` concepts.
+- `liblogic`'s layer requirements and platform rules are in
+  `.opencode/skills/platform_layers/SKILL.md`.
 - Several headers are deliberately dependency-free (only `<cstdint>` /
   `<cstddef>`, plus `utility::static_string` for `TempText`), and
-  `logic/limits.hpp` depends only on `hal_common`'s sensor vocabulary.
+  `logic/limits.hpp` takes the sensor count from `hwconfig`.
   Firmware, tests, and mode selection can therefore use the operating
   modes, capacities, and temperature sentinel without pulling in a board.
 - Storage is firmware-only: the `RTC_DATA_ATTR` block and wake-cause

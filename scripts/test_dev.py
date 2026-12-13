@@ -3380,7 +3380,6 @@ class SubprojectBuildTests(unittest.TestCase):
             {
                 ("mcgowan", "esp32s3"),
                 ("components/hal/tests/test-hal-stub", "linux"),
-                ("components/hal/tests/test-hal-common", "linux"),
                 ("components/simulator/exe/donny", "linux"),
                 (dev.WIFI_HWSIM_DIR, "linux"),
                 ("components/hal/tests/esp_timer/stub", "linux"),
@@ -3398,7 +3397,6 @@ class SubprojectBuildTests(unittest.TestCase):
             [dev._repo_relative(path) for path in projects],
             [
                 dev.ESP_IDF_STABILITY_DIR,
-                dev.HAL_COMMON_TEST_DIR,
                 dev.HAL_STUB_TEST_DIR,
                 "components/hal/tests/esp_timer/board",
                 dev.ESP_TIMER_STUB_DIR,
@@ -3742,8 +3740,6 @@ class PlatformLayerOrderTests(unittest.TestCase):
                 "components/utility/tests",
                 "components/simulator/tests",
                 "components/espidfcpp/tests",
-                "components/hal/tests/test-hal-common",
-                "components/hal/hal_common",
                 "components/simulator/exe/donny",
                 dev.UNIT_TESTS_ESP32_DIR,
                 dev.UNIT_TESTS_LINUX_DIR,
@@ -3756,8 +3752,6 @@ class PlatformLayerOrderTests(unittest.TestCase):
             ],
             [
                 "components/utility/tests",
-                "components/hal/hal_common",
-                "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
                 "components/espidfcpp/tests",
                 "components/logic/tests",
@@ -3769,15 +3763,14 @@ class PlatformLayerOrderTests(unittest.TestCase):
             ],
         )
 
-    def test_hal_common_is_ordered_before_the_other_hal_components(self):
-        common = self._path("components/hal/hal_common/include/hal/gpio.hpp")
+    def test_hal_stub_is_ordered_before_hal_hwsim(self):
         stub = self._path("components/hal/hal_stub/board_stub.cpp")
         hwsim = self._path(
             "components/hal/hal_hwsim/src/wifi_driver_hwsim.cpp"
         )
         self.assertEqual(
-            dev._ordered_by_layer([hwsim, stub, common]),
-            [common, stub, hwsim],
+            dev._ordered_by_layer([hwsim, stub]),
+            [stub, hwsim],
         )
 
     def test_hwsim_backend_precedes_its_application(self):
@@ -6438,7 +6431,6 @@ class CommandRegistryTests(unittest.TestCase):
             ],
             [
                 "unit-tests/esp-idf-stability",
-                "components/hal/tests/test-hal-common",
                 "components/hal/tests/test-hal-stub",
                 "components/hal/tests/esp_timer/stub",
                 dev.UNIT_TESTS_LINUX_DIR,
@@ -6727,7 +6719,6 @@ class HostTestCommandTests(unittest.TestCase):
         for removed in (
             "test",
             "test-utility",
-            "test-hal-common",
             "test-hal-stub",
             "test-logic",
             "test-espidf-cpp-linux",
@@ -6754,7 +6745,6 @@ class HostTestCommandTests(unittest.TestCase):
         expected = []
         for relative in (
             dev.ESP_IDF_STABILITY_DIR,
-            dev.HAL_COMMON_TEST_DIR,
             dev.HAL_STUB_TEST_DIR,
             dev.ESP_TIMER_STUB_DIR,
             dev.UNIT_TESTS_LINUX_DIR,
@@ -7228,7 +7218,7 @@ class TidyConfigurationTests(unittest.TestCase):
         # Every discovered project is analyzable; a project that discovery
         # misses silently weakens the gate.
         self.assertEqual(
-            len(dev._discover_projects(dev.REPO_ROOT)), 11
+            len(dev._discover_projects(dev.REPO_ROOT)), 10
         )
 
     def test_every_discovered_project_has_a_target(self):
@@ -7277,7 +7267,7 @@ class TidyConfigurationTests(unittest.TestCase):
             self.assertIsNotNone(pattern.match(path), path)
         for path in (
             f"{root}/mcgowan/src/include/constants.hpp",
-            f"{root}/components/hal/hal_common/include/hal/sleep_types.hpp",
+            f"{root}/components/hal/hal_stub/include/hal_stub/ntp_stub.hpp",
         ):
             self.assertIsNone(pattern.match(path), path)
 
@@ -8583,7 +8573,7 @@ class HalComponentCoverageTests(unittest.TestCase):
     every move or, worse, keep passing while the move broke the gates.
     """
 
-    HAL_COMPONENTS = ("hal_common", "hal_stub")
+    HAL_COMPONENTS = ("hal_stub", "hal_hwsim")
 
     # Directories that never hold a component of ours: the vendored trees
     # (copied verbatim from upstream), the git metadata, and the IDE state.

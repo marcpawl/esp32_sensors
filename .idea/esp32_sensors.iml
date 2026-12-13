@@ -24,8 +24,6 @@
       <excludeFolder url="file://$MODULE_DIR$/components/hal/tests/esp_timer/board/build_esp32s3" />
       <excludeFolder url="file://$MODULE_DIR$/components/hal/tests/esp_timer/stub/build_linux" />
       <excludeFolder url="file://$MODULE_DIR$/components/hal/tests/esp_timer/stub/cmake-build-linux-esp-timer-stub" />
-      <excludeFolder url="file://$MODULE_DIR$/components/hal/tests/test-hal-common/build_linux" />
-      <excludeFolder url="file://$MODULE_DIR$/components/hal/tests/test-hal-common/cmake-build-linux-test-hal-common" />
       <excludeFolder url="file://$MODULE_DIR$/components/hal/tests/test-hal-stub/build_linux" />
       <excludeFolder url="file://$MODULE_DIR$/components/hal/tests/test-hal-stub/cmake-build-linux-test-hal-stub" />
       <excludeFolder url="file://$MODULE_DIR$/components/simulator/exe/donny/build_linux" />

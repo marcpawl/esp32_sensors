@@ -28,7 +28,7 @@ struct IndexedTest {
     int layer;
 };
 
-constexpr int kDriverLayer = 7;
+constexpr int kDriverLayer = 6;
 
 constexpr int layer_for_source(const char* source) noexcept
 {
@@ -40,25 +40,21 @@ constexpr int layer_for_source(const char* source) noexcept
     if (path.find("components/utility/tests") != std::string_view::npos) {
         return 0;
     }
-    if (path.find("components/hal/tests/test-hal-common") !=
-        std::string_view::npos) {
-        return 1;
-    }
     if (path.find("components/hal/tests/esp_timer") != std::string_view::npos) {
-        return 2;
+        return 1;
     }
     if (path.find("components/hal/tests/test-hal-stub") !=
         std::string_view::npos) {
-        return 2;
+        return 1;
     }
     if (path.find("components/espidfcpp/tests") != std::string_view::npos) {
-        return 3;
+        return 2;
     }
     if (path.find("components/logic/tests") != std::string_view::npos) {
-        return 4;
+        return 3;
     }
     if (path.find("components/simulator/tests") != std::string_view::npos) {
-        return 5;
+        return 4;
     }
     return kDriverLayer;
 }
