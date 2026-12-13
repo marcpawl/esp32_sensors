@@ -161,7 +161,7 @@ appear automatically.
     `git grep -n 'esp32_sensors.iml' -- ':!doc/plans/archive'` only names the
     generator, tests, ignore rule, and docs that describe it as generated.
 
-- [ ] **Bucket 5 — Verify.**
+- [x] **Bucket 5 — Verify.**
   - Run `./scripts/dev.py self-check` and `./scripts/dev.py pycodestyle`;
     record the exact results below. No C/C++ changes, so the C++ format gate is
     not rerun.
@@ -176,9 +176,17 @@ appear automatically.
 
 ## Verification
 
-- `self-check`: pending.
-- `pycodestyle`: pending.
-- Determinism and old-versus-new comparison: pending.
+- `self-check`: `ok (801 tests, 12s)`.
+- `pycodestyle`: `ok (15 sources, 1s)`.
+- Determinism: two consecutive `clion-run-configs` runs produced the same
+  module hash:
+  `1b5e779a587f019501092555861fe7cb5252b5df5699e3dc3393bbaacb36ffa2`.
+- Old versus new: the last tracked copy (commit `cd0341b`) and the
+  regenerated file differ by exactly the three dropped dead paths and the
+  eleven added analyzer/`.clion` entries (23 -> 31 exclusions), plus the
+  generated banner and sorted order.
+- `git status --short`: clean after the runs; the regenerated module stays
+  ignored.
 
 ## Deviations
 
@@ -197,3 +205,7 @@ appear automatically.
   `clion-run-configs` entry in `scripts/AGENTS.md`, which would otherwise
   describe only the run/debug configurations. The plan named only
   `doc/CLion.md` and the CLion skill.
+- **Bucket 5 — Verify.** The plan compared `git show HEAD:...` with the
+  regenerated module, but HEAD no longer tracks the file after Bucket 3.
+  The comparison used `git show cd0341b:.idea/esp32_sensors.iml`, the last
+  commit that tracked it.
