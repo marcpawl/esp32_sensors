@@ -8,6 +8,8 @@
 //
 //   * write/read round trips for uint8/uint16/uint32, int8/int16/int32,
 //     float, static_string, bool, and byte blobs;
+//   * reading a blob seeded through ESP-IDF's own NVS API, which also covers
+//     the length-in/length-out contract of the second `nvs_get_blob` call;
 //   * `read_opt<T>` scalar and `read_opt<MAX_SIZE>` blob access, including
 //     absent keys and an engaged empty blob;
 //   * missing keys returning the caller's default;
@@ -428,6 +430,33 @@ TEST_CASE("nvs: a blob at maximum capacity round trips", "[nvs]")
     for (std::size_t i = 0; i < read->size(); ++i) {
         TEST_ASSERT_EQUAL_HEX8(i, std::to_integer<std::uint8_t>((*read)[i]));
     }
+}
+
+TEST_CASE("nvs: a blob seeded through the raw API reads back", "[nvs]")
+{
+    using Container = static_vector<std::byte, 8>;
+    clear_namespace();
+
+    // Seed with ESP-IDF's own API so the read path never sees a value written
+    // through `Nvs::write`, and so only NVS knows the stored length.
+    {
+        nvs_handle_t handle = 0;
+        ESP_ERROR_CHECK(nvs_open(kNamespace, NVS_READWRITE, &handle));
+        const std::uint8_t bytes[] = {0x28, 0xFF, 0x64, 0xA1, 0xB2};
+        ESP_ERROR_CHECK(nvs_set_blob(handle, "seeded", bytes, sizeof(bytes)));
+        ESP_ERROR_CHECK(nvs_commit(handle));
+        nvs_close(handle);
+    }
+
+    Nvs<NvsMode::Read> reader{kNamespace};
+    const auto read = reader.read_opt<Container>("seeded");
+    TEST_ASSERT_TRUE(read.has_value());
+    TEST_ASSERT_EQUAL_UINT(5, read->size());
+    TEST_ASSERT_EQUAL_HEX8(0x28, std::to_integer<std::uint8_t>((*read)[0]));
+    TEST_ASSERT_EQUAL_HEX8(0xFF, std::to_integer<std::uint8_t>((*read)[1]));
+    TEST_ASSERT_EQUAL_HEX8(0x64, std::to_integer<std::uint8_t>((*read)[2]));
+    TEST_ASSERT_EQUAL_HEX8(0xA1, std::to_integer<std::uint8_t>((*read)[3]));
+    TEST_ASSERT_EQUAL_HEX8(0xB2, std::to_integer<std::uint8_t>((*read)[4]));
 }
 
 TEST_CASE("nvs: read_opt returns nullopt for a missing blob", "[nvs]")

@@ -378,8 +378,10 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
   aborted with `ESP_ERR_NVS_INVALID_LENGTH`: `detail::read_blob` passed an
   uninitialized `read_length` to the second `nvs_get_blob` call, which treats
   the length as in/out and needs the buffer size on input. It is now
-  initialized to the reported length. No earlier test read a blob, so this bug
-  was latent until this bucket.
+  initialized to the reported length. `test_nvs.cpp` always had blob read
+  cases, but the host binary aborts inside `test_configuration_data` before
+  they run, so none had executed; a case reading a blob seeded through the raw
+  NVS API was added afterwards as a direct regression test.
 
 - **Bucket 3 — `kSensorNames` shares the non-text switch branch.** clang-tidy's
   `bugprone-branch-clone` rejected a separate empty branch for `kSensorNames`
