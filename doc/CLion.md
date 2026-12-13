@@ -22,6 +22,19 @@ $ ./scripts/dev.py clion-compdb
 $ ./scripts/dev.py clion-run-configs
 ```
 
+`clion-run-configs` also writes `.idea/esp32_sensors.iml`, the module that
+marks directories as excluded from CLion's analysis:
+
+- all generated build trees;
+- the `.clion/` compilation-database project;
+- `doc/`;
+- `docker/`;
+- `third_party/`.
+
+The file is git-ignored because CLion rewrites the same exclusion list in its
+own order while editing. Run the command (or `clion-build`) after a fresh
+clone; until then CLion may create a minimal module with no exclusions.
+
 ### Offline backend archive
 
 CLion installs the remote backend through the Toolbox agent, which downloads

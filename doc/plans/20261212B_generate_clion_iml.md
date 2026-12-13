@@ -146,7 +146,7 @@ appear automatically.
     locally after regeneration, and `git status --short` shows no untracked
     module.
 
-- [ ] **Bucket 4 — Update the live documentation.**
+- [x] **Bucket 4 — Update the live documentation.**
   - `doc/CLion.md`: after the `clion-run-configs` step, explain that it writes
     the ignored module file, that a fresh clone must run it (or `clion-build`)
     before CLion gets the exclusions, and that CLion may create a minimal
@@ -193,3 +193,7 @@ appear automatically.
   block was updated here rather than in Bucket 4: the tracked/ignored bucket
   lists describe the rule itself, so they belong with the rule change.
   Bucket 4 therefore only updates `doc/CLion.md` and the CLion skill.
+- **Bucket 4 — Update the live documentation.** Also updated the
+  `clion-run-configs` entry in `scripts/AGENTS.md`, which would otherwise
+  describe only the run/debug configurations. The plan named only
+  `doc/CLion.md` and the CLion skill.

@@ -167,8 +167,9 @@ Behaviour the help text does not explain:
   The first database listing a source wins, so chip include paths and
   defines win for sources built on several targets.
 - `clion-run-configs` (re)generates linux ELF run/debug configurations for
-  every discovered linux executable project. Re-run it after adding or
-  renaming one.
+  every discovered linux executable project, and the git-ignored
+  `.idea/esp32_sensors.iml` module with CLion's analysis exclusions. Re-run
+  it after adding or renaming a project.
 - `clion-build` runs `build`, `clion-compdb`, and `clion-run-configs` over
   the whole repository in that order, stopping at the first failure. It is
   the one step to repeat after changing a build file or adding a linux

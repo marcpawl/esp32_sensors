@@ -173,12 +173,21 @@ shared configuration change shows up in the change list:
 
 - Root `.idea/`: `.idea/cmake.xml`, `.idea/runConfigurations/*`,
   `.idea/codeStyles/*`, `.idea/misc.xml`, `.idea/modules.xml`,
-  `.idea/esp32_sensors.iml`, `.idea/vcs.xml`, and `.idea/editor.xml`.
+  `.idea/vcs.xml`, and `.idea/editor.xml`.
 - Compilation-database project `.clion/.idea/`: `.gitignore`, `editor.xml`,
   `misc.xml`, and `vcs.xml`. Its `misc.xml` maps `CompDBWorkspace` to
   `/project`; the generated `compile_commands.json` stays ignored.
+- Generated and git-ignored: `.idea/esp32_sensors.iml`.
+  `scripts/dev.py clion-run-configs` rewrites it from:
+  - the discovered projects;
+  - the CMake profiles in `.idea/cmake.xml`;
+  - the fixed non-source trees.
+  CLion reorders the exclusion list while editing, so tracking it would put
+  a spurious change in every working tree. Run that command (or
+  `clion-build`) after cloning to recreate it; until then CLion may create
+  a minimal module with no exclusions.
 - Local only (git-ignored): `.idea/workspace.xml`, `.idea/shelf/`, and
   `.clion/.idea/workspace.xml` — per-machine IDE state, not shared config.
 
-The root `.gitignore` ignores `.idea/*` and then un-ignores the shared files;
-see its "IDE / editor" section.
+The root `.gitignore` lists each ignored `.idea` file explicitly and names the
+tracked files in its "IDE / editor" comment; see that section.
