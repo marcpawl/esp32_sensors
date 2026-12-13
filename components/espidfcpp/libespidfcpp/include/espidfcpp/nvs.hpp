@@ -174,7 +174,9 @@ template<typename CONTAINER>
     CONTAINER buffer;
     resize(buffer, original_length);
     if (original_length > 0) {
-        std::size_t read_length;
+        // `nvs_get_blob` treats the length as in/out: it must arrive holding
+        // the buffer size, or the call fails with ESP_ERR_NVS_INVALID_LENGTH.
+        std::size_t read_length = original_length;
         error = nvs_get_blob(handle, key, buffer.data(), &read_length);
         ESP_ERROR_CHECK(error);
         assert(read_length == original_length);

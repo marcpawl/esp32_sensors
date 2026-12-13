@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <cstring>
 #include <initializer_list>
+#include <string_view>
 
 #include "espidfcpp/nvs.hpp"
 #include "espidfcpp/wifi_types.hpp"
@@ -429,10 +430,13 @@ using thermo::espidfcpp::OnewireDeviceId;
 using thermo::logic::effective_sensor_name;
 using thermo::logic::format_device_id;
 using thermo::logic::kOnewireDeviceIdHexLength;
+using thermo::logic::kSensorNameMaxLength;
 using thermo::logic::normalize_sensor_name;
 using thermo::logic::parse_device_id;
 using thermo::logic::SensorNameMapping;
+using thermo::logic::SensorNameMappings;
 using thermo::logic::trim_ascii_spaces;
+using thermo::utility::static_vector;
 
 OnewireDeviceId make_device_id(
     std::initializer_list<std::uint8_t> bytes) noexcept
@@ -536,4 +540,194 @@ TEST_CASE("configuration data: normalizing a name trims and defaults",
         thermo::logic::kSensorNameMaxLength,
         normalize_sensor_name(device_id, "abcdefghijklmnopqrstuvwxyz012345")
             .size());
+}
+
+// --- Sensor name persistence ------------------------------------------------
+
+namespace {
+
+constexpr char kSensorNamesKey[] = "sensor_names";
+
+// The documented blob size: one count byte plus three maximum-size records.
+using SensorNamesBlob =
+    static_vector<std::byte, 1 + 3 * (8 + 1 + kSensorNameMaxLength)>;
+
+void append_device_id(SensorNamesBlob& blob, OnewireDeviceId const& device_id)
+{
+    for (const std::byte byte : device_id) {
+        blob.push_back(byte);
+    }
+}
+
+void append_name(SensorNamesBlob& blob, std::string_view name)
+{
+    blob.push_back(std::byte{static_cast<std::uint8_t>(name.size())});
+    for (const char character : name) {
+        blob.push_back(static_cast<std::byte>(character));
+    }
+}
+
+void seed_sensor_names(SensorNamesBlob const& blob)
+{
+    Nvs<NvsMode::ReadWrite> nvs(kNamespace);
+    nvs.write(kSensorNamesKey, blob);
+}
+
+OnewireDeviceId const kFirstDevice =
+    make_device_id({0x28, 0xFF, 0x64, 0xA1, 0xB2, 0x16, 0x03, 0xC4});
+OnewireDeviceId const kSecondDevice =
+    make_device_id({0x28, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77});
+OnewireDeviceId const kThirdDevice =
+    make_device_id({0x28, 0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07});
+
+}  // namespace
+
+TEST_CASE("configuration data: sensor name mappings round trip",
+          "[configuration]")
+{
+    erase_configuration_keys();
+
+    ConfigurationData written;
+    written.sensor_name_mappings_.push_back(
+        SensorNameMapping{kFirstDevice, "Garage"});
+    written.sensor_name_mappings_.push_back(
+        SensorNameMapping{kSecondDevice, "Kitchen window"});
+    write_configuration_data(written);
+
+    const auto read_back = read_configuration_data();
+    TEST_ASSERT_EQUAL_UINT(2, read_back.sensor_name_mappings_.size());
+    TEST_ASSERT_EQUAL_MEMORY(
+        kFirstDevice.data(),
+        read_back.sensor_name_mappings_[0].device_id_.data(),
+        kFirstDevice.size());
+    TEST_ASSERT_EQUAL_MEMORY(
+        kSecondDevice.data(),
+        read_back.sensor_name_mappings_[1].device_id_.data(),
+        kSecondDevice.size());
+    TEST_ASSERT_EQUAL_STRING(
+        "Garage", read_back.sensor_name_mappings_[0].sensor_name_.c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "Kitchen window",
+        read_back.sensor_name_mappings_[1].sensor_name_.c_str());
+}
+
+TEST_CASE("configuration data: a blank sensor name reads as the ROM ID",
+          "[configuration]")
+{
+    erase_configuration_keys();
+
+    ConfigurationData written;
+    written.sensor_name_mappings_.push_back(
+        SensorNameMapping{kFirstDevice, thermo::logic::SensorName{}});
+    write_configuration_data(written);
+
+    const auto read_back = read_configuration_data();
+    TEST_ASSERT_EQUAL_UINT(1, read_back.sensor_name_mappings_.size());
+    TEST_ASSERT_EQUAL_STRING(
+        "28FF64A1B21603C4",
+        read_back.sensor_name_mappings_[0].sensor_name_.c_str());
+}
+
+TEST_CASE("configuration data: surrounding spaces are trimmed on read",
+          "[configuration]")
+{
+    erase_configuration_keys();
+
+    ConfigurationData written;
+    written.sensor_name_mappings_.push_back(
+        SensorNameMapping{kFirstDevice, "  outside  "});
+    write_configuration_data(written);
+
+    const auto read_back = read_configuration_data();
+    TEST_ASSERT_EQUAL_UINT(1, read_back.sensor_name_mappings_.size());
+    TEST_ASSERT_EQUAL_STRING(
+        "outside", read_back.sensor_name_mappings_[0].sensor_name_.c_str());
+}
+
+TEST_CASE("configuration data: three maximum-size mappings round trip",
+          "[configuration]")
+{
+    erase_configuration_keys();
+
+    constexpr char kMaxName[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    static_assert(sizeof(kMaxName) - 1 == kSensorNameMaxLength);
+
+    ConfigurationData written;
+    written.sensor_name_mappings_.push_back(
+        SensorNameMapping{kFirstDevice, kMaxName});
+    written.sensor_name_mappings_.push_back(
+        SensorNameMapping{kSecondDevice, "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"});
+    written.sensor_name_mappings_.push_back(
+        SensorNameMapping{kThirdDevice, "cccccccccccccccccccccccccccccccc"});
+    write_configuration_data(written);
+
+    const auto read_back = read_configuration_data();
+    TEST_ASSERT_EQUAL_UINT(3, read_back.sensor_name_mappings_.size());
+    TEST_ASSERT_EQUAL_STRING(
+        kMaxName, read_back.sensor_name_mappings_[0].sensor_name_.c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        read_back.sensor_name_mappings_[1].sensor_name_.c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "cccccccccccccccccccccccccccccccc",
+        read_back.sensor_name_mappings_[2].sensor_name_.c_str());
+}
+
+TEST_CASE("configuration data: a missing sensor name key reads no mappings",
+          "[configuration]")
+{
+    erase_configuration_keys();
+
+    const auto read_back = read_configuration_data();
+    TEST_ASSERT_TRUE(read_back.sensor_name_mappings_.empty());
+}
+
+TEST_CASE("configuration data: a malformed sensor name blob reads no mappings",
+          "[configuration]")
+{
+    struct Case {
+        char const* description;
+        SensorNamesBlob blob;
+    };
+
+    SensorNamesBlob too_many;
+    too_many.push_back(std::byte{0x04});
+
+    SensorNamesBlob truncated_id;
+    truncated_id.push_back(std::byte{0x01});
+    truncated_id.push_back(std::byte{0x28});
+    truncated_id.push_back(std::byte{0xFF});
+
+    SensorNamesBlob trailing;
+    trailing.push_back(std::byte{0x01});
+    append_device_id(trailing, kFirstDevice);
+    append_name(trailing, "One");
+    trailing.push_back(std::byte{0x00});
+
+    SensorNamesBlob duplicate;
+    duplicate.push_back(std::byte{0x02});
+    append_device_id(duplicate, kFirstDevice);
+    append_name(duplicate, "One");
+    append_device_id(duplicate, kFirstDevice);
+    append_name(duplicate, "Two");
+
+    SensorNamesBlob truncated_name;
+    truncated_name.push_back(std::byte{0x01});
+    append_device_id(truncated_name, kFirstDevice);
+    truncated_name.push_back(std::byte{0x05});
+    truncated_name.push_back(std::byte{'a'});
+
+    const Case cases[] = {
+        {"count above capacity", too_many}, {"truncated ROM ID", truncated_id},
+        {"trailing bytes", trailing},       {"duplicate ROM ID", duplicate},
+        {"truncated name", truncated_name},
+    };
+
+    for (const Case& test_case : cases) {
+        erase_configuration_keys();
+        seed_sensor_names(test_case.blob);
+        const auto read_back = read_configuration_data();
+        TEST_ASSERT_TRUE_MESSAGE(read_back.sensor_name_mappings_.empty(),
+                                 test_case.description);
+    }
 }

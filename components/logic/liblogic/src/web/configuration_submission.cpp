@@ -92,7 +92,9 @@ constexpr void apply_text(ConfigurationData& candidate,
             break;
         case ConfigurationField::kAccessPointChannel:
         case ConfigurationField::kAccessPointVisibility:
-            // Handled by `apply_value`; unreachable here.
+        case ConfigurationField::kSensorNames:
+            // Not plain text inputs: handled by `apply_value` or the sensor
+            // name parser, so unreachable here.
             break;
     }
 }
@@ -128,6 +130,9 @@ constexpr void apply_value(ConfigurationData& candidate,
         case ConfigurationField::kNtpHost:
         case ConfigurationField::kDestination:
             apply_text(candidate, field, value, errors);
+            return;
+        case ConfigurationField::kSensorNames:
+            // Handled by the sensor name parser, not by the text fields.
             return;
     }
 }

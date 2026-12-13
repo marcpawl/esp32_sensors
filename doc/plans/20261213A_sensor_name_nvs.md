@@ -157,7 +157,7 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
   **Done when:** the new helper cases pass in the host suite and no other file
   changes yet.
 
-- [ ] **Bucket 3 — Blob codec, the `kSensorNames` field, and NVS persistence.**
+- [x] **Bucket 3 — Blob codec, the `kSensorNames` field, and NVS persistence.**
   In `components/logic/liblogic/include/logic/configuration_data.hpp`:
   - Add `kSensorNames` at the end of `ConfigurationField` (after
     `kDestination`) and set `kConfigurationFieldCount = 9`.
@@ -373,3 +373,20 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
   retroactively. `format` also fixed the pre-existing include order and long
   alias line in `configuration_data.hpp`; that file is part of this bucket, so
   the fixes were kept.
+
+- **Bucket 3 — `Nvs::read_opt` blob bug fixed.** The first read of any blob
+  aborted with `ESP_ERR_NVS_INVALID_LENGTH`: `detail::read_blob` passed an
+  uninitialized `read_length` to the second `nvs_get_blob` call, which treats
+  the length as in/out and needs the buffer size on input. It is now
+  initialized to the reported length. No earlier test read a blob, so this bug
+  was latent until this bucket.
+
+- **Bucket 3 — `kSensorNames` shares the non-text switch branch.** clang-tidy's
+  `bugprone-branch-clone` rejected a separate empty branch for `kSensorNames`
+  in `apply_text`, so it is grouped with the channel/visibility cases there.
+  It remains a no-op until Bucket 4 rejects a direct post of the marker.
+
+- **Bucket 3 — ROM ID constant changed upstream.** While this bucket was in
+  progress, commit `5bed37b` redefined `kOnewireDeviceIdHexLength` as
+  `2 * max_size<OnewireDeviceId>()` and reformatted three files. That commit
+  was kept as-is; the bucket only builds on it.

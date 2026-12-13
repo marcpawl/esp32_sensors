@@ -50,10 +50,10 @@ using SensorNameMappings =
     utility::static_vector<SensorNameMapping, espidfcpp::kMaxDs18b20Devices>;
 
 template<typename Container>
-constexpr std::size_t max_size() noexcept {
+constexpr std::size_t max_size() noexcept
+{
     return std::tuple_size_v<Container>;
 }
-
 
 // A ROM ID written as hex: 16 characters, uppercase, on-wire order (family
 // byte first, CRC last).
@@ -116,10 +116,12 @@ enum class ConfigurationField : std::uint8_t {
     kStationPassword,
     kNtpHost,
     kDestination,
+    // Marker for the sensor name mappings, which are stored as one NVS blob.
+    kSensorNames,
 };
 
 // Number of values in `ConfigurationField`.
-inline constexpr std::size_t kConfigurationFieldCount = 8;
+inline constexpr std::size_t kConfigurationFieldCount = 9;
 
 // A set of fields, at most one entry per field.
 using ConfigurationFields =
