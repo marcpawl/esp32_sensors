@@ -2,9 +2,9 @@
 name: interview
 description: Interview the user before writing code or documents to establish
   the real goal and the core decision the work must drive, then split the work
-  into small buckets, writing a self-contained plan and pausing for review
-  after each one. Use at the start of a project or feature, or when the
-  request is vague.
+  into small buckets and write a self-contained plan. Use at the start of a
+  project or feature, or when the request is vague. The `plan_execution` skill
+  delivers the plan once it is agreed.
 ---
 
 # Skill: interview
@@ -32,15 +32,13 @@ Keep the two agreed sentences: they open the plan.
 
 ## 3. Goal of the interview
 
-A plan that is complete enough that another agent or user may review
-the plan to make improvements.  When the plan is settled on, 
-another agent of the user may implement the plan.
+A plan that is complete enough that another agent or user may review it to
+make improvements. When the plan is settled, another agent of the user may
+implement it with the `plan_execution` skill.
 
-The implementing model used by agents may be 
-lower capabilty, ** cheaper **.
-
-The plan must stand on its own. The reviewer and implementer 
-may never see the interview.
+The implementing model may be lower capability — often cheaper — so the plan
+must stand on its own. The reviewer and implementer may never see the
+interview.
 
 ## 4. Split into buckets
 
@@ -83,15 +81,16 @@ Example: `20261206A_config_sensors.md`.
 
 - The goal and the core decision, in the agreed sentences.
 - Buckets section
-    - Reference to the plan_execution/SKILL.md that indicates how the
-      buckets are to be implemented.
+    - A pointer to the `plan_execution` skill
+      (`.opencode/skills/plan_execution/SKILL.md`), which says how the
+      buckets are implemented.
     - The ordered buckets as checkboxes, each with its definition of done.
 - An empty `## Deviations` section at the end.
 
 ## 6 Reviews
 
 A review revises the plan itself. Edit the plan in place before
-implementation starts; commiting the changes to git.
+implementation starts, and commit the change with the `git` skill.
 
 Reviews done by agents should include in the git commit message
 the trailer:
