@@ -478,11 +478,21 @@ It does **not** survive:
 
 #### 5.1.3 Device ID → Name Mapping
 
-| ROM ID (read-only) | Friendly Name (editable) | Current Temp |
-|---|---|---|
-| `28FF64A1B21603C4` | `outside` | 12.4 °C |
-| `28FF3B2C7716042F` | `greenhouse` | 24.1 °C |
-| `28FFAA19C31604D1` | `water_tank` | 18.7 °C |
+| ROM ID (read-only) | Friendly Name (editable) |
+|---|---|
+| `28FF64A1B21603C4` | `outside` |
+| `28FF3B2C7716042F` | `greenhouse` |
+| `28FFAA19C31604D1` | `water_tank` |
+
+The ROM ID is shown as the uppercase 16-character hex form of the 8-byte
+on-wire ID (family byte first, CRC last), for example `28FF64A1B21603C4`. The
+friendly name defaults to that ROM ID when it is empty or only spaces. Names
+must be 1–32 printable ASCII characters (`0x20`–`0x7E`) and unique
+case-insensitively.
+
+The Current Temp column is not persisted in `ConfigurationData` and is not
+rendered by this feature; sensor discovery and temperature display are out of
+scope here.
 
 ### 5.2 NVS Storage
 
@@ -514,7 +524,14 @@ Namespace: `thermo_cfg`
 | `ntp_server` | string | `time.nrc.ca` |
 | `saved_time` | u32 | `0` (Unix epoch UTC) |
 | `cert_pem` | blob | self-signed |
-| `map_<ROMID>` | string | friendly name |
+| `sensor_names` | blob | no mappings |
+
+`sensor_names` holds all sensor mappings in one blob, not one key per device:
+an NVS key is limited to 15 characters, and a per-ROM key such as
+`map_<ROMID>` would need 20. Byte 0 is the entry count (0–3), then each entry
+is the 8-byte on-wire ROM ID followed by a 1-byte name length and that many
+name bytes. The maximum size is `1 + 3 × (8 + 1 + 32) = 124` bytes. A missing
+key means no mappings; a structurally invalid blob reads as no mappings.
 
 > **Factory restore:** the Configure-mode reset gesture erases the whole
 > NVS partition with `nvs_flash_erase()`, not only the `thermo_cfg`

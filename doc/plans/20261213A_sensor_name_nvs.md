@@ -331,7 +331,7 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
 
   **Done when:** the host `test_configuration_page` cases pass.
 
-- [ ] **Bucket 7 — Update the specification.**
+- [x] **Bucket 7 — Update the specification.**
   In `doc/Specification.md`:
   - §5.2: replace the `map_<ROMID>` row with `sensor_names` (blob) and describe
     the format: count, then 8-byte ROM ID + length-prefixed name per entry.
