@@ -195,7 +195,7 @@ anything outside `.idea/`.
 
 ## Buckets
 
-- [ ] **Bucket 1 — Generate profiles and run configurations in `dev.py`.**
+- [x] **Bucket 1 — Generate profiles and run configurations in `dev.py`.**
   - Add the short banner constant and `_render_clion_cmake_xml`; delete
     `_update_clion_cmake_xml` and its header-preservation regex.
   - Add `BUILD_OPTIONS="-j 1"` to the firmware profile constant and to
@@ -293,3 +293,24 @@ anything outside `.idea/`.
   disk.
 - `doc/CLion.md` explains the CMake profile format and the regeneration rule,
   and no doc or skill references a removed config.
+
+## Deviations
+
+- **Bucket 1 — component build configs.** `_clion_buildable_components`
+  follows the strict derivation rule: only components with a discovered
+  ESP-IDF project get a `build:` config. `components/logic` and
+  `components/utility` hold library/test CMakeLists consumed by
+  `unit-tests-linux`, not ESP-IDF projects, so today they yield only
+  `build: hal`, `build: simulator`, and `build: espidfcpp` (the old logic and
+  utility buttons ran `build components/<name>`, which climbed to the repo
+  root and built everything). Confirmed with the user.
+- **Bucket 1 — on-target run configs.** Every discovered non-`linux` project
+  gets `flash:`/`debug:` configs, including
+  `components/espidfcpp/tests/wifi_ap_death` (not in the root aggregator).
+  Confirmed with the user; the subject falls back to the CMake project name
+  when the root aggregator does not list the project. The total stays 31 run
+  configurations (three component builds plus four on-target pairs).
+- **Bucket 1 — test compatibility.** The existing `ClionRunConfigTests` were
+  updated just enough to keep `self-check` green after the helper renames,
+  the root `project()` requirement, and the new config names; the full test
+  rewrite stays in Bucket 3.
