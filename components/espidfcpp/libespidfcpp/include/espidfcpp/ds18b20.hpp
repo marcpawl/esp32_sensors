@@ -59,19 +59,18 @@ class Ds18b20 {
     Ds18b20& operator=(Ds18b20 const&) = delete;
     Ds18b20& operator=(Ds18b20&&) = delete;
 
-    // Configures the pin as an open-drain input/output with the internal
-    // pull-up enabled and releases the line high. A driver failure aborts
-    // through ESP_ERROR_CHECK. `initialized_` becomes true only on success.
-    void init() noexcept;
-
     // Discovers every DS18B20 on the bus, runs one bus-wide conversion, waits
     // for it, and reads each device's scratchpad. A device that stops
     // responding or whose scratchpad CRC is bad yields an empty temperature.
     Ds18b20Readings read() noexcept;
 
   private:
+    // Configures the pin as an open-drain input/output with the internal
+    // pull-up enabled and releases the line high. A driver failure aborts
+    // through ESP_ERROR_CHECK.
+    void init() noexcept;
+
     Gpio gpio_;
-    bool initialized_ = false;
 };
 
 }  // namespace thermo::espidfcpp
