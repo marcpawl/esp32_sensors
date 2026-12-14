@@ -229,7 +229,7 @@ anything outside `.idea/`.
   - Done when a clean clone plus that one command yields the full `.idea`
     setup, and `git status` stays clean after CLion rewrites the files.
 
-- [ ] **Bucket 3 — Validate generators instead of the working tree.**
+- [x] **Bucket 3 — Validate generators instead of the working tree.**
   - Rewrite `ClionExclusionTests` to build `cmake.xml` via
     `_render_clion_cmake_xml(dev._clion_linux_descriptors(dev.REPO_ROOT))` and
     parse that; assert it still excludes every generation directory and the
