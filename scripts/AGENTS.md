@@ -166,15 +166,17 @@ Behaviour the help text does not explain:
   `.clion/compile_commands.json`; run `build` first, then reload CLion.
   The first database listing a source wins, so chip include paths and
   defines win for sources built on several targets.
-- `clion-run-configs` (re)generates linux ELF run/debug configurations for
-  every discovered linux executable project, and the git-ignored
-  `.idea/esp32_sensors.iml` module with CLion's analysis exclusions. Re-run
-  it after adding or renaming a project.
+- `clion-run-configs` (re)generates, from repository metadata, the
+  git-ignored `.idea/cmake.xml` profiles, every run configuration under
+  `.idea/runConfigurations/` (shell, CMake build, and linux ELF run/test/
+  debug), and the `.idea/esp32_sensors.iml` module with CLion's analysis
+  exclusions. Re-run it after cloning and after adding, removing, or
+  renaming a project.
 - `clion-build` runs `build`, `clion-compdb`, and `clion-run-configs` over
   the whole repository in that order, stopping at the first failure. It is
-  the one step to repeat after changing a build file or adding a linux
-  executable, because the database and configurations come from the build
-  it just produced.
+  the one step to repeat after changing a build file or adding a project,
+  because the database and configurations come from the build it just
+  produced.
 - `clion-manual-test` is a host-only wizard for the tooltip workflow; it
   refuses CI and a running CLion. See `scripts/clion_manual_test.py`.
 

@@ -6796,6 +6796,9 @@ class CleanCommandTests(unittest.TestCase):
             [[
                 "git", "clean", "-fdX",
                 "-e", ".clion/compile_commands.json",
+                "-e", ".idea/cmake.xml",
+                "-e", ".idea/runConfigurations/",
+                "-e", ".idea/esp32_sensors.iml",
                 "--", ".",
             ]],
         )
@@ -6809,6 +6812,9 @@ class CleanCommandTests(unittest.TestCase):
             [[
                 "git", "clean", "-fdX",
                 "-e", ".clion/compile_commands.json",
+                "-e", ".idea/cmake.xml",
+                "-e", ".idea/runConfigurations/",
+                "-e", ".idea/esp32_sensors.iml",
                 "--", "mcgowan",
             ]],
         )
@@ -6825,12 +6831,22 @@ class CleanCommandTests(unittest.TestCase):
             [[
                 "git", "clean", "-fdX",
                 "-e", ".clion/compile_commands.json",
+                "-e", ".idea/cmake.xml",
+                "-e", ".idea/runConfigurations/",
+                "-e", ".idea/esp32_sensors.iml",
                 "--", "mcgowan/sdkconfig.defaults",
             ]],
         )
 
     def test_preserves_clion_generated_files(self):
-        self.assertIn(".clion/compile_commands.json", dev.CLEAN_EXCLUDES)
+        for path in (
+            ".clion/compile_commands.json",
+            ".idea/cmake.xml",
+            ".idea/runConfigurations/",
+            ".idea/esp32_sensors.iml",
+        ):
+            with self.subTest(path=path):
+                self.assertIn(path, dev.CLEAN_EXCLUDES)
 
     def test_rejects_a_path_outside_the_repository(self):
         err = io.StringIO()

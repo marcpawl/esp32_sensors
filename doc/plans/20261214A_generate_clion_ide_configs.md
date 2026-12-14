@@ -251,7 +251,7 @@ anything outside `.idea/`.
   - Done when self-check passes with `.idea/cmake.xml` and
     `.idea/runConfigurations/` temporarily moved aside.
 
-- [ ] **Bucket 4 — Move the explanation and update docs.**
+- [x] **Bucket 4 — Move the explanation and update docs.**
   - `doc/CLion.md`: absorb the `cmake.xml` header content (file format, one
     profile per executable, build directories, coexisting resolve configs,
     toolchain and `-j 1`, known limitation, regeneration triggers), list the
@@ -314,3 +314,10 @@ anything outside `.idea/`.
   updated just enough to keep `self-check` green after the helper renames,
   the root `project()` requirement, and the new config names; the full test
   rewrite stays in Bucket 3.
+- **Bucket 4 — `dev.py clean` preserves the generated `.idea` files.** Once
+  `cmake.xml` and `runConfigurations/` became git-ignored, `git clean -fdX`
+  would have deleted them along with the module, contradicting the
+  `cmd_clean` docstring and the `CLEAN_EXCLUDES` comment. Added the three
+  paths to `CLEAN_EXCLUDES` (with test updates) so `clean` keeps the
+  generated IDE setup, and updated the `scripts/AGENTS.md` `clion-*`
+  descriptions that still described only the linux ELF configs.

@@ -3174,10 +3174,15 @@ def _clean_scopes(arguments: list[str]) -> list[Path] | None:
 
 
 # Ignored CLion-generated files that `clean` must preserve. The compilation
-# database is expensive to regenerate and run configs are user-facing project
-# state; tracked run configs are already safe from `git clean -fdX`, but the
-# compile database under `.clion/` is ignored.
-CLEAN_EXCLUDES = (".clion/compile_commands.json",)
+# database is expensive to regenerate. The generated `.idea` files (profiles,
+# run configurations, and module) are excluded too: they are cheap to recreate
+# with `clion-run-configs`, but removing them under a running IDE is not.
+CLEAN_EXCLUDES = (
+    ".clion/compile_commands.json",
+    ".idea/cmake.xml",
+    ".idea/runConfigurations/",
+    ".idea/esp32_sensors.iml",
+)
 
 
 def cmd_clean(arguments: list[str]) -> int:
@@ -3185,7 +3190,8 @@ def cmd_clean(arguments: list[str]) -> int:
 
     Removes files and directories ignored by git, such as idf.py build output,
     without touching tracked files or untracked source files. CLion's compile
-    database and run configurations are preserved. With no arguments the
+    database and the generated `.idea` files (profiles, run configurations,
+    and module) are preserved. With no arguments the
     search starts at the repository root; otherwise each argument is a
     directory or file inside the repository.
     """
@@ -6597,8 +6603,9 @@ def _opened_project_verdict(stdout: str) -> tuple[str, str]:
 def _remote_project_dir_verdict(stdout: str) -> tuple[bool, str]:
     """Classify the most recent remote project directory from Toolbox log.
 
-    The repository must be opened as `/project` so shared `.idea` run/debug
-    configurations are available. Both a missing and a wrong directory fail.
+    The repository must be opened as `/project` so the generated `.idea`
+    run/debug configurations are available. Both a missing and a wrong
+    directory fail.
     """
     status, detail = _opened_project_verdict(stdout)
     if status == PROJECT_OPEN_READY:
