@@ -76,7 +76,7 @@ buckets in order, stopping for review after each.
     scripts/test_donny.py` and `./scripts/dev.py self-check` pass; the unit
     tests cover the items above.
 
-- [ ] **Bucket 2 — 500-line console history.**
+- [x] **Bucket 2 — 500-line console history.**
   - Raise `CONSOLE_HISTORY` to 500 and update the module docstring to
     describe the scrollable Console pane and the log file.
   - Keep the log independent of the ring: add a test recording more than 500

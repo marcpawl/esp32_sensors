@@ -294,14 +294,19 @@ class SessionLogTests(unittest.TestCase):
             log_stream=output,
             clock=lambda: self.START,
         )
-        for index in range(donny.CONSOLE_HISTORY + 3):
+        total = 503
+        for index in range(total):
             console._record_console(str(index))
         lines = output.getvalue().splitlines()
-        self.assertEqual(len(lines), donny.CONSOLE_HISTORY + 3)
+        self.assertEqual(len(lines), total)
         self.assertEqual(lines[0], "16:18:04.123 0")
         self.assertEqual(
-            lines[-1], f"16:18:04.123 {donny.CONSOLE_HISTORY + 2}"
+            lines[-1], f"16:18:04.123 {total - 1}"
         )
+        snapshot = console.console_snapshot()
+        self.assertEqual(len(snapshot), 500)
+        self.assertEqual(snapshot[0], ("3", False))
+        self.assertEqual(snapshot[-1], (str(total - 1), False))
 
     def test_main_reports_uncreatable_log_path(self):
         err = io.StringIO()
@@ -748,11 +753,12 @@ class ConsoleTranscriptTests(unittest.TestCase):
         )
 
     def test_history_keeps_only_the_most_recent_lines(self):
+        self.assertEqual(donny.CONSOLE_HISTORY, 500)
         console = donny.DonnyConsole(Path("/tmp/donny.elf"))
         for index in range(donny.CONSOLE_HISTORY + 3):
             console._record_console(str(index))
         snapshot = console.console_snapshot()
-        self.assertEqual(len(snapshot), donny.CONSOLE_HISTORY)
+        self.assertEqual(len(snapshot), 500)
         self.assertEqual(snapshot[0], ("3", False))
         self.assertEqual(
             snapshot[-1], (str(donny.CONSOLE_HISTORY + 2), False))

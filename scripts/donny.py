@@ -17,8 +17,12 @@ The console is a curses-based TUI with four panes:
   - Board (left, top, 25%): live view of the most recent simulator model.
   - Settings (middle, top, 25%): formatted JSON staged for `send`.
   - Console (right, top, 50%): text received from the simulator, with JSON
-    sent to it echoed in reverse video.
+    sent to it echoed in reverse video. The last 500 lines are kept and
+    can be scrolled with a scroll bar.
   - Commands (bottom, 5 lines): prompt `] ` and command/status messages.
+
+Every Console-pane line of the session is appended to a timestamped log in
+`<repo>/logs/YYYYMMDDHHMM.log`, created at startup in local time.
 
 """
 
@@ -44,7 +48,7 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 DONNY_ELF = REPO_ROOT / "components/simulator/exe/donny/build_linux/donny.elf"
 DEV_CONTAINER_MARKER = Path("/etc/esp32-sensors-dev-container")
 MODEL_PREFIX = "MODEL "
-CONSOLE_HISTORY = 200
+CONSOLE_HISTORY = 500
 LOG_DIR = REPO_ROOT / "logs"
 LOG_NAME_FORMAT = "%Y%m%d%H%M"
 LOG_LINE_TIME_FORMAT = "%H:%M:%S"
