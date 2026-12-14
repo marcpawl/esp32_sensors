@@ -400,6 +400,7 @@ class DonnyConsole:
         self.auto_restart = False
         # (text, sent) pairs: sent lines are echoed in reverse video.
         self.console_lines: list[tuple[str, bool]] = []
+        self.console_total = 0
         self._console_lock = threading.Lock()
         self._log_stream = log_stream
         self._clock = clock if clock is not None else datetime.now
@@ -408,6 +409,7 @@ class DonnyConsole:
         """Append one console line, trimming the oldest beyond the limit."""
         with self._console_lock:
             self.console_lines.append((text, sent))
+            self.console_total += 1
             if len(self.console_lines) > CONSOLE_HISTORY:
                 del self.console_lines[:-CONSOLE_HISTORY]
             if self._log_stream is not None:
@@ -422,6 +424,13 @@ class DonnyConsole:
         """Return a stable copy of the transcript for the TUI to render."""
         with self._console_lock:
             return tuple(self.console_lines)
+
+    def console_state(
+        self,
+    ) -> tuple[int, tuple[tuple[str, bool], ...]]:
+        """Return the total recorded line count and the bounded snapshot."""
+        with self._console_lock:
+            return self.console_total, tuple(self.console_lines)
 
     def start(self) -> None:
         """Start donny and background I/O readers."""
@@ -765,6 +774,8 @@ class DonnyTUI:
         self._last_console = None
         self._last_cmd = None
         self._cursor = None
+        self.console_follow = True
+        self.console_scroll_end: int | None = None
 
     def _draw_pane(
         self,
@@ -773,6 +784,7 @@ class DonnyTUI:
         lines: list[str],
         attributes: list[int] | None = None,
         segments: list[list[tuple[str, int]]] | None = None,
+        scrollbar: tuple[int, int] | None = None,
     ) -> None:
         """Draw a bordered pane with title and content lines."""
         win.erase()
@@ -805,7 +817,80 @@ class DonnyTUI:
                     win.addnstr(1 + i, 1, line, max_width)
                 else:
                     win.addnstr(1 + i, 1, line, max_width, attributes[i])
+        if scrollbar is not None and w >= 2:
+            thumb_start, thumb_end = scrollbar
+            for row in range(max(0, thumb_start), min(max_lines, thumb_end)):
+                win.addnstr(1 + row, w - 1, " ", 1, curses.A_REVERSE)
         win.noutrefresh()
+
+    def _console_body_rows(self) -> int:
+        """Number of visible lines in the Console pane."""
+        _, _, top_h, _, _, _, _ = self._layout()
+        return max(1, top_h - 2)
+
+    def _console_view(
+        self,
+        total: int,
+        snapshot: tuple[tuple[str, bool], ...],
+        body_rows: int,
+    ) -> tuple[
+        tuple[tuple[str, bool], ...], int, tuple[int, int] | None
+    ]:
+        """Return the visible slice and scroll bar for the console view.
+
+        The view is anchored by the absolute sequence number just past its
+        last visible line, so new output never shifts scrolled-back text.
+        """
+        ring_start = total - len(snapshot)
+        min_end = min(total, ring_start + body_rows)
+        if self.console_follow or self.console_scroll_end is None:
+            self.console_follow = True
+            self.console_scroll_end = None
+            end = total
+        else:
+            end = max(min_end, min(total, self.console_scroll_end))
+            if end >= total:
+                self.console_follow = True
+                self.console_scroll_end = None
+                end = total
+            else:
+                self.console_scroll_end = end
+        start = max(ring_start, end - body_rows)
+        offset = start - ring_start
+        visible = snapshot[offset:offset + body_rows]
+        scrollbar = None
+        if len(snapshot) > body_rows:
+            max_scroll = len(snapshot) - body_rows
+            position = start - ring_start
+            thumb_rows = max(
+                1, round(body_rows * body_rows / len(snapshot))
+            )
+            travel = body_rows - thumb_rows
+            if max_scroll > 0:
+                thumb_start = round(travel * position / max_scroll)
+            else:
+                thumb_start = 0
+            scrollbar = (thumb_start, thumb_start + thumb_rows)
+        return visible, end, scrollbar
+
+    def _scroll_console(self, delta: int) -> None:
+        """Scroll the Console pane by delta lines; positive goes newer."""
+        total, snapshot = self.console.console_state()
+        body_rows = self._console_body_rows()
+        ring_start = total - len(snapshot)
+        min_end = min(total, ring_start + body_rows)
+        if self.console_follow or self.console_scroll_end is None:
+            current_end = total
+        else:
+            current_end = self.console_scroll_end
+        target = max(min_end, min(total, current_end + delta))
+        if target >= total:
+            self.console_follow = True
+            self.console_scroll_end = None
+        else:
+            self.console_follow = False
+            self.console_scroll_end = target
+        self.console_dirty = True
 
     def _layout(self):
         h, w = self.stdscr.getmaxyx()
@@ -834,13 +919,23 @@ class DonnyTUI:
         model_text = render_model(model_payload) if model_payload is not None \
             else "(no model yet)"
         pending_text = json.dumps(self.console.pending, indent=2)
-        console_state = self.console.console_snapshot()
+        console_total, console_state = self.console.console_state()
+        body_rows = max(1, top_h - 2)
+        visible, _, console_scrollbar = self._console_view(
+            console_total, console_state, body_rows
+        )
+        console_key = (
+            console_total,
+            console_state,
+            self.console_follow,
+            self.console_scroll_end,
+        )
 
         if model_text != self._last_model:
             self.model_dirty = True
         if pending_text != self._last_pending:
             self.settings_dirty = True
-        if console_state != self._last_console:
+        if console_key != self._last_console:
             self.console_dirty = True
         cmd_state = (self.input_buf, self.status)
         if cmd_state != self._last_cmd:
@@ -866,14 +961,14 @@ class DonnyTUI:
             if self.console_dirty:
                 console = curses.newwin(
                     top_h, console_w, 0, model_w + settings_w)
-                visible = console_state[-(top_h - 2):]
                 self._draw_pane(
                     console, "Console",
                     [text for text, _ in visible],
                     [curses.A_REVERSE if sent else curses.A_NORMAL
                      for _, sent in visible],
+                    scrollbar=console_scrollbar,
                 )
-                self._last_console = console_state
+                self._last_console = console_key
                 self.console_dirty = False
                 updated = True
             if self.command_dirty:
@@ -979,6 +1074,30 @@ class DonnyTUI:
         if ch == curses.KEY_RESIZE:
             self.all_dirty = True
             return
+        if ch == curses.KEY_PPAGE:
+            self._scroll_console(-self._console_body_rows())
+            return
+        if ch == curses.KEY_NPAGE:
+            self._scroll_console(self._console_body_rows())
+            return
+        if ch == curses.KEY_END:
+            self.console_follow = True
+            self.console_scroll_end = None
+            self.console_dirty = True
+            return
+        if ch == curses.KEY_MOUSE:
+            try:
+                mouse = curses.getmouse()
+            except curses.error:
+                return
+            bstate = mouse[4]
+            up = getattr(curses, "BUTTON4_PRESSED", 0)
+            down = getattr(curses, "BUTTON5_PRESSED", 0)
+            if up and bstate & up:
+                self._scroll_console(-3)
+            elif down and bstate & down:
+                self._scroll_console(3)
+            return
         if 0 <= ch <= 255:
             c = chr(ch)
             if c.isprintable():
@@ -988,6 +1107,10 @@ class DonnyTUI:
     def run(self) -> int:
         """Run the TUI event loop."""
         curses.curs_set(1)
+        try:
+            curses.mousemask(curses.ALL_MOUSE_EVENTS)
+        except curses.error:
+            pass
         self.stdscr.nodelay(True)
         self.stdscr.timeout(100)
         while self.running and not self.console.stop_event.is_set():

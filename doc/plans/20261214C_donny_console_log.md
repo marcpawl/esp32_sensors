@@ -87,7 +87,7 @@ buckets in order, stopping for review after each.
   - **Done when:** the new and updated transcript tests pass under
     `./scripts/dev.py self-check`, and pycodestyle passes.
 
-- [ ] **Bucket 3 — scrollable Console pane with scroll bar.**
+- [x] **Bucket 3 — scrollable Console pane with scroll bar.**
   - Track a monotonic line sequence in `DonnyConsole` (increment for every
     recorded line, including lines dropped from the ring) and expose the
     total count with the snapshot so the TUI can navigate the 500-line ring.

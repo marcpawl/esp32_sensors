@@ -836,6 +836,166 @@ class TUILayoutTests(unittest.TestCase):
                          donny.curses.A_NORMAL)
         self.assertEqual(content['{"power":"on"}'], donny.curses.A_REVERSE)
 
+    def _last_console_window(self):
+        return [
+            win for height, width, top, left, win in self.windows
+            if (height, width, top, left) == (25, 40, 0, 40)
+        ][-1]
+
+    def _console_content(self, window=None):
+        window = window or self._last_console_window()
+        rows = {}
+        for call in window.addnstr.call_args_list:
+            row, column, text = call.args[:3]
+            if row >= 1 and column == 1:
+                rows[row - 1] = text
+        return [rows[index] for index in sorted(rows)]
+
+    def _console_scrollbar_rows(self, window=None):
+        window = window or self._last_console_window()
+        reversed_rows = []
+        for call in window.addnstr.call_args_list:
+            row, column, text = call.args[:3]
+            attribute = call.args[4] if len(call.args) > 4 else None
+            if (
+                row >= 1
+                and column == 39
+                and attribute == donny.curses.A_REVERSE
+            ):
+                reversed_rows.append(row - 1)
+        return reversed_rows
+
+    def test_console_scrollbar_shows_only_for_long_transcript(self):
+        console = self.tui.console
+        for index in range(5):
+            console._record_console(f"line {index}")
+        self.tui._draw(force=True)
+        self.assertEqual(self._console_scrollbar_rows(), [])
+
+    def test_console_scrollbar_moves_with_view(self):
+        console = self.tui.console
+        for index in range(40):
+            console._record_console(f"line {index}")
+        self.tui._draw(force=True)
+        bottom_rows = self._console_scrollbar_rows()
+        self.assertTrue(bottom_rows)
+        self.assertIn(22, bottom_rows)
+        self.assertNotIn(0, bottom_rows)
+
+        self.tui._handle_key(donny.curses.KEY_PPAGE)
+        self.tui._draw()
+        top_rows = self._console_scrollbar_rows()
+        self.assertTrue(top_rows)
+        self.assertIn(0, top_rows)
+        self.assertNotIn(22, top_rows)
+
+    def test_pgup_anchors_while_new_lines_arrive_and_end_follows(self):
+        console = self.tui.console
+        for index in range(30):
+            console._record_console(f"line {index}")
+        self.tui._draw(force=True)
+        self.assertEqual(
+            self._console_content(),
+            [f"line {index}" for index in range(7, 30)],
+        )
+
+        self.tui._handle_key(donny.curses.KEY_PPAGE)
+        self.tui._draw()
+        self.assertFalse(self.tui.console_follow)
+        visible = self._console_content()
+        self.assertEqual(
+            visible, [f"line {index}" for index in range(0, 23)]
+        )
+
+        console._record_console("line 30")
+        self.tui._draw()
+        self.assertEqual(self._console_content(), visible)
+
+        self.tui._handle_key(donny.curses.KEY_END)
+        self.tui._draw()
+        self.assertTrue(self.tui.console_follow)
+        visible = self._console_content()
+        self.assertEqual(visible[-1], "line 30")
+        self.assertEqual(len(visible), 23)
+
+    def test_pgdn_past_newest_returns_to_follow(self):
+        console = self.tui.console
+        for index in range(30):
+            console._record_console(f"line {index}")
+        self.tui._draw(force=True)
+        self.tui._handle_key(donny.curses.KEY_PPAGE)
+        self.assertFalse(self.tui.console_follow)
+
+        self.tui._handle_key(donny.curses.KEY_NPAGE)
+        self.assertTrue(self.tui.console_follow)
+        console._record_console("line 30")
+        self.tui._draw()
+        self.assertEqual(self._console_content()[-1], "line 30")
+
+    def test_console_scroll_clamps_after_ring_trims(self):
+        console = self.tui.console
+        for index in range(510):
+            console._record_console(f"line {index}")
+        self.tui._draw(force=True)
+        total, snapshot = console.console_state()
+        self.assertEqual(total, 510)
+        self.assertEqual(len(snapshot), 500)
+
+        self.tui._scroll_console(-1000)
+        self.tui._draw()
+        visible = self._console_content()
+        self.assertEqual(visible[0], "line 10")
+        self.assertEqual(visible[-1], "line 32")
+
+        for index in range(510, 530):
+            console._record_console(f"line {index}")
+        self.tui._draw()
+        visible = self._console_content()
+        self.assertEqual(visible[0], "line 30")
+        self.assertEqual(visible[-1], "line 52")
+        self.assertEqual(self.tui.console_scroll_end, 53)
+
+    def test_scrolled_console_still_reverses_sent_lines(self):
+        console = self.tui.console
+        console._record_console("line 0", sent=True)
+        for index in range(1, 30):
+            console._record_console(f"line {index}")
+        self.tui._draw(force=True)
+        self.tui._handle_key(donny.curses.KEY_PPAGE)
+        self.tui._draw()
+        window = self._last_console_window()
+        attributes = {}
+        for call in window.addnstr.call_args_list:
+            row, column, text = call.args[:3]
+            if row >= 1 and column == 1:
+                attributes[text] = call.args[4]
+        self.assertEqual(attributes["line 0"], donny.curses.A_REVERSE)
+        self.assertEqual(attributes["line 1"], donny.curses.A_NORMAL)
+
+    def test_mouse_wheel_scrolls_console(self):
+        up = getattr(donny.curses, "BUTTON4_PRESSED", None)
+        down = getattr(donny.curses, "BUTTON5_PRESSED", None)
+        key_mouse = getattr(donny.curses, "KEY_MOUSE", None)
+        if not up or not key_mouse:
+            self.skipTest("curses mouse wheel constants unavailable")
+        console = self.tui.console
+        for index in range(30):
+            console._record_console(f"line {index}")
+        self.tui._draw(force=True)
+        with mock.patch.object(
+            donny.curses, "getmouse", return_value=(0, 0, 0, 0, up)
+        ):
+            self.tui._handle_key(key_mouse)
+        self.assertFalse(self.tui.console_follow)
+        self.tui._draw()
+        self.assertEqual(self._console_content()[-1], "line 26")
+        if down:
+            with mock.patch.object(
+                donny.curses, "getmouse", return_value=(0, 0, 0, 0, down)
+            ):
+                self.tui._handle_key(key_mouse)
+            self.assertTrue(self.tui.console_follow)
+
     def test_board_pane_bolds_device_id_number_field(self):
         self.stdscr.getmaxyx.return_value = (30, 200)
         self.tui.console.model = {
