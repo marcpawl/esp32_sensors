@@ -1,5 +1,6 @@
 
 #include "logic/application.hpp"
+#include <ranges>
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
@@ -22,6 +23,7 @@
 #include "logic/reboot.hpp"
 #include "logic/receiver_response.hpp"
 #include "logic/reset_gesture.hpp"
+#include "logic/sensor_configuration.hpp"
 #include "logic/web/configuration_web.hpp"
 #include "logic/wifi_configuration.hpp"
 
@@ -61,6 +63,16 @@ void Application::update_mode() noexcept
     mode_ = mode_from_switches(switch_config_state, switch_run_state);
 }
 
+void Application::update_sensor_configuration()
+{
+    auto readings = board_.sensors().read();
+    auto& mappings = configuration_data_.sensor_name_mappings_;
+    auto changed = logic::update_sensor_configuration(mappings, readings);
+    if (changed) {
+        write_configuration_data(configuration_data_);
+    }
+}
+
 void Application::initialize_state() noexcept
 {
     auto before = std::chrono::steady_clock::now();
@@ -69,10 +81,15 @@ void Application::initialize_state() noexcept
 
     configuration_data_ = read_configuration_data();
 
-    wifi_radio_.init();
+    update_sensor_configuration();
 
     esp_err_t error = chip_temperature_.init();
     ESP_ERROR_CHECK(error);
+
+    // Initialize the wifi radio after checking the sensor
+    // configuration since if we reboot after modifying the
+    // configuration, we can avoid the radio power consumption.
+    wifi_radio_.init();
 
     auto after = std::chrono::steady_clock::now();
     auto duration = after - before;

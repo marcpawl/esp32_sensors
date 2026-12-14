@@ -69,7 +69,8 @@ TemperatureSensorReading make_reading(std::uint8_t seed) noexcept
     return reading;
 }
 
-SensorNameMapping make_mapping(std::uint8_t seed, std::string_view name) noexcept
+SensorNameMapping make_mapping(std::uint8_t seed,
+                               std::string_view name) noexcept
 {
     return SensorNameMapping{make_id(seed), SensorName{name}};
 }
@@ -98,8 +99,7 @@ void assert_entry(SensorNameMappings const& mappings, std::size_t index,
     const OnewireDeviceId expected = make_id(seed);
     TEST_ASSERT_EQUAL_MEMORY(expected.data(), mappings[index].device_id_.data(),
                              expected.size());
-    TEST_ASSERT_EQUAL_STRING(name.data(),
-                             mappings[index].sensor_name_.c_str());
+    TEST_ASSERT_EQUAL_STRING(name.data(), mappings[index].sensor_name_.c_str());
 }
 
 void assert_default_entry(SensorNameMappings const& mappings, std::size_t index,
@@ -202,8 +202,9 @@ TEST_CASE("sensor configuration: a new device is appended when space remains",
     assert_default_entry(mappings, 1, 2);
 }
 
-TEST_CASE("sensor configuration: new devices fill the mappings in reading order",
-          "[sensor_configuration]")
+TEST_CASE(
+    "sensor configuration: new devices fill the mappings in reading order",
+    "[sensor_configuration]")
 {
     SensorNameMappings mappings;
 
@@ -337,12 +338,13 @@ TEST_CASE("sensor configuration: mappings do not depend on temperatures",
 TEST_CASE("sensor configuration: accepts const readings and is noexcept",
           "[sensor_configuration]")
 {
-    static_assert(std::is_nothrow_invocable_v<
-                      decltype(&update_sensor_configuration),
-                      SensorNameMappings&, Ds18b20Readings const&>,
-                  "the update must not throw or require mutable readings");
-    static_assert(std::is_invocable_v<decltype(&update_sensor_configuration),
-                                      SensorNameMappings&,
-                                      Ds18b20Readings const&>);
+    static_assert(
+        std::is_nothrow_invocable_v<decltype(&update_sensor_configuration),
+                                    SensorNameMappings&,
+                                    Ds18b20Readings const&>,
+        "the update must not throw or require mutable readings");
+    static_assert(
+        std::is_invocable_v<decltype(&update_sensor_configuration),
+                            SensorNameMappings&, Ds18b20Readings const&>);
     TEST_PASS();
 }
