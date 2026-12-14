@@ -26,7 +26,6 @@ using thermo::hal::stub::ds18b20_stub_add;
 using thermo::hal::stub::ds18b20_stub_device_id;
 using thermo::hal::stub::ds18b20_stub_reset;
 using thermo::hal::stub::ds18b20_stub_set;
-using thermo::hal::stub::Ds18b20TemperaturePresence;
 
 OnewireDeviceId expected_id(std::uint8_t number)
 {
@@ -55,12 +54,10 @@ TEST_CASE("ds18b20 stub bus: discovers sensors and decodes temperatures",
     ds18b20_stub_reset();
     TEST_ASSERT_TRUE(ds18b20_stub_add(0x23));
     TEST_ASSERT_TRUE(ds18b20_stub_add(0x03));
-    TEST_ASSERT_TRUE(
-        ds18b20_stub_set(0x23, 2150, Ds18b20TemperaturePresence::kKnown));
+    TEST_ASSERT_TRUE(ds18b20_stub_set(0x23, 2150));
     // Present but unreadable: the device is discovered, yet its scratchpad
     // CRC is bad so the wrapper reports an empty temperature.
-    TEST_ASSERT_TRUE(
-        ds18b20_stub_set(0x03, 1234, Ds18b20TemperaturePresence::kUnknown));
+    TEST_ASSERT_TRUE(ds18b20_stub_set(0x03, std::nullopt));
 
     thermo::logic::Board board;
     board.sensors().init();

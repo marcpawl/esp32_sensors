@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 
 #include "hal_stub/ds18b20_stub.hpp"
 
@@ -20,7 +21,6 @@ using thermo::hal::stub::ds18b20_stub_remove;
 using thermo::hal::stub::ds18b20_stub_reset;
 using thermo::hal::stub::ds18b20_stub_sensor;
 using thermo::hal::stub::ds18b20_stub_set;
-using thermo::hal::stub::Ds18b20TemperaturePresence;
 using thermo::hal::stub::kDs18b20StubCapacity;
 
 }  // namespace
@@ -57,10 +57,7 @@ TEST_CASE("ds18b20_stub: add keeps insertion order and enforces capacity",
     TEST_ASSERT_EQUAL_UINT8(0x23, first->number);
     TEST_ASSERT_EQUAL_UINT8(0x03, second->number);
     TEST_ASSERT_EQUAL_UINT8(0x0A, third->number);
-    TEST_ASSERT_EQUAL_INT16(0, first->temperature_centi);
-    TEST_ASSERT_EQUAL_INT(
-        static_cast<int>(Ds18b20TemperaturePresence::kUnknown),
-        static_cast<int>(first->temperature_presence));
+    TEST_ASSERT_FALSE(first->temperature_centi.has_value());
 
     TEST_ASSERT_FALSE(ds18b20_stub_add(0x23));
     TEST_ASSERT_FALSE(ds18b20_stub_add(0x11));
@@ -93,23 +90,21 @@ TEST_CASE("ds18b20_stub: set updates temperature and presence",
     ds18b20_stub_reset();
     TEST_ASSERT_TRUE(ds18b20_stub_add(0x23));
 
-    TEST_ASSERT_TRUE(
-        ds18b20_stub_set(0x23, 2150, Ds18b20TemperaturePresence::kKnown));
+    TEST_ASSERT_TRUE(ds18b20_stub_set(0x23, 2150));
     const auto* sensor = ds18b20_stub_sensor(0);
-    TEST_ASSERT_EQUAL_INT16(2150, sensor->temperature_centi);
-    TEST_ASSERT_EQUAL_INT(static_cast<int>(Ds18b20TemperaturePresence::kKnown),
-                          static_cast<int>(sensor->temperature_presence));
+    TEST_ASSERT_TRUE(sensor->temperature_centi.has_value());
+    TEST_ASSERT_EQUAL_INT16(2150, sensor->temperature_centi.value_or(0));
 
-    TEST_ASSERT_TRUE(
-        ds18b20_stub_set(0x23, -525, Ds18b20TemperaturePresence::kUnknown));
+    TEST_ASSERT_TRUE(ds18b20_stub_set(0x23, -525));
     sensor = ds18b20_stub_sensor(0);
-    TEST_ASSERT_EQUAL_INT16(-525, sensor->temperature_centi);
-    TEST_ASSERT_EQUAL_INT(
-        static_cast<int>(Ds18b20TemperaturePresence::kUnknown),
-        static_cast<int>(sensor->temperature_presence));
+    TEST_ASSERT_TRUE(sensor->temperature_centi.has_value());
+    TEST_ASSERT_EQUAL_INT16(-525, sensor->temperature_centi.value_or(0));
 
-    TEST_ASSERT_FALSE(
-        ds18b20_stub_set(0x24, 1000, Ds18b20TemperaturePresence::kKnown));
+    TEST_ASSERT_TRUE(ds18b20_stub_set(0x23, std::nullopt));
+    sensor = ds18b20_stub_sensor(0);
+    TEST_ASSERT_FALSE(sensor->temperature_centi.has_value());
+
+    TEST_ASSERT_FALSE(ds18b20_stub_set(0x24, 1000));
 }
 
 TEST_CASE("ds18b20_stub: device ID is family 28 with serial byte and CRC",

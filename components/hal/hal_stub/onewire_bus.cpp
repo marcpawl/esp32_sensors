@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 #include "hal_stub/ds18b20_stub.hpp"
 
@@ -60,11 +61,6 @@ enum class SearchSubPhase : std::uint8_t {
     kDirection,
 };
 
-struct Latch {
-    std::int16_t raw{};
-    Ds18b20TemperaturePresence presence{Ds18b20TemperaturePresence::kUnknown};
-};
-
 struct State {
     Attachment attachment{Attachment::kDetached};
     LineLevel master_level{LineLevel::kHigh};
@@ -84,7 +80,7 @@ struct State {
     SearchSubPhase search_sub{SearchSubPhase::kIdBit};
     std::uint8_t scratchpad_bit{};
     std::array<std::uint8_t, kScratchpadBytes> scratchpad{};
-    std::array<Latch, kDs18b20StubCapacity> latches{};
+    std::array<std::optional<std::int16_t>, kDs18b20StubCapacity> latches{};
     Micros presence_start{};
     Micros presence_end{};
     Micros read_low_start{};
@@ -285,8 +281,12 @@ void finish_function_command(std::uint8_t command) noexcept
             if (sensor == nullptr) {
                 continue;
             }
-            current.latches[i].raw = encode_raw(sensor->temperature_centi);
-            current.latches[i].presence = sensor->temperature_presence;
+            if (sensor->temperature_centi.has_value()) {
+                current.latches[i] =
+                    encode_raw(sensor->temperature_centi.value());
+            } else {
+                current.latches[i] = std::nullopt;
+            }
         }
         current.phase = Phase::kIgnore;
         return;
@@ -297,7 +297,9 @@ void finish_function_command(std::uint8_t command) noexcept
         if (index < ds18b20_stub_count()) {
             const auto latched = current.latches[index];
             const std::uint16_t raw_bits =
-                static_cast<std::uint16_t>(latched.raw);
+                latched.has_value()
+                    ? static_cast<std::uint16_t>(latched.value())
+                    : static_cast<std::uint16_t>(0);
             current.scratchpad[0] = static_cast<std::uint8_t>(raw_bits & 0xFFU);
             current.scratchpad[1] = static_cast<std::uint8_t>(raw_bits >> 8U);
             current.scratchpad[2] = 0x4B;
@@ -305,7 +307,7 @@ void finish_function_command(std::uint8_t command) noexcept
             current.scratchpad[4] = 0x7F;
             current.scratchpad[8] =
                 crc8(current.scratchpad.data(), kScratchpadBytes - 1);
-            if (latched.presence == Ds18b20TemperaturePresence::kUnknown) {
+            if (!latched.has_value()) {
                 current.scratchpad[8] =
                     static_cast<std::uint8_t>(current.scratchpad[8] ^ 0xFFU);
             }

@@ -103,8 +103,8 @@ source `components/hal/hal_stub/ds18b20_stub.cpp`, added to the component's
   included at this layer).
 - `struct Ds18b20StubSensor` fields:
   - `std::uint8_t number{};` the canonical byte, echoed as two hex digits;
-  - `std::int16_t temperature_centi{};`
-  - `bool has_temperature{false};`
+  - `std::optional<std::int16_t> temperature_centi{};` where an empty optional
+    means the device is present but unreadable;
 - `std::array<std::uint8_t, 8> ds18b20_stub_device_id(` +
   `std::uint8_t number) noexcept;` returns the 8-byte ROM described above,
   including the CRC.
@@ -115,9 +115,10 @@ source `components/hal/hal_stub/ds18b20_stub.cpp`, added to the component's
   present.
 - `bool ds18b20_stub_remove(std::uint8_t number) noexcept;` returns false
   when absent.
-- `bool ds18b20_stub_set(std::uint8_t number, std::int16_t centi,`
-  `bool has_temperature) noexcept;` replaces the temperature and presence
-  flag; returns false when the number is absent.
+- `bool ds18b20_stub_set(std::uint8_t number,`
+  `std::optional<std::int16_t> temperature_centi) noexcept;` replaces the
+  temperature; `std::nullopt` marks it present but unreadable; returns false
+  when the number is absent.
 - `std::size_t ds18b20_stub_count() noexcept;`
 - `Ds18b20StubSensor const* ds18b20_stub_sensor(std::size_t index) noexcept;`
   returns nullptr when `index >= count`.
@@ -152,11 +153,11 @@ no iostreams, and no exceptions.
     into its scratchpad as the raw two's-complement value
     `round(temperature_centi * 16 / 100)`, so the unchanged driver decodes
     the nearest 12-bit value (`centi * 16 / 100` rounded, then the driver's
-    `raw * 100 / 16` truncation); a device with `has_temperature == false`
-    latches an unreadable scratchpad;
+    `raw * 100 / 16` truncation); a device with an empty
+    `temperature_centi` latches an unreadable scratchpad;
   - `ReadScratchpad`: return the 9-byte scratchpad with the 12-bit config
     byte, the latched temperature in bytes 0 and 1, and a valid CRC in byte
-    8; for `has_temperature == false`, return a scratchpad whose CRC is
+    8; for an empty `temperature_centi`, return a scratchpad whose CRC is
     deliberately wrong so the driver reports an empty `temperature_`
     optional;
   - writes of one and zero bits are distinguished by virtual low duration
@@ -182,7 +183,7 @@ no iostreams, and no exceptions.
     switch fields;
   - a present `"sensors"` field replaces the whole bus; `[]` clears it;
   - `"temperature": null` means the device is present but unreadable
-    (`has_temperature = false`);
+    (`temperature_centi` is empty);
   - extra keys in an entry, including `"device_id"`, are rejected.
 - Temperatures are plain decimal degrees Celsius: optional `-`, one or more
   digits, optional `.` followed by one or two digits; no exponent, no leading
@@ -219,7 +220,8 @@ no iostreams, and no exceptions.
     exists).
   - `console_apply.cpp`: on a present sensor field, call
     `ds18b20_stub_reset()`, then `ds18b20_stub_add(number)` and
-    `ds18b20_stub_set(number, centi, has_temperature)` for each entry.
+    `ds18b20_stub_set(number, temperature)` for each entry, passing
+    `std::nullopt` for a JSON `null`.
   - `console_render.cpp`: render the stub's sensors with their numbers,
     derived device IDs, and temperatures.
   - `components/simulator/libsimulator/CMakeLists.txt`: add `hal_stub` to
@@ -384,12 +386,13 @@ Implement and review one bucket at a time following
 
 ## Deviations
 
-- **Bucket 1 — `bool` presence replaced by an enum.** The plan's
-  `Ds18b20StubSensor` used `bool has_temperature` and `ds18b20_stub_set()`
-  took a `bool`. The repository's C++ standards forbid storing or passing a
-  `bool`, so the stub exposes `Ds18b20TemperaturePresence` (`kUnknown`,
-  `kKnown`) as the struct field `temperature_presence` and as the set
-  parameter. The virtual bus and the later console buckets use this enum.
+- **Bucket 1 — `std::optional` replaces the `bool` presence.** The original
+  plan's `Ds18b20StubSensor` used `bool has_temperature` and
+  `ds18b20_stub_set()` took a `bool`. The repository's C++ standards forbid
+  storing or passing a `bool`, and a separate enum duplicates state the
+  temperature field can carry itself. The stub uses
+  `std::optional<std::int16_t> temperature_centi` (empty means present but
+  unreadable), and the setter takes the optional directly.
 - **Bucket 1 — Virtual bus in `onewire_bus.cpp`.** The bus model lives in a
   new `onewire_bus.cpp` with a private `onewire_bus.hpp` bridge to
   `gpio_stub.cpp`, rather than directly in `gpio_stub.cpp` or in a file named

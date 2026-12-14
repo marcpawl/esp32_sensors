@@ -10,6 +10,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 namespace thermo::hal::stub {
 
@@ -17,16 +18,10 @@ namespace thermo::hal::stub {
 // `hwconfig` and cannot include it.
 inline constexpr std::size_t kDs18b20StubCapacity = 3;
 
-enum class Ds18b20TemperaturePresence : std::uint8_t {
-    kUnknown = 0,
-    kKnown,
-};
-
 struct Ds18b20StubSensor {
     std::uint8_t number{};
-    std::int16_t temperature_centi{};
-    Ds18b20TemperaturePresence temperature_presence{
-        Ds18b20TemperaturePresence::kUnknown};
+    // Empty means the device is present but unreadable.
+    std::optional<std::int16_t> temperature_centi{};
 };
 
 // The 8-byte ROM ID for `number` in on-wire order: family 0x28, five zero
@@ -44,11 +39,11 @@ void ds18b20_stub_reset() noexcept;
 // Unplug a sensor. Returns false when the number is absent.
 [[nodiscard]] bool ds18b20_stub_remove(std::uint8_t number) noexcept;
 
-// Set a sensor's temperature and presence flag. Returns false when the number
-// is absent.
+// Set a sensor's temperature; `std::nullopt` marks it present but unreadable.
+// Returns false when the number is absent.
 [[nodiscard]] bool ds18b20_stub_set(
-    std::uint8_t number, std::int16_t centi,
-    Ds18b20TemperaturePresence presence) noexcept;
+    std::uint8_t number,
+    std::optional<std::int16_t> temperature_centi) noexcept;
 
 [[nodiscard]] std::size_t ds18b20_stub_count() noexcept;
 

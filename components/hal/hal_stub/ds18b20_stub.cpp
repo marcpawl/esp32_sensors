@@ -104,16 +104,15 @@ bool ds18b20_stub_remove(std::uint8_t number) noexcept
     return true;
 }
 
-bool ds18b20_stub_set(std::uint8_t number, std::int16_t centi,
-                      Ds18b20TemperaturePresence presence) noexcept
+bool ds18b20_stub_set(std::uint8_t number,
+                      std::optional<std::int16_t> temperature_centi) noexcept
 {
     auto& state = bus();
     const std::size_t index = find_number(number);
     if (index >= state.count) {
         return false;
     }
-    state.sensors[index].temperature_centi = centi;
-    state.sensors[index].temperature_presence = presence;
+    state.sensors[index].temperature_centi = temperature_centi;
     return true;
 }
 
