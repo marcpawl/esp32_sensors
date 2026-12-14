@@ -2,7 +2,7 @@
 name: clion
 description: Configure CLion for this ESP-IDF repository, use the merged
   compilation database for navigation and Doxygen tooltips, run or debug the
-  host executables, and understand which IDE files are shared. Use when
+  host executables, and know which IDE files are generated. Use when
   opening the project in CLion, changing IDE or run configurations, or
   diagnosing a missing code model or tooltip.
 ---
@@ -28,11 +28,12 @@ host-side ESP-IDF install is required.
   `docker compose down --remove-orphans` for a clean container and a fresh
   Toolbox log.
 - **Toolchain/CMake:** select the container as the remote host (SSH into the
-  Dev Container). `.idea/cmake.xml` has one profile per subproject: the
-  firmware plus each of the nine `linux` executables. Each profile uses its
-  own `cmake-build-*` directory, so the IDE and `idf.py` never share a CMake
-  cache. `mcgowan/build_esp32s3/` and `<suite>/build_linux/` remain the
-  canonical `idf.py` trees used by `scripts/dev.py build`/`flash`.
+  Dev Container). The generated `.idea/cmake.xml` has one profile per
+  subproject: the firmware plus all `linux` host projects. Each
+  profile uses its own `cmake-build-*` directory, so the IDE and `idf.py`
+  never share a CMake cache. `mcgowan/build_esp32s3/` and
+  `<suite>/build_linux/` remain the canonical `idf.py` trees used by
+  `scripts/dev.py build`/`flash`.
 
 ### Why one CMake profile per subproject
 
@@ -106,18 +107,44 @@ check after changing include paths or rebuilding the database.
 
 ## Run configurations
 
-Shared run configurations live under `.idea/runConfigurations/`. Eleven call
-`scripts/dev.py`, so a single script stays the source of truth for container
-commands; the rest are native CLion **CMake** run configurations.
+`./scripts/dev.py clion-run-configs` generates every run configuration under
+`.idea/runConfigurations/`; they are git-ignored. All are named
+`verb: subject`.
+
+### Shell configurations
+
+| Name | What it does |
+|---|---|
+| `build: all` | `scripts/dev.py build` — every subproject |
+| `build: hal` / `build: simulator` / `build: espidfcpp` | `scripts/dev.py build components/<name>`; only components with a discovered project get one |
+| `flash: <project>` | `scripts/dev.py flash <project>` for `mcgowan`, `test-esp_timer-board`, `wifi_ap_death`, and `unit-tests-esp32` |
+| `debug: <project>` | `scripts/dev.py debug --server <project>`; starts OpenOCD, no host debugger |
+| `shell` | `scripts/dev.py shell` — login shell with the IDF env sourced |
+| `test-linux` | `scripts/dev.py test-linux` — every host suite |
+| `format-check` | `scripts/dev.py format-check` |
+
+A component gets a `build:` configuration only when discovery finds an
+ESP-IDF project under it, so `components/hwconfig` and header-only
+`components/sml` have none. Set `ESP32_PORT` (e.g. `/dev/ttyACM0`) to target
+a different serial device.
+
+### Native CMake build configurations
+
+`build: mcgowan`, `build: donny`, `build: test-hal-stub`,
+`build: test-esp_timer-stub`, `build: esp-idf-stability`, and
+`build: unit-tests-linux` build one subproject through its root aggregate
+target. See the verified-reality note above for why they do not index
+sources.
 
 ### Run and Debug for every Linux executable
 
-One configuration exists per `linux` project:
+Each `linux` project gets a build/run/debug trio:
 
-- `test-hal-stub (linux ELF, container)`
-- `test-esp_timer-stub (linux ELF, container)`
-- `donny (linux ELF, container)`
-- `unit-tests-linux (linux ELF, container)`
+- `run: donny` — the simulated application;
+- `test: test-hal-stub`, `test: test-esp_timer-stub`,
+  `test: esp-idf-stability`, and `test: unit-tests-linux` — the host suites;
+- `debug: <name>` — the same body as its run/test sibling, for the Debug
+  button.
 
 Each builds through the matching `<subproject>_build` root target, then runs
 the generated ELF from `build_linux`. `RUN_PATH`, not `TARGET_NAME`, carries
@@ -125,11 +152,12 @@ the executable path: the root is `project(... NONE)` and defines only
 `UTILITY` wrappers around `idf.py`, so naming an ELF in `TARGET_NAME` makes
 CLion report "cannot find target". Host binaries carry `-gdwarf-4 -ggdb` and
 debug at `-Og`, except the two simulator projects and the two consolidated
-test drivers, which build at `-O0` for predictable stepping. The CLion backend runs inside the same container, so
-**Debug** works with breakpoints. `PROJECT_NAME` in every CMake configuration
-must be the root `project()` name, `esp32_sensors_subprojects`.
-`ClionRunConfigurationTests` pins one ELF configuration per linux project and
-checks that every profile and root target resolves.
+test drivers, which build at `-O0` for predictable stepping. The CLion backend
+runs inside the same container, so **Debug** works with breakpoints.
+`PROJECT_NAME` in every CMake configuration must be the root `project()`
+name, `esp32_sensors_subprojects`. `ClionRunConfigurationTests` checks that
+every profile and root target resolves and that every linux executable has
+its run/test and debug pair.
 
 **Attach to process** is a different case: with the usual host
 `ptrace_scope=1`, Yama allows `PTRACE_ATTACH` only from an ancestor.
@@ -137,57 +165,31 @@ checks that every profile and root target resolves.
 instance started by `scripts/donny.py` can be attached. Other linux ELFs must
 be launched by **Debug**, or the host-wide `ptrace_scope` must be relaxed.
 
-### Build one component from the Run widget
-
-One configuration exists per component owning a buildable ESP-IDF project:
-
-- `Build utility component (container)` — `components/utility`
-- `Build hal component (container)` — `components/hal`
-- `Build logic component (container)` — `components/logic`
-- `Build espidfcpp component (container)` — `components/espidfcpp`
-- `Build simulator component (container)` — `components/simulator`
-
-Each passes its directory to `scripts/dev.py build`, so `hal` builds all three
-of its test projects in one go. `components/sml` is header-only, has no
-project to discover, and intentionally has no configuration.
-
-| Run configuration | Kind | What it does |
-|---|---|---|
-| `*_build` CMake configurations (four) | CMake | Build one subproject via its root aggregate target; see the verified-reality note above for why they do not index sources |
-| Build firmware (container) | `scripts/dev.py build` | builds every subproject |
-| `Build <component> component` (five) | `scripts/dev.py build components/<name>` | builds every project under one component; no config for header-only `sml` |
-| Flash & monitor (container) | `scripts/dev.py flash mcgowan` | `idf.py -C mcgowan -B mcgowan/build_esp32s3 -p $ESP32_PORT flash monitor` (default `/dev/ttyUSB0`) |
-| Host unit tests (container) | `scripts/dev.py test-linux` | runs every discovered host test suite in platform-layer order, or those in/under a directory argument |
-| clang-format check (container) | `scripts/dev.py format-check` | `clang-format --dry-run --Werror` |
-| menuconfig (container) | `scripts/dev.py menuconfig` | Kconfig UI |
-| Container shell (ESP-IDF) | `scripts/dev.py shell` | login shell with the IDF env sourced (accepts trailing args to run a command) |
-
-Set `ESP32_PORT` (e.g. `/dev/ttyACM0`) to target a different serial device.
-
 > **Building is container-only.** See `docker/AGENTS.md` for the policy.
 
-## Shared versus local IDE files
+## Generated versus local IDE files
 
-Files needed to open, build, and refactor the project are **tracked** so a
-shared configuration change shows up in the change list:
+`clion-run-configs` is the only source of the files CLion rewrites, and they
+are git-ignored:
 
-- Root `.idea/`: `.idea/cmake.xml`, `.idea/runConfigurations/*`,
-  `.idea/codeStyles/*`, `.idea/misc.xml`, `.idea/modules.xml`,
-  `.idea/vcs.xml`, and `.idea/editor.xml`.
+- `.idea/cmake.xml` — the CMake profiles;
+- `.idea/runConfigurations/*.xml` — the run configurations;
+- `.idea/esp32_sensors.iml` — the module with analysis exclusions.
+
+Run the command after cloning and after adding, removing, or renaming a
+subproject (`clion-build` also runs it). Until then CLion may create a
+minimal module with no exclusions.
+
+Files needed to open and identify the project stay tracked:
+
+- Root `.idea/`: `.gitignore`, `.name`, `.idea/codeStyles/*`,
+  `.idea/misc.xml`, `.idea/modules.xml`, `.idea/vcs.xml`, `.idea/editor.xml`,
+  and `.idea/file.template.settings.xml`.
 - Compilation-database project `.clion/.idea/`: `.gitignore`, `editor.xml`,
   `misc.xml`, and `vcs.xml`. Its `misc.xml` maps `CompDBWorkspace` to
   `/project`; the generated `compile_commands.json` stays ignored.
-- Generated and git-ignored: `.idea/esp32_sensors.iml`.
-  `scripts/dev.py clion-run-configs` rewrites it from:
-  - the discovered projects;
-  - the CMake profiles in `.idea/cmake.xml`;
-  - the fixed non-source trees.
-  CLion reorders the exclusion list while editing, so tracking it would put
-  a spurious change in every working tree. Run that command (or
-  `clion-build`) after cloning to recreate it; until then CLion may create
-  a minimal module with no exclusions.
 - Local only (git-ignored): `.idea/workspace.xml`, `.idea/shelf/`, and
-  `.clion/.idea/workspace.xml` — per-machine IDE state, not shared config.
+  `.clion/.idea/workspace.xml` — per-machine IDE state.
 
 The root `.gitignore` lists each ignored `.idea` file explicitly and names the
 tracked files in its "IDE / editor" comment; see that section.

@@ -136,7 +136,7 @@ STEPS = (
         instructions=(
             "Open the repository project `/project` in CLion if needed "
             "(the `.clion` compilation-database project does not show the "
-            "shared run configurations from `.idea/runConfigurations`).",
+            "generated run configurations from `.idea/runConfigurations`).",
             "Run / Run ...",
             "In Run/Debug configurations select choose",
             "unit-tests-linux / Run",
