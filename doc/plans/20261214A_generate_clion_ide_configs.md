@@ -220,7 +220,7 @@ anything outside `.idea/`.
     and `mcgowan/` but no `.idea/cmake.xml` produces 6 profiles, 31 run
     configs, and the module, and a second run is byte-identical.
 
-- [ ] **Bucket 2 — Untrack and ignore the generated files.**
+- [x] **Bucket 2 — Untrack and ignore the generated files.**
   - `git rm .idea/cmake.xml .idea/runConfigurations/*.xml`.
   - Update the `.gitignore` TRACKED/IGNORED comment block and rules: move
     `.idea/cmake.xml`, add `.idea/runConfigurations/`.
