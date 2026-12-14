@@ -341,7 +341,7 @@ Implement and review one bucket at a time following
     and `test-linux` pass with the new cases in the simulator suite and the
     existing `test_console_task.cpp` cases still green.
 
-- [ ] **Bucket 3 — `scripts/donny.py` commands, completion, and Board pane.**
+- [x] **Bucket 3 — `scripts/donny.py` commands, completion, and Board pane.**
   - Extend `build_parser()` with the `sensor` subcommands and the
     `no sensors` option, with help strings.
   - Implement hex-number canonicalization, staged seeding, and validation in
@@ -410,3 +410,9 @@ Implement and review one bucket at a time following
   strips it before sending). The test instead re-sends the same input and
   checks that the resulting snapshot is unchanged, and separately asserts the
   derived `device_id` appears in the rendered document.
+- **Bucket 3 — `render_model` LED ordering.** The plan assumed
+  `render_model()` already placed `sensors` after the LEDs, but its preferred
+  key list named `"leds"` while the protocol emits separate `led_red` and
+  `led_green` keys, so `sensors` sorted before the LED keys. Added
+  `led_red`/`led_green` to the preferred list so sensors really render last;
+  the Board-pane bolding works on the rendered `device_id` lines.
