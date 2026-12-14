@@ -11,9 +11,12 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <cassert>
+
 #include "espidfcpp/nvs.hpp"
 #include "espidfcpp/softswitch.hpp"
 #include "espidfcpp/switch.hpp"
+#include "hal_stub/ds18b20_stub.hpp"
 #include "logic/pin_map.hpp"
 #include "simulator/restore_hardware.hpp"
 
@@ -32,6 +35,7 @@ constexpr char const* const kTag = "console";
 }  // namespace
 
 [[nodiscard]] RebootRequest apply_fields(const SwitchFields& fields,
+                                         const SensorFields& sensors,
                                          BoardSimulator& board) noexcept
 {
     espidfcpp::Nvs<espidfcpp::NvsMode::ReadWrite> nvs(kSwitchNamespace);
@@ -64,6 +68,19 @@ constexpr char const* const kTag = "console";
         board.soft_switch_run.set(switch_state(fields.run.value));
         nvs.write(kRunSwitchKey, fields.run.value == SwitchValue::kOn);
         ESP_LOGI(kTag, "switch_run %d", fields.run.value == SwitchValue::kOn);
+    }
+
+    if (sensors.presence == Presence::kPresent) {
+        hal::stub::ds18b20_stub_reset();
+        for (const SensorEntry& entry : sensors.entries) {
+            const bool added = hal::stub::ds18b20_stub_add(entry.number);
+            const bool set = hal::stub::ds18b20_stub_set(
+                entry.number, entry.temperature_centi);
+            assert(added);
+            assert(set);
+            static_cast<void>(added);
+            static_cast<void>(set);
+        }
     }
 
     return RebootRequest::kNo;

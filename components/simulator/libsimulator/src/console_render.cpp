@@ -5,10 +5,14 @@
 // library in an analyzer-built translation unit.
 #include "console_protocol_detail.hpp"
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
 #include "espidfcpp/switch.hpp"
+#include "hal_stub/ds18b20_stub.hpp"
+#include "utility/to_string.hpp"
 
 namespace thermo::simulator::detail {
 namespace {
@@ -50,6 +54,8 @@ constexpr void append_quoted(ConsoleDocument& out,
             return "document must be a JSON object";
         case ParseError::kInvalidPower:
             return "power must be \"on\" or \"off\"";
+        case ParseError::kInvalidSensors:
+            return "sensors must be a list of {\"number\", \"temperature\"}";
         case ParseError::kNone:
             break;
     }
@@ -105,6 +111,82 @@ void append_snapshot_leds(ConsoleDocument& out,
     append_snapshot_led(out, board.soft_led_green, "led_green");
 }
 
+constexpr void append_hex_byte(ConsoleDocument& out,
+                               std::uint8_t value) noexcept
+{
+    constexpr char kDigits[] = "0123456789ABCDEF";
+    out.push_back(kDigits[value >> 4U]);
+    out.push_back(kDigits[value & 0x0FU]);
+}
+
+constexpr void append_quoted_hex_byte(ConsoleDocument& out,
+                                      std::uint8_t value) noexcept
+{
+    out.push_back('"');
+    append_hex_byte(out, value);
+    out.push_back('"');
+}
+
+void append_device_id(ConsoleDocument& out, std::uint8_t number) noexcept
+{
+    const auto id = hal::stub::ds18b20_stub_device_id(number);
+    out.push_back('"');
+    for (std::size_t i = 0; i < id.size(); ++i) {
+        if (i != 0) {
+            out.push_back(':');
+        }
+        append_hex_byte(out, id[i]);
+    }
+    out.push_back('"');
+}
+
+void append_temperature(ConsoleDocument& out, std::int16_t centi) noexcept
+{
+    std::int32_t magnitude = centi;
+    if (magnitude < 0) {
+        out.push_back('-');
+        magnitude = -magnitude;
+    }
+    utility::append_uint(out, static_cast<std::uint32_t>(magnitude / 100));
+    out.push_back('.');
+    const std::uint32_t fraction = static_cast<std::uint32_t>(magnitude % 100);
+    out.push_back(static_cast<char>('0' + fraction / 10U));
+    out.push_back(static_cast<char>('0' + fraction % 10U));
+}
+
+void append_snapshot_sensor(ConsoleDocument& out,
+                            hal::stub::Ds18b20StubSensor const& sensor) noexcept
+{
+    out.append("{\"number\":");
+    append_quoted_hex_byte(out, sensor.number);
+    out.append(",\"device_id\":");
+    append_device_id(out, sensor.number);
+    out.append(",\"temperature\":");
+    if (sensor.temperature_centi.has_value()) {
+        append_temperature(out, sensor.temperature_centi.value());
+    } else {
+        out.append("null");
+    }
+    out.push_back('}');
+}
+
+void append_snapshot_sensors(ConsoleDocument& out) noexcept
+{
+    out.append(",\"sensors\":[");
+    const std::size_t count = hal::stub::ds18b20_stub_count();
+    for (std::size_t i = 0; i < count; ++i) {
+        const auto* sensor = hal::stub::ds18b20_stub_sensor(i);
+        if (sensor == nullptr) {
+            continue;
+        }
+        if (i != 0) {
+            out.push_back(',');
+        }
+        append_snapshot_sensor(out, *sensor);
+    }
+    out.push_back(']');
+}
+
 void append_snapshot(ConsoleDocument& out, const BoardSimulator& board) noexcept
 {
     out.append("{");
@@ -113,6 +195,7 @@ void append_snapshot(ConsoleDocument& out, const BoardSimulator& board) noexcept
     append_snapshot_switches(out, board);
     out.append(",");
     append_snapshot_leds(out, board);
+    append_snapshot_sensors(out);
     out.push_back('}');
 }
 

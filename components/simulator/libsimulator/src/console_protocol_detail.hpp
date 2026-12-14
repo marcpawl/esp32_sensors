@@ -1,16 +1,20 @@
 // Internal pieces shared by the simulator console's translation units.
 //
-// The wire format is a flat object: power and the two switches are settable on
-// input; snapshots also render both LED outputs. These plain structs keep JSON
-// parsing, board mutation, and rendering in separate translation units without
-// pulling the vendored JSON library into any of them.
+// The wire format is a flat object: power, the two switches, and the sensor
+// list are settable on input; snapshots also render both LED outputs and the
+// simulated DS18B20 devices. These plain structs keep JSON parsing, board
+// mutation, and rendering in separate translation units without pulling the
+// vendored JSON library into any of them.
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
+#include "hal_stub/ds18b20_stub.hpp"
 #include "simulator/board_simulator.hpp"
 #include "simulator/console_protocol.hpp"
+#include "utility/static_vector.hpp"
 
 namespace thermo::simulator::detail {
 
@@ -24,6 +28,7 @@ enum class ParseError : std::uint8_t {
     kMalformedJson,
     kDocumentNotObject,
     kInvalidPower,
+    kInvalidSensors,
 };
 
 enum class Presence : std::uint8_t {
@@ -47,8 +52,21 @@ struct SwitchFields {
     SwitchField run;
 };
 
+struct SensorEntry {
+    std::uint8_t number{};
+    std::optional<std::int16_t> temperature_centi{};
+};
+
+struct SensorFields {
+    Presence presence{Presence::kAbsent};
+    utility::static_vector<SensorEntry, hal::stub::kDs18b20StubCapacity>
+        entries{};
+};
+
 struct ParsedLine {
     SwitchFields fields;
+    SensorFields sensors;
+    std::string_view sensors_text{};
     ParseError error{ParseError::kNone};
 };
 
@@ -56,6 +74,7 @@ struct ParsedLine {
 
 // Applies one line's fields and reports whether the board requested a reboot.
 [[nodiscard]] RebootRequest apply_fields(const SwitchFields& fields,
+                                         const SensorFields& sensors,
                                          BoardSimulator& board) noexcept;
 
 [[nodiscard]] ConsoleDocument snapshot_document(

@@ -317,7 +317,7 @@ Implement and review one bucket at a time following
     `git diff --name-only` shows no changes under `components/espidfcpp/`,
     `components/logic/`, or `mcgowan/`.
 
-- [ ] **Bucket 2 — Simulator console protocol and snapshot.**
+- [x] **Bucket 2 — Simulator console protocol and snapshot.**
   - Extend `console_protocol_detail.hpp`, `console_parse.cpp`,
     `console_apply.cpp`, and `console_render.cpp` with the `"sensors"` input
     and snapshot as specified, including the read-only `"device_id"`.
@@ -398,3 +398,15 @@ Implement and review one bucket at a time following
   `gpio_stub.cpp`, rather than directly in `gpio_stub.cpp` or in a file named
   `onewire_stub.cpp`. It keeps the GPIO pin model and the 1-Wire state machine
   in separate translation units.
+- **Bucket 2 — `kConsoleDocumentCapacity` raised to 512.** A snapshot with
+  three sensors now carries each sensor's `number`, colon-separated ROM
+  `device_id`, and temperature, and an error-with-state document adds the
+  error text in front of it. The old 256-character `ConsoleDocument` was sized
+  for error documents without sensors and would overflow; 512 leaves room for
+  the full three-sensor form.
+- **Bucket 2 — Sensor round-trip test.** The plan's Bucket 2 bullet said
+  sending two sensors round-trips unchanged including `device_id`, but the
+  same plan rejects `device_id` on input (it is derived state, and `donny.py`
+  strips it before sending). The test instead re-sends the same input and
+  checks that the resulting snapshot is unchanged, and separately asserts the
+  derived `device_id` appears in the rendered document.
