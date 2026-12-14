@@ -29,7 +29,7 @@ host-side ESP-IDF install is required.
   Toolbox log.
 - **Toolchain/CMake:** select the container as the remote host (SSH into the
   Dev Container). The generated `.idea/cmake.xml` has one profile per
-  subproject: the firmware plus each of the five `linux` host projects. Each
+  subproject: the firmware plus each of the all `linux` host projects. Each
   profile uses its own `cmake-build-*` directory, so the IDE and `idf.py`
   never share a CMake cache. `mcgowan/build_esp32s3/` and
   `<suite>/build_linux/` remain the canonical `idf.py` trees used by
