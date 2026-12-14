@@ -44,7 +44,7 @@ failure to create the log exits with an error.
 Implementation follows `.opencode/skills/plan_execution/SKILL.md`. Work the
 buckets in order, stopping for review after each.
 
-- [ ] **Bucket 1 — full-session log file.**
+- [x] **Bucket 1 — full-session log file.**
   - Add constants for the log directory (`REPO_ROOT / "logs"`), the filename
     format `%Y%m%d%H%M.log`, and the per-line timestamp format
     `%H:%M:%S.mmm` (milliseconds).

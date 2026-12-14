@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import argparse
 import curses
+from datetime import datetime
 import json
 import os
 import queue
@@ -36,7 +37,7 @@ import sys
 import threading
 import time
 from pathlib import Path
-from typing import NoReturn
+from typing import NoReturn, TextIO
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -44,6 +45,9 @@ DONNY_ELF = REPO_ROOT / "components/simulator/exe/donny/build_linux/donny.elf"
 DEV_CONTAINER_MARKER = Path("/etc/esp32-sensors-dev-container")
 MODEL_PREFIX = "MODEL "
 CONSOLE_HISTORY = 200
+LOG_DIR = REPO_ROOT / "logs"
+LOG_NAME_FORMAT = "%Y%m%d%H%M"
+LOG_LINE_TIME_FORMAT = "%H:%M:%S"
 # Mirrors hal_stub::kDs18b20StubCapacity and
 # hardware_config::onewire_max_sensors.
 SENSOR_CAPACITY = 3
@@ -142,6 +146,36 @@ def erase_nvs_partitions(image: Path) -> bool:
         stream.flush()
         os.fsync(stream.fileno())
     return True
+
+
+def open_session_log(
+    directory: Path = LOG_DIR, now: datetime | None = None
+) -> tuple[Path, TextIO]:
+    """Create a fresh session log and return (path, stream).
+
+    The name is local time in `LOG_NAME_FORMAT` plus `.log`; an existing
+    name gets a numeric suffix instead of being overwritten.
+    """
+    if now is None:
+        now = datetime.now()
+    directory.mkdir(parents=True, exist_ok=True)
+    base = now.strftime(LOG_NAME_FORMAT)
+    index = 0
+    while True:
+        suffix = "" if index == 0 else f"-{index}"
+        candidate = directory / f"{base}{suffix}.log"
+        try:
+            stream = candidate.open("x", encoding="utf-8")
+        except FileExistsError:
+            index += 1
+            continue
+        return candidate, stream
+
+
+def format_log_time(now: datetime) -> str:
+    """Return `HH:MM:SS.mmm` for one log line."""
+    milliseconds = now.microsecond // 1000
+    return f"{now.strftime(LOG_LINE_TIME_FORMAT)}.{milliseconds:03d}"
 
 
 class CommandParser(argparse.ArgumentParser):
@@ -340,7 +374,13 @@ def render_board_segments(
 class DonnyConsole:
     """Driver for donny.elf with command state."""
 
-    def __init__(self, elf: Path, image: Path | None = None) -> None:
+    def __init__(
+        self,
+        elf: Path,
+        image: Path | None = None,
+        log_stream: TextIO | None = None,
+        clock=None,
+    ) -> None:
         self.elf = elf
         self.image = image if image is not None else flash_image_path(elf)
         self.process: subprocess.Popen[str] | None = None
@@ -357,6 +397,8 @@ class DonnyConsole:
         # (text, sent) pairs: sent lines are echoed in reverse video.
         self.console_lines: list[tuple[str, bool]] = []
         self._console_lock = threading.Lock()
+        self._log_stream = log_stream
+        self._clock = clock if clock is not None else datetime.now
 
     def _record_console(self, text: str, sent: bool = False) -> None:
         """Append one console line, trimming the oldest beyond the limit."""
@@ -364,6 +406,13 @@ class DonnyConsole:
             self.console_lines.append((text, sent))
             if len(self.console_lines) > CONSOLE_HISTORY:
                 del self.console_lines[:-CONSOLE_HISTORY]
+            if self._log_stream is not None:
+                prefix = "SENT " if sent else ""
+                timestamp = format_log_time(self._clock())
+                self._log_stream.write(
+                    f"{timestamp} {prefix}{text}\n"
+                )
+                self._log_stream.flush()
 
     def console_snapshot(self) -> tuple[tuple[str, bool], ...]:
         """Return a stable copy of the transcript for the TUI to render."""
@@ -468,15 +517,20 @@ class DonnyConsole:
         self._closing = True
         with self._lock:
             process = self.process
-        if process is None:
-            return
-        if process.poll() is None:
-            process.terminate()
-            try:
-                process.wait(timeout=2)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=2)
+        try:
+            if process is not None and process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=2)
+        finally:
+            with self._console_lock:
+                if self._log_stream is not None:
+                    self._log_stream.flush()
+                    self._log_stream.close()
+                    self._log_stream = None
 
     @staticmethod
     def _protocol_sensor_entries(payload: dict) -> list[dict]:
@@ -948,9 +1002,11 @@ class DonnyTUI:
         return 0
 
 
-def run_tui(stdscr, elf: Path, image: Path) -> int:
+def run_tui(
+    stdscr, elf: Path, image: Path, log_stream: TextIO | None = None
+) -> int:
     """Start console and run curses TUI."""
-    console = DonnyConsole(elf, image)
+    console = DonnyConsole(elf, image, log_stream=log_stream)
     console.quiet = True
     console.auto_restart = True
     try:
@@ -1002,7 +1058,18 @@ def main(argv: list[str] | None = None) -> int:
                 file=sys.stderr,
             )
 
-    return curses.wrapper(lambda stdscr: run_tui(stdscr, elf, image))
+    try:
+        _log_path, log_stream = open_session_log(LOG_DIR)
+    except OSError as error:
+        die(f"cannot create log file in {LOG_DIR}: {error}")
+
+    try:
+        return curses.wrapper(
+            lambda stdscr: run_tui(stdscr, elf, image, log_stream)
+        )
+    finally:
+        if not log_stream.closed:
+            log_stream.close()
 
 
 if __name__ == "__main__":

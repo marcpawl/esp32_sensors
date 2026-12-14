@@ -13,6 +13,7 @@ and MODEL-line handling are covered with stdlib `unittest` and mocks.
 from __future__ import annotations
 
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
 import io
 import json
 import os
@@ -178,6 +179,7 @@ class NewNvsTests(unittest.TestCase):
     def _main(self, elf: Path, *arguments: str) -> mock.MagicMock:
         with (
             mock.patch.object(donny, "in_container", return_value=True),
+            mock.patch.object(donny, "LOG_DIR", elf.parent / "logs"),
             mock.patch.object(donny.curses, "wrapper") as wrapper,
         ):
             donny.main(["--elf", str(elf), *arguments])
@@ -208,6 +210,119 @@ class NewNvsTests(unittest.TestCase):
             self._main(elf)
 
             self.assertEqual(image.read_bytes(), before)
+
+
+class SessionLogTests(unittest.TestCase):
+    """The session log records every console line with timestamps."""
+
+    START = datetime(2026, 12, 14, 16, 18, 4, 123000)
+
+    def test_open_session_log_creates_directory_and_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "nested" / "logs"
+            path, stream = donny.open_session_log(directory, self.START)
+            try:
+                self.assertEqual(path, directory / "202612141618.log")
+                self.assertTrue(path.is_file())
+                self.assertFalse(stream.closed)
+            finally:
+                stream.close()
+
+    def test_open_session_log_avoids_overwriting_same_minute(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "logs"
+            first_path, first = donny.open_session_log(directory, self.START)
+            try:
+                second_path, second = donny.open_session_log(
+                    directory, self.START
+                )
+                try:
+                    third_path, third = donny.open_session_log(
+                        directory, self.START
+                    )
+                    third.close()
+                finally:
+                    second.close()
+            finally:
+                first.close()
+            self.assertEqual(first_path.name, "202612141618.log")
+            self.assertEqual(second_path.name, "202612141618-1.log")
+            self.assertEqual(third_path.name, "202612141618-2.log")
+
+    def test_log_formats_received_and_sent_lines(self):
+        times = [
+            datetime(2026, 12, 14, 16, 18, 5, 7000),
+            datetime(2026, 12, 14, 16, 18, 6, 450000),
+        ]
+        output = io.StringIO()
+        console = donny.DonnyConsole(
+            Path("/tmp/donny.elf"),
+            log_stream=output,
+            clock=lambda: times.pop(0),
+        )
+        console._record_console("I (1) console: hello")
+        console._record_console('{"power":"on"}', sent=True)
+        self.assertEqual(
+            output.getvalue(),
+            "16:18:05.007 I (1) console: hello\n"
+            '16:18:06.450 SENT {"power":"on"}\n',
+        )
+
+    def test_log_is_flushed_while_running(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, stream = donny.open_session_log(
+                Path(tmp) / "logs", self.START
+            )
+            console = donny.DonnyConsole(
+                Path("/tmp/donny.elf"),
+                log_stream=stream,
+                clock=lambda: self.START,
+            )
+            try:
+                console._record_console("live line")
+                self.assertEqual(
+                    path.read_text(encoding="utf-8"),
+                    "16:18:04.123 live line\n",
+                )
+            finally:
+                console.close()
+
+    def test_log_keeps_lines_older_than_the_console_ring(self):
+        output = io.StringIO()
+        console = donny.DonnyConsole(
+            Path("/tmp/donny.elf"),
+            log_stream=output,
+            clock=lambda: self.START,
+        )
+        for index in range(donny.CONSOLE_HISTORY + 3):
+            console._record_console(str(index))
+        lines = output.getvalue().splitlines()
+        self.assertEqual(len(lines), donny.CONSOLE_HISTORY + 3)
+        self.assertEqual(lines[0], "16:18:04.123 0")
+        self.assertEqual(
+            lines[-1], f"16:18:04.123 {donny.CONSOLE_HISTORY + 2}"
+        )
+
+    def test_main_reports_uncreatable_log_path(self):
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            elf = Path(tmp) / "donny.elf"
+            elf.write_bytes(b"")
+            blocker = Path(tmp) / "blocked"
+            blocker.write_text("not a directory", encoding="utf-8")
+            with (
+                mock.patch.object(donny, "in_container", return_value=True),
+                mock.patch.object(
+                    donny, "LOG_DIR", blocker / "logs"
+                ),
+                redirect_stderr(err),
+            ):
+                with self.assertRaises(SystemExit) as raised:
+                    donny.main(["--elf", str(elf)])
+        self.assertEqual(raised.exception.code, 1)
+        message = err.getvalue()
+        self.assertIn("cannot create log file", message)
+        self.assertIn(str(blocker / "logs"), message)
 
 
 class CommandParserTests(unittest.TestCase):
