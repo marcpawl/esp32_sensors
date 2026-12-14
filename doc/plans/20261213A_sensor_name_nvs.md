@@ -344,7 +344,7 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
   **Done when:** the specification no longer claims a per-ROM NVS key or a
   rendered temperature column for this feature.
 
-- [ ] **Bucket 8 — Quality gates.**
+- [x] **Bucket 8 — Quality gates.**
   Follow `.opencode/skills/quality_checks/SKILL.md`. From the repository root,
   run in order and fix what each reports:
   1. `./scripts/dev.py pycodestyle`
@@ -419,3 +419,18 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
   `<thead>` and the per-mapping rows but not a row group; the rows are emitted
   inside `<tbody>`/`</tbody>` so the markup is a valid table. No test or
   contract depends on the extra element.
+
+- **Bucket 8 — analyzer false positive fixed in a pre-existing test line.**
+  `build --analyzer` reported `-Wanalyzer-use-of-uninitialized-value` (CWE-457)
+  from `std::string{"value=\""} + kDefaultDestination + '"'` in
+  `test_configuration_page.cpp`. It is the same locationless GCC false positive
+  that `liblogictestcases/CMakeLists.txt` already suppresses for
+  `mcgowan/src/config_page.cpp`. Instead of a second per-file suppression, the
+  expected destination value is now built with two `+=` steps, which avoids the
+  `operator+` path the analyzer misreports; the assertion is unchanged.
+
+- **Bucket 8 — Bucket 1's deferred formatting drift was already gone.**
+  `./scripts/dev.py format` reported 187 files and changed none, so the three
+  files Bucket 1 left unformatted had been fixed by later commits. The final
+  gate results were pycodestyle, format-check, build (8 subprojects), analyzer
+  (9 projects), clang-tidy (108 sources), and test-linux (3 suites), all `ok`.

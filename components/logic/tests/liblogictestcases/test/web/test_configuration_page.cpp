@@ -99,9 +99,12 @@ TEST_CASE("configuration page: current values are prefilled",
     TEST_ASSERT_TRUE(contains(page, R"(name="ntp_host")"));
     TEST_ASSERT_TRUE(contains(page, R"(value="time.nrc.ca")"));
     TEST_ASSERT_TRUE(contains(page, R"(name="dest_url")"));
-    TEST_ASSERT_TRUE(contains(
-        page,
-        std::string{"value=\""} + thermo::logic::kDefaultDestination + '"'));
+    // Build the expected value in steps: GCC's analyzer reports a false
+    // positive for `std::string + char` here, so avoid `operator+`.
+    std::string expected_destination = R"(value=")";
+    expected_destination += thermo::logic::kDefaultDestination;
+    expected_destination += '"';
+    TEST_ASSERT_TRUE(contains(page, expected_destination));
     // The test button and its result rows follow the destination field.
     TEST_ASSERT_TRUE(contains(page, R"(id="test-connectivity")"));
     TEST_ASSERT_TRUE(contains(page, R"(id="test-station")"));
