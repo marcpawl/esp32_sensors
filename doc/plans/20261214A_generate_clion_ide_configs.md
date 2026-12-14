@@ -8,8 +8,9 @@ complete CLion setup, and CLion rewriting or reordering these files never shows
 up as git churn again.
 
 **Core decision.** Everything under `.idea/` that CLion rewrites is generated
-output, not source: 6 CMake profiles, 21 run configurations (15 shell-script,
-1 CMake, 5 Linux ELF), and the existing `.iml`. The command always rewrites the
+output, not source: 6 CMake profiles, 31 run configurations (15 shell-script,
+6 native CMake build, 5 Linux run/test, 5 Linux debug), and the existing
+`.iml`. The command always rewrites the
 whole set from scratch, prints one summary line, and prunes stale
 `*__container*.xml` files. The long explanatory header in `cmake.xml` moves to
 `doc/CLion.md`; the generated file keeps a short banner.
@@ -45,7 +46,7 @@ whole set from scratch, prints one summary line, and prunes stale
 Profiles (6): one firmware profile plus one per discovered `linux` project
 minus privileged ones. Every profile gains `BUILD_OPTIONS="-j 1"`.
 
-Run configurations (21 files), all named `verb: subject`:
+Run configurations (31 files), all named `verb: subject`:
 
 | Name | Kind | Payload | Derived from |
 |---|---|---|---|
@@ -64,12 +65,30 @@ Run configurations (21 files), all named `verb: subject`:
 | `shell` | shell | `python3 scripts/dev.py shell` | command metadata |
 | `test-linux` | shell | `python3 scripts/dev.py test-linux` | command metadata |
 | `format-check` | shell | `python3 scripts/dev.py format-check` | command metadata |
-| `cmake: mcgowan` | CMake | profile `Espressif ESP32-S3`, target `mcgowan_build` | firmware project |
-| `run: donny` | Linux ELF | existing ELF config | linux descriptor |
+| `build: mcgowan` | CMake | profile `Espressif ESP32-S3`, target `mcgowan_build`, no run path | firmware project |
+| `build: donny` | CMake | profile `Linux app (donny)`, target `donny_build`, no run path | linux descriptor |
+| `build: test-hal-stub` | CMake | matching profile and `_build` target, no run path | linux descriptor |
+| `build: test-esp_timer-stub` | CMake | likewise | linux descriptor |
+| `build: esp-idf-stability` | CMake | likewise | linux descriptor |
+| `build: unit-tests-linux` | CMake | likewise | linux descriptor |
+| `run: donny` | Linux ELF | ELF config with run path and before-launch build | linux descriptor |
 | `test: test-hal-stub` | Linux ELF | existing ELF config | linux descriptor |
 | `test: test-esp_timer-stub` | Linux ELF | existing ELF config | linux descriptor |
 | `test: esp-idf-stability` | Linux ELF | existing ELF config | linux descriptor |
 | `test: unit-tests-linux` | Linux ELF | existing ELF config | linux descriptor |
+| `debug: donny` | Linux ELF | same body as `run: donny`, for the Debug button | linux descriptor |
+| `debug: test-hal-stub` | Linux ELF | same body as its `test:` config | linux descriptor |
+| `debug: test-esp_timer-stub` | Linux ELF | likewise | linux descriptor |
+| `debug: esp-idf-stability` | Linux ELF | likewise | linux descriptor |
+| `debug: unit-tests-linux` | Linux ELF | likewise | linux descriptor |
+
+The Linux `build:` configs are native CMake configurations that only build the
+root aggregate target. The `run:`/`test:` and `debug:` pairs carry identical
+bodies (run path plus before-launch build); CLion launches either under Run or
+Debug, so the separate `debug:` entries exist purely to make debugging
+discoverable in the dropdown. The on-target `debug:` entries are different:
+they start the OpenOCD debug server via `dev.py debug --server`, they do not
+attach a host debugger.
 
 Deliberately gone:
 
@@ -93,11 +112,13 @@ that component's build button automatically.
 - **Per-component builds**: top-level directories under `components/` that
   contain at least one discovered project, in name order. The argument is the
   repo-relative component directory.
-- **Firmware CMake config**: emitted only if `FIRMWARE_DIR` is a discovered
-  project; profile name and target come from the existing firmware profile and
-  the root aggregator's `mcgowan_build` target.
-- **Linux ELF configs**: unchanged derivation (`_clion_linux_descriptors`),
-  new display names chosen by kind `run:` for the app and `test:` for suites.
+- **Firmware**: emitted only if `FIRMWARE_DIR` is a discovered project. Yields
+  `build: mcgowan` (native CMake, profile `Espressif ESP32-S3`, target
+  `mcgowan_build`) and `debug: mcgowan` (shell, OpenOCD server).
+- **Linux executables**: unchanged descriptor derivation
+  (`_clion_linux_descriptors`). Each yields three configs: `build: <name>`
+  (native CMake, `_build` target, no run path), `run: donny` / `test: <name>`
+  (ELF body), and `debug: <name>` (same ELF body as its run/test config).
 - **Generic workflow configs**: a tiny table in `dev.py` mapping the three
   commands (`shell`, `test-linux`, `format-check`) to their invocations, plus
   `build: all`. These are not CMake metadata and keep the table honest.
@@ -110,10 +131,12 @@ that component's build button automatically.
 `SCRIPT_WORKING_DIRECTORY=$PROJECT_DIR$`, `INTERPRETER_PATH=/bin/bash`,
 `EXECUTE_IN_TERMINAL=true`, `EXECUTE_SCRIPT_FILE=false`, `<method v="2" />`.
 
-`_render_clion_cmake_run_configuration(name, profile, target)` emits the
-current `CMakeRunConfiguration` shape with `PROJECT_NAME` from the root
-`project()`, `CONFIG_NAME`, `TARGET_NAME`, and the
-`CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask` before-launch task.
+`_render_clion_cmake_run_configuration(name, profile, target, run_path=None)`
+emits the current `CMakeRunConfiguration` shape with `PROJECT_NAME` from the
+root `project()`, `CONFIG_NAME`, `TARGET_NAME`, the
+`CidrBuildBeforeRunTaskProvider$BuildBeforeRunTask` before-launch task, and
+`RUN_PATH` only when a run path is passed. `build:` configs pass no run path;
+`run:`/`test:`/`debug:` configs pass the ELF path.
 
 `_clion_run_config_filename(name)` reproduces CLion's file naming: `&` becomes
 `and`, every other character outside `[A-Za-z0-9_-]` becomes `_`, then
@@ -180,18 +203,21 @@ anything outside `.idea/`.
   - Add `_clion_subproject_ids(root)` (generalize the existing linux-only
     regex to both build dirs), `_clion_on_target_descriptors(root)`, and
     `_clion_buildable_components(root)`.
-  - Add render helpers for shell and CMake run configurations, the filename
-    helper, and the command-metadata table for `build: all`, `shell`,
-    `test-linux`, `format-check`.
+  - Add render helpers for shell and CMake run configurations (`run_path`
+    optional), the filename helper, and the command-metadata table for
+    `build: all`, `shell`, `test-linux`, `format-check`.
   - Give `_render_linux_run_configuration` the new `run:`/`test:` names and
-    route it through the filename helper.
+    route it through the filename helper; render `build:` and `debug:` siblings
+    from the same descriptor (debug reuses the ELF body, build drops it).
+  - Emit `build: mcgowan` from the firmware profile and `debug: mcgowan` from
+    the on-target set.
   - Rewrite `cmd_clion_run_configs` to build the whole map, prune
     `*__container*.xml` not wanted, write, render `cmake.xml` from scratch,
     then write the module and print the summary.
   - Update the constants' comments (`CLION_RUN_CONFIG_DIR`,
     `CLION_MODULE_FILE`) to say all three artifacts are generated.
   - Done when a temp root with `CMakeLists.txt`, `components/`, `unit-tests/`,
-    and `mcgowan/` but no `.idea/cmake.xml` produces 6 profiles, 21 run
+    and `mcgowan/` but no `.idea/cmake.xml` produces 6 profiles, 31 run
     configs, and the module, and a second run is byte-identical.
 
 - [ ] **Bucket 2 — Untrack and ignore the generated files.**
@@ -212,14 +238,16 @@ anything outside `.idea/`.
     a render test: banner present, firmware profile first, every linux profile,
     `BUILD_OPTIONS="-j 1"`, no old-format elements.
   - Serve `_cmake_run_configurations()` from the generated config map; assert
-    exactly one CMake config, its profile exists, and its `TARGET_NAME` is the
-    firmware target.
+    six native build configs (firmware plus five linux), each profile exists,
+    each `TARGET_NAME` is the matching `_build` target, and only the ELF ones
+    carry a `RUN_PATH`.
   - Rewrite `IdeConfigurationTests`'s CLion case against the generated
     `debug: mcgowan` payload.
-  - Extend `ClionRunConfigTests`: 21 expected filenames, no `menuconfig`
-    config, no donny CMake config, per-target flash/debug arguments, stale
-    `*__container*.xml` pruned while an unrelated `notes.xml` survives,
-    missing-`cmake.xml` success, and idempotent second run.
+  - Extend `ClionRunConfigTests`: 31 expected filenames, no `menuconfig`
+    config, no donny CMake config, per-target flash/debug arguments, a
+    build/run/debug trio per linux executable, stale `*__container*.xml`
+    pruned while an unrelated `notes.xml` survives, missing-`cmake.xml`
+    success, and idempotent second run.
   - Done when self-check passes with `.idea/cmake.xml` and
     `.idea/runConfigurations/` temporarily moved aside.
 
@@ -247,6 +275,9 @@ anything outside `.idea/`.
 - `dev.py clion-run-configs` no longer validates that a hand-maintained
   `cmake.xml` is well formed, because there is no hand-maintained file. A
   malformed generated file would be a generator bug caught by Bucket 3.
+- The `debug:` configs for Linux executables have the same body as their
+  `run:`/`test:` siblings; CLion can already Debug those. The duplication is
+  intentional discoverability, at the cost of five extra near-identical files.
 - The `debug:` configs for on-target test projects assume a connected board and
   JTAG; they are cheap to keep and mirror the flash set, but may be unused in
   practice.
@@ -254,7 +285,7 @@ anything outside `.idea/`.
 ## Done when
 
 - Fresh clone, `./scripts/dev.py clion-run-configs`, open CLion: 6 CMake
-  profiles and 21 run configurations are present with the names above, and the
+  profiles and 31 run configurations are present with the names above, and the
   generated `.iml` exclusions are intact.
 - No generated `.idea` file appears in `git status`, before or after CLion
   touches it.
