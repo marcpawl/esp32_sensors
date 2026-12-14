@@ -297,7 +297,7 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
 
   **Done when:** the host `test_configuration_validation` cases pass.
 
-- [ ] **Bucket 6 — Render the sensor name table.**
+- [x] **Bucket 6 — Render the sensor name table.**
   In `components/logic/liblogic/src/web/configuration_page.cpp`:
   - Implement `append_sensor_name_mappings_section()`:
     - emit a `<fieldset>` with `<legend>Temperature sensors</legend>`;
@@ -414,3 +414,8 @@ bucket at a time, tick it off, record deviations, commit, and stop for review.
 - **Bucket 5 — one extra validation case.** “Distinct sensor names are valid”
   was added to cover three mappings with different names, including one that
   starts with another name, so the duplicate check is shown not to overmatch.
+
+- **Bucket 6 — the table wraps its rows in `<tbody>`.** The plan named the
+  `<thead>` and the per-mapping rows but not a row group; the rows are emitted
+  inside `<tbody>`/`</tbody>` so the markup is a valid table. No test or
+  contract depends on the extra element.

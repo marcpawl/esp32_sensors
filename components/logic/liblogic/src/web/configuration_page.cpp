@@ -184,6 +184,8 @@ input,select{width:100%;padding:.4rem;box-sizing:border-box}
 fieldset{margin-top:1rem}
 button{margin-top:1.5rem;padding:.5rem 1.5rem}
 .reveal{width:auto;margin-top:.25rem;padding:.2rem .75rem}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;padding:.3rem 0}
 </style>
 </head>
 <body>
@@ -267,12 +269,48 @@ constexpr void append_connectivity_section(
     out += "</fieldset>\n";
 }
 
+// The ROM ID is fixed text (a `<code>` cell); only the name is editable. The
+// input name is the shared `sensor_name_` prefix plus the uppercase ROM ID, so
+// the parser can map a posted field back to its mapping. Both values are user
+// visible and the name is user input, so both are escaped.
 constexpr void append_sensor_name_mappings_section(
     Page& out, SensorNameMappings const& data,
     ConfigurationErrors const& errors) noexcept
 {
-    // TODO(AI)  table with mappings from OnewireDeviceId (read-only)
-    // to SensorName (editable UTF-8).
+    out += R"html(<fieldset>
+<legend>Temperature sensors</legend>
+)html";
+    if (data.empty()) {
+        out += R"html(<p>No sensors have been discovered yet.</p>
+)html";
+    } else {
+        out += R"html(<table>
+<thead><tr><th>ROM ID</th><th>Name</th></tr></thead>
+<tbody>
+)html";
+        for (const auto& mapping : data) {
+            const OnewireDeviceIdText device_id =
+                format_device_id(mapping.device_id_);
+            const SensorName name = effective_sensor_name(mapping);
+            out += R"html(<tr><td><code>)html";
+            append_escaped(out, view(device_id));
+            out += R"html(</code></td><td><input id=")html";
+            append_text(out, kSensorNameFieldPrefix);
+            append_escaped(out, view(device_id));
+            out += R"html(" name=")html";
+            append_text(out, kSensorNameFieldPrefix);
+            append_escaped(out, view(device_id));
+            out += R"html(" type="text" maxlength="32" value=")html";
+            append_escaped(out, view(name));
+            out += R"html("></td></tr>
+)html";
+        }
+        out += R"html(</tbody>
+</table>
+)html";
+    }
+    append_field_error(out, errors, ConfigurationField::kSensorNames);
+    out += "</fieldset>\n";
 }
 
 // The page script. Served separately so the form stays small and the browser
