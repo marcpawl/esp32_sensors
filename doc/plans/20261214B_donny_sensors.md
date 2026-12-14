@@ -373,7 +373,7 @@ Implement and review one bucket at a time following
   - Done when `./scripts/dev.py pycodestyle`, `self-check`, and
     `test-linux` pass.
 
-- [ ] **Bucket 4 — Full gate pass.**
+- [x] **Bucket 4 — Full gate pass.**
   - Run the complete gate list from the `quality_checks` skill in order:
     `pycodestyle`, `format-check`, `build`, `build --analyzer`,
     `clang-tidy`, `test-linux`, and `self-check`.
