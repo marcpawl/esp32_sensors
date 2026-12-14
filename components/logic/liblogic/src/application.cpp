@@ -68,7 +68,7 @@ void Application::update_sensor_configuration()
     auto readings = board_.sensors().read();
     auto& mappings = configuration_data_.sensor_name_mappings_;
     auto changed = logic::update_sensor_configuration(mappings, readings);
-    if (changed) {
+    if (changed == ConfigurationChanged::kChanged) {
         write_configuration_data(configuration_data_);
     }
 }

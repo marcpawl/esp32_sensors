@@ -6,8 +6,6 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
-#include "../include/logic/sensor_configuration.hpp"
-
 #include <algorithm>
 #include <utility>
 
@@ -66,7 +64,7 @@ ConfigurationChanged update_sensor_configuration(
 {
     assert_preconditions(mappings, readings);
 
-    ConfigurationChanged changed = ConfigurationChanged::UNCHANGED;
+    ConfigurationChanged changed = ConfigurationChanged::kUnchanged;
 
     // Prefer empty capacity over evicting a mapping the user may have named.
     for (const auto& reading : readings) {
@@ -77,7 +75,7 @@ ConfigurationChanged update_sensor_configuration(
             break;
         }
         mappings.push_back(new_mapping(reading.device_id_));
-        changed = ConfigurationChanged::CHANGED;
+        changed = ConfigurationChanged::kChanged;
     }
 
     // Every reading still missing now has a stale mapping to take: the readings
@@ -96,7 +94,7 @@ ConfigurationChanged update_sensor_configuration(
             std::unreachable();
         }
         *stale = new_mapping(reading.device_id_);
-        changed = ConfigurationChanged::CHANGED;
+        changed = ConfigurationChanged::kChanged;
     }
 
     return changed;

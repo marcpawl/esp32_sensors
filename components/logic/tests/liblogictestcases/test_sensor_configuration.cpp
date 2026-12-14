@@ -42,6 +42,7 @@ namespace {
 using thermo::espidfcpp::Ds18b20Readings;
 using thermo::espidfcpp::OnewireDeviceId;
 using thermo::espidfcpp::TemperatureSensorReading;
+using thermo::logic::ConfigurationChanged;
 using thermo::logic::format_device_id;
 using thermo::logic::SensorName;
 using thermo::logic::SensorNameMapping;
@@ -110,6 +111,24 @@ void assert_default_entry(SensorNameMappings const& mappings, std::size_t index,
     assert_entry(mappings, index, seed, expected.c_str());
 }
 
+// Run the update and assert it reported no change, so a caller that persists
+// only on change does not rewrite the configuration on every boot.
+void expect_unchanged(SensorNameMappings& mappings,
+                      Ds18b20Readings const& readings)
+{
+    TEST_ASSERT_EQUAL(ConfigurationChanged::kUnchanged,
+                      update_sensor_configuration(mappings, readings));
+}
+
+// Run the update and assert it reported a change, so the caller knows to
+// persist the updated mappings.
+void expect_changed(SensorNameMappings& mappings,
+                    Ds18b20Readings const& readings)
+{
+    TEST_ASSERT_EQUAL(ConfigurationChanged::kChanged,
+                      update_sensor_configuration(mappings, readings));
+}
+
 }  // namespace
 
 // --- Empty input -------------------------------------------------------------
@@ -124,7 +143,7 @@ TEST_CASE("sensor configuration: empty readings leave mappings unchanged",
     const SensorNameMappings before = mappings;
     const Ds18b20Readings readings;
 
-    update_sensor_configuration(mappings, readings);
+    expect_unchanged(mappings, readings);
 
     TEST_ASSERT_EQUAL_UINT(before.size(), mappings.size());
     for (std::size_t index = 0; index < before.size(); ++index) {
@@ -142,7 +161,7 @@ TEST_CASE("sensor configuration: empty readings and empty mappings stay empty",
     SensorNameMappings mappings;
     const Ds18b20Readings readings;
 
-    update_sensor_configuration(mappings, readings);
+    expect_unchanged(mappings, readings);
 
     TEST_ASSERT_TRUE(mappings.empty());
 }
@@ -160,7 +179,7 @@ TEST_CASE("sensor configuration: mapped devices keep their name and position",
     add_reading(readings, 2);
     add_reading(readings, 1);
 
-    update_sensor_configuration(mappings, readings);
+    expect_unchanged(mappings, readings);
 
     // The readings order must not reorder the existing mappings.
     TEST_ASSERT_EQUAL_UINT(2, mappings.size());
@@ -177,7 +196,7 @@ TEST_CASE("sensor configuration: an existing friendly name is kept verbatim",
     Ds18b20Readings readings;
     add_reading(readings, 1);
 
-    update_sensor_configuration(mappings, readings);
+    expect_unchanged(mappings, readings);
 
     TEST_ASSERT_EQUAL_UINT(1, mappings.size());
     assert_entry(mappings, 0, 1, "Outside sensor");
@@ -195,7 +214,7 @@ TEST_CASE("sensor configuration: a new device is appended when space remains",
     add_reading(readings, 1);
     add_reading(readings, 2);
 
-    update_sensor_configuration(mappings, readings);
+    expect_changed(mappings, readings);
 
     TEST_ASSERT_EQUAL_UINT(2, mappings.size());
     assert_entry(mappings, 0, 1, "Outside");
@@ -214,7 +233,7 @@ TEST_CASE(
     add_reading(readings, 1);
     add_reading(readings, 2);
 
-    update_sensor_configuration(mappings, readings);
+    expect_changed(mappings, readings);
 
     TEST_ASSERT_EQUAL_UINT(3, mappings.size());
     assert_default_entry(mappings, 0, 3);
@@ -235,7 +254,7 @@ TEST_CASE("sensor configuration: spare capacity is used before a stale entry",
     add_reading(readings, 1);
     add_reading(readings, 2);
 
-    update_sensor_configuration(mappings, readings);
+    expect_changed(mappings, readings);
 
     TEST_ASSERT_EQUAL_UINT(3, mappings.size());
     assert_entry(mappings, 0, 9, "Old spare");
@@ -257,7 +276,7 @@ TEST_CASE("sensor configuration: a full mapping replaces its first stale entry",
     add_reading(readings, 1);
     add_reading(readings, 2);
 
-    update_sensor_configuration(mappings, readings);
+    expect_changed(mappings, readings);
 
     // Device 9 is the first stale entry, so device 2 takes its slot. The
     // existing device and the later stale entry are untouched.
@@ -280,7 +299,7 @@ TEST_CASE("sensor configuration: repeated replacements walk stale entries",
     add_reading(readings, 2);
     add_reading(readings, 3);
 
-    update_sensor_configuration(mappings, readings);
+    expect_changed(mappings, readings);
 
     // Device 2 replaces the first stale entry (index 0), then device 3 replaces
     // the first stale entry remaining (index 2).
@@ -303,7 +322,7 @@ TEST_CASE("sensor configuration: all stale entries can be replaced",
     add_reading(readings, 2);
     add_reading(readings, 3);
 
-    update_sensor_configuration(mappings, readings);
+    expect_changed(mappings, readings);
 
     // The whole vector is stale, so the readings take every slot in order.
     TEST_ASSERT_EQUAL_UINT(3, mappings.size());
@@ -326,7 +345,7 @@ TEST_CASE("sensor configuration: mappings do not depend on temperatures",
     add_reading(readings, 2);
     TEST_ASSERT_FALSE(readings[1].temperature_.has_value());
 
-    update_sensor_configuration(mappings, readings);
+    expect_changed(mappings, readings);
 
     TEST_ASSERT_EQUAL_UINT(2, mappings.size());
     assert_entry(mappings, 0, 1, "Outside");
@@ -346,5 +365,11 @@ TEST_CASE("sensor configuration: accepts const readings and is noexcept",
     static_assert(
         std::is_invocable_v<decltype(&update_sensor_configuration),
                             SensorNameMappings&, Ds18b20Readings const&>);
+    static_assert(
+        std::is_same_v<
+            std::invoke_result_t<decltype(&update_sensor_configuration),
+                                 SensorNameMappings&, Ds18b20Readings const&>,
+            ConfigurationChanged>,
+        "the update reports whether the caller must persist the mappings");
     TEST_PASS();
 }

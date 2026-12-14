@@ -10,12 +10,14 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <cstdint>
+
 #include "espidfcpp/ds18b20.hpp"
 #include "logic/configuration_data.hpp"
 
 namespace thermo::logic {
 
-enum ConfigurationChanged : std::uint8_t { UNCHANGED = 0, CHANGED };
+enum class ConfigurationChanged : std::uint8_t { kUnchanged = 0, kChanged };
 
 // Ensure every device in `readings` has a mapping in `mappings`.
 //
@@ -33,6 +35,10 @@ enum ConfigurationChanged : std::uint8_t { UNCHANGED = 0, CHANGED };
 //
 // Postcondition: every device in `readings` is in `mappings`. `mappings` may
 // still contain stale entries, and an empty `readings` leaves it unchanged.
+//
+// Returns `ConfigurationChanged::kChanged` when any mapping was added or
+// replaced, and `ConfigurationChanged::kUnchanged` otherwise, so the caller can
+// decide whether the configuration must be persisted.
 //
 // Preconditions (violations abort through `assert`):
 //   * `readings` contains no duplicate device IDs;
