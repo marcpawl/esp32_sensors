@@ -13,6 +13,7 @@ and MODEL-line handling are covered with stdlib `unittest` and mocks.
 from __future__ import annotations
 
 from contextlib import redirect_stderr, redirect_stdout
+from datetime import datetime
 import io
 import json
 import os
@@ -178,6 +179,7 @@ class NewNvsTests(unittest.TestCase):
     def _main(self, elf: Path, *arguments: str) -> mock.MagicMock:
         with (
             mock.patch.object(donny, "in_container", return_value=True),
+            mock.patch.object(donny, "LOG_DIR", elf.parent / "logs"),
             mock.patch.object(donny.curses, "wrapper") as wrapper,
         ):
             donny.main(["--elf", str(elf), *arguments])
@@ -208,6 +210,124 @@ class NewNvsTests(unittest.TestCase):
             self._main(elf)
 
             self.assertEqual(image.read_bytes(), before)
+
+
+class SessionLogTests(unittest.TestCase):
+    """The session log records every console line with timestamps."""
+
+    START = datetime(2026, 12, 14, 16, 18, 4, 123000)
+
+    def test_open_session_log_creates_directory_and_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "nested" / "logs"
+            path, stream = donny.open_session_log(directory, self.START)
+            try:
+                self.assertEqual(path, directory / "202612141618.log")
+                self.assertTrue(path.is_file())
+                self.assertFalse(stream.closed)
+            finally:
+                stream.close()
+
+    def test_open_session_log_avoids_overwriting_same_minute(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp) / "logs"
+            first_path, first = donny.open_session_log(directory, self.START)
+            try:
+                second_path, second = donny.open_session_log(
+                    directory, self.START
+                )
+                try:
+                    third_path, third = donny.open_session_log(
+                        directory, self.START
+                    )
+                    third.close()
+                finally:
+                    second.close()
+            finally:
+                first.close()
+            self.assertEqual(first_path.name, "202612141618.log")
+            self.assertEqual(second_path.name, "202612141618-1.log")
+            self.assertEqual(third_path.name, "202612141618-2.log")
+
+    def test_log_formats_received_and_sent_lines(self):
+        times = [
+            datetime(2026, 12, 14, 16, 18, 5, 7000),
+            datetime(2026, 12, 14, 16, 18, 6, 450000),
+        ]
+        output = io.StringIO()
+        console = donny.DonnyConsole(
+            Path("/tmp/donny.elf"),
+            log_stream=output,
+            clock=lambda: times.pop(0),
+        )
+        console._record_console("I (1) console: hello")
+        console._record_console('{"power":"on"}', sent=True)
+        self.assertEqual(
+            output.getvalue(),
+            "16:18:05.007 I (1) console: hello\n"
+            '16:18:06.450 SENT {"power":"on"}\n',
+        )
+
+    def test_log_is_flushed_while_running(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path, stream = donny.open_session_log(
+                Path(tmp) / "logs", self.START
+            )
+            console = donny.DonnyConsole(
+                Path("/tmp/donny.elf"),
+                log_stream=stream,
+                clock=lambda: self.START,
+            )
+            try:
+                console._record_console("live line")
+                self.assertEqual(
+                    path.read_text(encoding="utf-8"),
+                    "16:18:04.123 live line\n",
+                )
+            finally:
+                console.close()
+
+    def test_log_keeps_lines_older_than_the_console_ring(self):
+        output = io.StringIO()
+        console = donny.DonnyConsole(
+            Path("/tmp/donny.elf"),
+            log_stream=output,
+            clock=lambda: self.START,
+        )
+        total = 503
+        for index in range(total):
+            console._record_console(str(index))
+        lines = output.getvalue().splitlines()
+        self.assertEqual(len(lines), total)
+        self.assertEqual(lines[0], "16:18:04.123 0")
+        self.assertEqual(
+            lines[-1], f"16:18:04.123 {total - 1}"
+        )
+        snapshot = console.console_snapshot()
+        self.assertEqual(len(snapshot), 500)
+        self.assertEqual(snapshot[0], ("3", False))
+        self.assertEqual(snapshot[-1], (str(total - 1), False))
+
+    def test_main_reports_uncreatable_log_path(self):
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            elf = Path(tmp) / "donny.elf"
+            elf.write_bytes(b"")
+            blocker = Path(tmp) / "blocked"
+            blocker.write_text("not a directory", encoding="utf-8")
+            with (
+                mock.patch.object(donny, "in_container", return_value=True),
+                mock.patch.object(
+                    donny, "LOG_DIR", blocker / "logs"
+                ),
+                redirect_stderr(err),
+            ):
+                with self.assertRaises(SystemExit) as raised:
+                    donny.main(["--elf", str(elf)])
+        self.assertEqual(raised.exception.code, 1)
+        message = err.getvalue()
+        self.assertIn("cannot create log file", message)
+        self.assertIn(str(blocker / "logs"), message)
 
 
 class CommandParserTests(unittest.TestCase):
@@ -633,11 +753,12 @@ class ConsoleTranscriptTests(unittest.TestCase):
         )
 
     def test_history_keeps_only_the_most_recent_lines(self):
+        self.assertEqual(donny.CONSOLE_HISTORY, 500)
         console = donny.DonnyConsole(Path("/tmp/donny.elf"))
         for index in range(donny.CONSOLE_HISTORY + 3):
             console._record_console(str(index))
         snapshot = console.console_snapshot()
-        self.assertEqual(len(snapshot), donny.CONSOLE_HISTORY)
+        self.assertEqual(len(snapshot), 500)
         self.assertEqual(snapshot[0], ("3", False))
         self.assertEqual(
             snapshot[-1], (str(donny.CONSOLE_HISTORY + 2), False))
@@ -714,6 +835,166 @@ class TUILayoutTests(unittest.TestCase):
         self.assertEqual(content["received from simulator"],
                          donny.curses.A_NORMAL)
         self.assertEqual(content['{"power":"on"}'], donny.curses.A_REVERSE)
+
+    def _last_console_window(self):
+        return [
+            win for height, width, top, left, win in self.windows
+            if (height, width, top, left) == (25, 40, 0, 40)
+        ][-1]
+
+    def _console_content(self, window=None):
+        window = window or self._last_console_window()
+        rows = {}
+        for call in window.addnstr.call_args_list:
+            row, column, text = call.args[:3]
+            if row >= 1 and column == 1:
+                rows[row - 1] = text
+        return [rows[index] for index in sorted(rows)]
+
+    def _console_scrollbar_rows(self, window=None):
+        window = window or self._last_console_window()
+        reversed_rows = []
+        for call in window.addnstr.call_args_list:
+            row, column, text = call.args[:3]
+            attribute = call.args[4] if len(call.args) > 4 else None
+            if (
+                row >= 1
+                and column == 39
+                and attribute == donny.curses.A_REVERSE
+            ):
+                reversed_rows.append(row - 1)
+        return reversed_rows
+
+    def test_console_scrollbar_shows_only_for_long_transcript(self):
+        console = self.tui.console
+        for index in range(5):
+            console._record_console(f"line {index}")
+        self.tui._draw(force=True)
+        self.assertEqual(self._console_scrollbar_rows(), [])
+
+    def test_console_scrollbar_moves_with_view(self):
+        console = self.tui.console
+        for index in range(40):
+            console._record_console(f"line {index}")
+        self.tui._draw(force=True)
+        bottom_rows = self._console_scrollbar_rows()
+        self.assertTrue(bottom_rows)
+        self.assertIn(22, bottom_rows)
+        self.assertNotIn(0, bottom_rows)
+
+        self.tui._handle_key(donny.curses.KEY_PPAGE)
+        self.tui._draw()
+        top_rows = self._console_scrollbar_rows()
+        self.assertTrue(top_rows)
+        self.assertIn(0, top_rows)
+        self.assertNotIn(22, top_rows)
+
+    def test_pgup_anchors_while_new_lines_arrive_and_end_follows(self):
+        console = self.tui.console
+        for index in range(30):
+            console._record_console(f"line {index}")
+        self.tui._draw(force=True)
+        self.assertEqual(
+            self._console_content(),
+            [f"line {index}" for index in range(7, 30)],
+        )
+
+        self.tui._handle_key(donny.curses.KEY_PPAGE)
+        self.tui._draw()
+        self.assertFalse(self.tui.console_follow)
+        visible = self._console_content()
+        self.assertEqual(
+            visible, [f"line {index}" for index in range(0, 23)]
+        )
+
+        console._record_console("line 30")
+        self.tui._draw()
+        self.assertEqual(self._console_content(), visible)
+
+        self.tui._handle_key(donny.curses.KEY_END)
+        self.tui._draw()
+        self.assertTrue(self.tui.console_follow)
+        visible = self._console_content()
+        self.assertEqual(visible[-1], "line 30")
+        self.assertEqual(len(visible), 23)
+
+    def test_pgdn_past_newest_returns_to_follow(self):
+        console = self.tui.console
+        for index in range(30):
+            console._record_console(f"line {index}")
+        self.tui._draw(force=True)
+        self.tui._handle_key(donny.curses.KEY_PPAGE)
+        self.assertFalse(self.tui.console_follow)
+
+        self.tui._handle_key(donny.curses.KEY_NPAGE)
+        self.assertTrue(self.tui.console_follow)
+        console._record_console("line 30")
+        self.tui._draw()
+        self.assertEqual(self._console_content()[-1], "line 30")
+
+    def test_console_scroll_clamps_after_ring_trims(self):
+        console = self.tui.console
+        for index in range(510):
+            console._record_console(f"line {index}")
+        self.tui._draw(force=True)
+        total, snapshot = console.console_state()
+        self.assertEqual(total, 510)
+        self.assertEqual(len(snapshot), 500)
+
+        self.tui._scroll_console(-1000)
+        self.tui._draw()
+        visible = self._console_content()
+        self.assertEqual(visible[0], "line 10")
+        self.assertEqual(visible[-1], "line 32")
+
+        for index in range(510, 530):
+            console._record_console(f"line {index}")
+        self.tui._draw()
+        visible = self._console_content()
+        self.assertEqual(visible[0], "line 30")
+        self.assertEqual(visible[-1], "line 52")
+        self.assertEqual(self.tui.console_scroll_end, 53)
+
+    def test_scrolled_console_still_reverses_sent_lines(self):
+        console = self.tui.console
+        console._record_console("line 0", sent=True)
+        for index in range(1, 30):
+            console._record_console(f"line {index}")
+        self.tui._draw(force=True)
+        self.tui._handle_key(donny.curses.KEY_PPAGE)
+        self.tui._draw()
+        window = self._last_console_window()
+        attributes = {}
+        for call in window.addnstr.call_args_list:
+            row, column, text = call.args[:3]
+            if row >= 1 and column == 1:
+                attributes[text] = call.args[4]
+        self.assertEqual(attributes["line 0"], donny.curses.A_REVERSE)
+        self.assertEqual(attributes["line 1"], donny.curses.A_NORMAL)
+
+    def test_mouse_wheel_scrolls_console(self):
+        up = getattr(donny.curses, "BUTTON4_PRESSED", None)
+        down = getattr(donny.curses, "BUTTON5_PRESSED", None)
+        key_mouse = getattr(donny.curses, "KEY_MOUSE", None)
+        if not up or not key_mouse:
+            self.skipTest("curses mouse wheel constants unavailable")
+        console = self.tui.console
+        for index in range(30):
+            console._record_console(f"line {index}")
+        self.tui._draw(force=True)
+        with mock.patch.object(
+            donny.curses, "getmouse", return_value=(0, 0, 0, 0, up)
+        ):
+            self.tui._handle_key(key_mouse)
+        self.assertFalse(self.tui.console_follow)
+        self.tui._draw()
+        self.assertEqual(self._console_content()[-1], "line 26")
+        if down:
+            with mock.patch.object(
+                donny.curses, "getmouse", return_value=(0, 0, 0, 0, down)
+            ):
+                self.tui._handle_key(key_mouse)
+            self.assertTrue(self.tui.console_follow)
 
     def test_board_pane_bolds_device_id_number_field(self):
         self.stdscr.getmaxyx.return_value = (30, 200)
