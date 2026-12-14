@@ -17,6 +17,7 @@ idf_component_register(
     SRCS
         "test_console_protocol.cpp"
         "test_console_task.cpp"
+        "test_ds18b20_bus.cpp"
         "test_restore_hardware.cpp"
     INCLUDE_DIRS
         "."

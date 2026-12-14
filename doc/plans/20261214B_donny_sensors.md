@@ -282,7 +282,7 @@ Implement and review one bucket at a time following
 [`plan_execution`](../../.opencode/skills/plan_execution/SKILL.md). Run
 `./scripts/dev.py format` before the checks when C++ changed.
 
-- [ ] **Bucket 1 — `hal_stub` sensor model, virtual 1-Wire bus, Linux delay
+- [x] **Bucket 1 — `hal_stub` sensor model, virtual 1-Wire bus, Linux delay
   shim.**
   - Add `ds18b20_stub.hpp` and `ds18b20_stub.cpp`; add the source to the
     `hal_stub` `SRCS`, and the header to its `target_sources()` list.
@@ -383,3 +383,15 @@ Implement and review one bucket at a time following
     `scripts/donny.py`/`scripts/test_donny.py` changes.
 
 ## Deviations
+
+- **Bucket 1 — `bool` presence replaced by an enum.** The plan's
+  `Ds18b20StubSensor` used `bool has_temperature` and `ds18b20_stub_set()`
+  took a `bool`. The repository's C++ standards forbid storing or passing a
+  `bool`, so the stub exposes `Ds18b20TemperaturePresence` (`kUnknown`,
+  `kKnown`) as the struct field `temperature_presence` and as the set
+  parameter. The virtual bus and the later console buckets use this enum.
+- **Bucket 1 — Virtual bus in `onewire_bus.cpp`.** The bus model lives in a
+  new `onewire_bus.cpp` with a private `onewire_bus.hpp` bridge to
+  `gpio_stub.cpp`, rather than directly in `gpio_stub.cpp` or in a file named
+  `onewire_stub.cpp`. It keeps the GPIO pin model and the 1-Wire state machine
+  in separate translation units.
