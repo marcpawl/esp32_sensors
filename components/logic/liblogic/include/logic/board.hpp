@@ -6,6 +6,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include "espidfcpp/ds18b20.hpp"
 #include "espidfcpp/led.hpp"
 #include "espidfcpp/switch.hpp"
 #include "logic/pin_map.hpp"
@@ -29,6 +30,7 @@ class Board {
 
     using Led = espidfcpp::Led;
     using Switch = espidfcpp::Switch;
+    using Ds18b20 = espidfcpp::Ds18b20;
 
     // The Configure-mode sense switch (one pole of the 3-position switch).
     [[nodiscard]] Switch& switch_config() noexcept { return switch_config_; }
@@ -65,12 +67,17 @@ class Board {
 
     [[nodiscard]] Led& led_green() noexcept { return led_green_; }
 
+    [[nodiscard]] Ds18b20& sensors() noexcept { return sensors_; }
+
+    [[nodiscard]] Ds18b20 const& sensors() const noexcept { return sensors_; }
+
   protected:
     Switch switch_config_;
     Switch switch_run_;
     Switch reset_button_{logic::pins::kResetButton};
     Led led_red_{logic::pins::kLedRed};
     Led led_green_{logic::pins::kLedGreen};
+    Ds18b20 sensors_{logic::pins::kWireBus};
 };
 
 }  // namespace thermo::logic

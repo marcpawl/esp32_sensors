@@ -55,6 +55,10 @@ class Application {
     // Update #mode_ based on the current switch states.
     void update_mode() noexcept;
 
+    // Update the sensor configuration so physically connected sensors
+    // are in the configuration.
+    void update_sensor_configuration();
+
     void initialize_state(void) noexcept;
     [[noreturn]] void configure_state() noexcept;
     [[noreturn]] void run_state() noexcept;
@@ -99,13 +103,13 @@ class Application {
     Board& board_;
     Mode mode_{Mode::kInvalid};
     ConfigurationData configuration_data_;
+    espidfcpp::ChipTemperature chip_temperature_;
     espidfcpp::WifiRadio wifi_radio_;
 
     // Maximum size of http pages.
     constexpr static size_t http_server_body_size =
         configuration_page::kPageCapacity;
     espidfcpp::HttpServer<http_server_body_size> http_server_;
-    espidfcpp::ChipTemperature chip_temperature_;
 
     // Declared in this order: the uploader stores a reference to the task
     // delay, so that member must be constructed first.
