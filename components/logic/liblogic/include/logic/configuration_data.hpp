@@ -9,8 +9,15 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <string_view>
 
+#include "espidfcpp/ds18b20.hpp"
+#include "espidfcpp/http_server.hpp"
+#include "espidfcpp/http_server_types.hpp"
+#include "espidfcpp/task.hpp"
 #include "espidfcpp/wifi_types.hpp"
+#include "utility/static_string.hpp"
 #include "utility/static_vector.hpp"
 
 namespace thermo::logic {
@@ -29,6 +36,54 @@ inline constexpr char kDefaultNtpHost[] = "time.nrc.ca";
 inline constexpr char kDefaultDestination[] =
     "https://script.google.com/macros/s/DEPLOYMENT_ID/exec";
 
+inline constexpr size_t kSensorNameMaxLength = 32;
+
+// In UTF-8.
+using SensorName = utility::static_string<kSensorNameMaxLength>;
+
+struct SensorNameMapping {
+    espidfcpp::OnewireDeviceId device_id_;
+    SensorName sensor_name_;
+};
+
+using SensorNameMappings =
+    utility::static_vector<SensorNameMapping, espidfcpp::kMaxDs18b20Devices>;
+
+template<typename Container>
+constexpr std::size_t max_size() noexcept
+{
+    return std::tuple_size_v<Container>;
+}
+
+// A ROM ID written as hex: 16 characters, uppercase, on-wire order (family
+// byte first, CRC last).
+inline constexpr std::size_t kOnewireDeviceIdHexLength =
+    2 * max_size<espidfcpp::OnewireDeviceId>();
+using OnewireDeviceIdText = utility::static_string<kOnewireDeviceIdHexLength>;
+
+[[nodiscard]] OnewireDeviceIdText format_device_id(
+    espidfcpp::OnewireDeviceId const& device_id) noexcept;
+
+// Parses exactly 16 hex characters, upper or lower case. Returns `std::nullopt`
+// for any other length or for a non-hex character.
+[[nodiscard]] std::optional<espidfcpp::OnewireDeviceId> parse_device_id(
+    std::string_view text) noexcept;
+
+// Removes leading and trailing ASCII spaces (0x20), and nothing else.
+[[nodiscard]] std::string_view trim_ascii_spaces(
+    std::string_view text) noexcept;
+
+// The mapping's name with surrounding spaces trimmed. A blank name becomes the
+// mapping's ROM ID text.
+[[nodiscard]] SensorName effective_sensor_name(
+    SensorNameMapping const& mapping) noexcept;
+
+// Trims `value`; a blank value becomes the ROM ID text.
+// Precondition: the trimmed value is at most `kSensorNameMaxLength` bytes.
+[[nodiscard]] SensorName normalize_sensor_name(
+    espidfcpp::OnewireDeviceId const& device_id,
+    std::string_view value) noexcept;
+
 struct ConfigurationData {
     using AccessPoint = espidfcpp::AccessPointConfig;
     using Station = espidfcpp::StationConfig;
@@ -45,6 +100,8 @@ struct ConfigurationData {
         utility::static_string<kMaxDestinationLength> destination{
             kDefaultDestination};
     } connectivity_;
+
+    SensorNameMappings sensor_name_mappings_;
 };
 
 // The persisted, editable fields in page order. The config page, the
@@ -59,10 +116,12 @@ enum class ConfigurationField : std::uint8_t {
     kStationPassword,
     kNtpHost,
     kDestination,
+    // Marker for the sensor name mappings, which are stored as one NVS blob.
+    kSensorNames,
 };
 
 // Number of values in `ConfigurationField`.
-inline constexpr std::size_t kConfigurationFieldCount = 8;
+inline constexpr std::size_t kConfigurationFieldCount = 9;
 
 // A set of fields, at most one entry per field.
 using ConfigurationFields =

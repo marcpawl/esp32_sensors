@@ -399,3 +399,197 @@ TEST_CASE("configuration submission: a truncated request is malformed",
     TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kMalformed),
                           static_cast<int>(result.status));
 }
+
+// --- Sensor names
+// -------------------------------------------------------------
+
+namespace {
+
+using thermo::espidfcpp::OnewireDeviceId;
+using thermo::logic::kSensorNameMaxLength;
+using thermo::logic::parse_device_id;
+using thermo::logic::SensorNameMapping;
+
+constexpr char kFirstId[] = "28FF64A1B21603C4";
+constexpr char kSecondId[] = "2811223344556677";
+
+constexpr char kFirstField[] = "sensor_name_28FF64A1B21603C4";
+constexpr char kSecondField[] = "sensor_name_2811223344556677";
+
+OnewireDeviceId device_id_from(std::string_view text)
+{
+    const auto parsed = parse_device_id(text);
+    TEST_ASSERT_TRUE(parsed.has_value());
+    return *parsed;
+}
+
+ConfigurationData make_current_with_sensors()
+{
+    ConfigurationData data = make_current();
+    data.sensor_name_mappings_.push_back(
+        SensorNameMapping{device_id_from(kFirstId), "Garage"});
+    data.sensor_name_mappings_.push_back(
+        SensorNameMapping{device_id_from(kSecondId), "Kitchen"});
+    return data;
+}
+
+char const* sensor_name_of(ConfigurationData const& data, std::string_view id)
+{
+    const auto device_id = parse_device_id(id);
+    TEST_ASSERT_TRUE(device_id.has_value());
+    for (const auto& mapping : data.sensor_name_mappings_) {
+        if (mapping.device_id_ == *device_id) {
+            return mapping.sensor_name_.c_str();
+        }
+    }
+    TEST_FAIL_MESSAGE("mapping not found");
+    return "";
+}
+
+}  // namespace
+
+TEST_CASE("configuration submission: a sensor name row updates its mapping",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current_with_sensors(), request_with({{kFirstField, "Patio"}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_TRUE(has_changed(result, ConfigurationField::kSensorNames));
+    TEST_ASSERT_EQUAL_UINT(1, result.changed_fields.size());
+    TEST_ASSERT_EQUAL_STRING("Patio",
+                             sensor_name_of(result.candidate, kFirstId));
+    // The other mapping is untouched.
+    TEST_ASSERT_EQUAL_STRING("Kitchen",
+                             sensor_name_of(result.candidate, kSecondId));
+}
+
+TEST_CASE("configuration submission: an empty sensor name means the ROM ID",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(make_current_with_sensors(),
+                                         request_with({{kFirstField, ""}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_EQUAL_STRING(kFirstId,
+                             sensor_name_of(result.candidate, kFirstId));
+}
+
+TEST_CASE("configuration submission: a sensor name is trimmed",
+          "[configuration_submission]")
+{
+    const auto result =
+        apply_submission(make_current_with_sensors(),
+                         request_with({{kFirstField, "  Patio  "}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_EQUAL_STRING("Patio",
+                             sensor_name_of(result.candidate, kFirstId));
+}
+
+TEST_CASE("configuration submission: several sensor rows mark the field once",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current_with_sensors(),
+        request_with({{kFirstField, "Patio"}, {kSecondField, "Porch"}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_EQUAL_UINT(1, result.changed_fields.size());
+    TEST_ASSERT_TRUE(has_changed(result, ConfigurationField::kSensorNames));
+    TEST_ASSERT_EQUAL_STRING("Patio",
+                             sensor_name_of(result.candidate, kFirstId));
+    TEST_ASSERT_EQUAL_STRING("Porch",
+                             sensor_name_of(result.candidate, kSecondId));
+}
+
+TEST_CASE("configuration submission: a lower-case ROM ID suffix is accepted",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current_with_sensors(),
+        request_with({{"sensor_name_28ff64a1b21603c4", "Patio"}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_EQUAL_STRING("Patio",
+                             sensor_name_of(result.candidate, kFirstId));
+}
+
+TEST_CASE("configuration submission: a 32-character sensor name is accepted",
+          "[configuration_submission]")
+{
+    const std::string name(kSensorNameMaxLength, 'a');
+    const auto result =
+        apply_submission(make_current_with_sensors(),
+                         request_with({{kFirstField, name.c_str()}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_EQUAL_STRING(name.c_str(),
+                             sensor_name_of(result.candidate, kFirstId));
+}
+
+TEST_CASE("configuration submission: an oversized sensor name is rejected",
+          "[configuration_submission]")
+{
+    // One past the capacity: the merge must report it instead of asserting.
+    const std::string oversized(kSensorNameMaxLength + 1, 'a');
+    const auto result =
+        apply_submission(make_current_with_sensors(),
+                         request_with({{kFirstField, oversized.c_str()}}));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kInvalid),
+                          static_cast<int>(result.status));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kSensorNames));
+    // The old name is kept.
+    TEST_ASSERT_EQUAL_STRING("Garage",
+                             sensor_name_of(result.candidate, kFirstId));
+}
+
+TEST_CASE("configuration submission: an unknown ROM ID is malformed",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current_with_sensors(),
+        request_with({{"sensor_name_28AAAAAAAAAAAAAAAA", "Patio"}}));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kMalformed),
+                          static_cast<int>(result.status));
+    TEST_ASSERT_EQUAL_STRING("Garage",
+                             sensor_name_of(result.candidate, kFirstId));
+}
+
+TEST_CASE("configuration submission: a duplicate sensor row is malformed",
+          "[configuration_submission]")
+{
+    // The same ROM ID twice, once in lower case: still the same sensor.
+    const auto result = apply_submission(
+        make_current_with_sensors(),
+        request_with({{kFirstField, "Patio"},
+                      {"sensor_name_28ff64a1b21603c4", "Porch"}}));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kMalformed),
+                          static_cast<int>(result.status));
+}
+
+TEST_CASE("configuration submission: the sensor name marker is malformed",
+          "[configuration_submission]")
+{
+    // `sensor_names` names the pseudo-field; only `sensor_name_<ROMID>` rows
+    // may post it.
+    const auto result = apply_submission(
+        make_current_with_sensors(), request_with({{"sensor_names", "Patio"}}));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kMalformed),
+                          static_cast<int>(result.status));
+}
+
+TEST_CASE("configuration submission: a non-printable sensor name is rejected",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current_with_sensors(), request_with({{kFirstField, "Gar\tage"}}));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kInvalid),
+                          static_cast<int>(result.status));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kSensorNames));
+}
+
+TEST_CASE("configuration submission: duplicate sensor names are rejected",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current_with_sensors(),
+        request_with({{kFirstField, "Patio"}, {kSecondField, "patio"}}));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kInvalid),
+                          static_cast<int>(result.status));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kSensorNames));
+}

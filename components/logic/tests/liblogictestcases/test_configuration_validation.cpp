@@ -14,6 +14,7 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 #include "espidfcpp/wifi_types.hpp"
 #include "logic/configuration_data.hpp"
@@ -26,6 +27,10 @@ using thermo::espidfcpp::SsidVisibility;
 using thermo::logic::ConfigurationData;
 using thermo::logic::ConfigurationField;
 using thermo::logic::ConfigurationValidationResult;
+using thermo::logic::kSensorNameMaxLength;
+using thermo::logic::parse_device_id;
+using thermo::logic::SensorName;
+using thermo::logic::SensorNameMapping;
 using thermo::logic::validate_configuration;
 
 ConfigurationData make_valid()
@@ -67,6 +72,20 @@ constexpr thermo::utility::static_string<N> repeated(char c)
         out.push_back(c);
     }
     return out;
+}
+
+thermo::espidfcpp::OnewireDeviceId device_id_from(std::string_view text)
+{
+    const auto parsed = parse_device_id(text);
+    TEST_ASSERT_TRUE(parsed.has_value());
+    return *parsed;
+}
+
+void add_sensor(ConfigurationData& data, std::string_view id,
+                std::string_view name)
+{
+    data.sensor_name_mappings_.push_back(
+        SensorNameMapping{device_id_from(id), SensorName{name}});
 }
 
 }  // namespace
@@ -332,4 +351,82 @@ TEST_CASE("configuration validation: every bad field is reported",
     TEST_ASSERT_TRUE(
         has_error(result, ConfigurationField::kAccessPointVisibility));
     TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kStationPassword));
+}
+
+// --- Sensor names ------------------------------------------------------------
+
+TEST_CASE("configuration validation: blank sensor names are valid",
+          "[configuration_validation]")
+{
+    // A blank name means the ROM ID, so it is always representable and unique.
+    auto data = make_valid();
+    add_sensor(data, "28FF64A1B21603C4", "");
+    add_sensor(data, "2811223344556677", "   ");
+    TEST_ASSERT_TRUE(validate_configuration(data).ok());
+}
+
+TEST_CASE("configuration validation: printable ASCII sensor names are valid",
+          "[configuration_validation]")
+{
+    constexpr char kMaxName[] = "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn";
+    static_assert(sizeof(kMaxName) - 1 == kSensorNameMaxLength);
+
+    auto data = make_valid();
+    add_sensor(data, "28FF64A1B21603C4", "Kitchen window");
+    add_sensor(data, "2811223344556677", kMaxName);
+    TEST_ASSERT_TRUE(validate_configuration(data).ok());
+}
+
+TEST_CASE("configuration validation: a non-printable sensor name is rejected",
+          "[configuration_validation]")
+{
+    auto data = make_valid();
+    add_sensor(data, "28FF64A1B21603C4", "Gar\tage");
+    auto result = validate_configuration(data);
+    TEST_ASSERT_FALSE(result.ok());
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kSensorNames));
+
+    // DEL and a UTF-8 continuation byte are not printable ASCII either.
+    data.sensor_name_mappings_.clear();
+    add_sensor(data, "28FF64A1B21603C4",
+               "Gar\x7F"
+               "age");
+    TEST_ASSERT_FALSE(validate_configuration(data).ok());
+
+    data.sensor_name_mappings_.clear();
+    add_sensor(data, "28FF64A1B21603C4", "Gar\xC3\xA9");
+    TEST_ASSERT_FALSE(validate_configuration(data).ok());
+}
+
+TEST_CASE("configuration validation: duplicate sensor names are rejected",
+          "[configuration_validation]")
+{
+    auto data = make_valid();
+    add_sensor(data, "28FF64A1B21603C4", "Garage");
+    add_sensor(data, "2811223344556677", "Garage");
+    auto result = validate_configuration(data);
+    TEST_ASSERT_FALSE(result.ok());
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kSensorNames));
+
+    // Comparison ignores case.
+    data.sensor_name_mappings_.clear();
+    add_sensor(data, "28FF64A1B21603C4", "Garage");
+    add_sensor(data, "2811223344556677", "GARAGE");
+    TEST_ASSERT_FALSE(validate_configuration(data).ok());
+
+    // And it happens after trimming, so spaces cannot hide a duplicate.
+    data.sensor_name_mappings_.clear();
+    add_sensor(data, "28FF64A1B21603C4", " Garage ");
+    add_sensor(data, "2811223344556677", "Garage");
+    TEST_ASSERT_FALSE(validate_configuration(data).ok());
+}
+
+TEST_CASE("configuration validation: distinct sensor names are valid",
+          "[configuration_validation]")
+{
+    auto data = make_valid();
+    add_sensor(data, "28FF64A1B21603C4", "Garage");
+    add_sensor(data, "2811223344556677", "Porch");
+    add_sensor(data, "2801020304050607", "Garage 2");
+    TEST_ASSERT_TRUE(validate_configuration(data).ok());
 }

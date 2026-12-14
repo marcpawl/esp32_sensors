@@ -10,6 +10,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <bitset>
 #include <string_view>
 
 #include <cstddef>
@@ -91,7 +92,9 @@ constexpr void apply_text(ConfigurationData& candidate,
             break;
         case ConfigurationField::kAccessPointChannel:
         case ConfigurationField::kAccessPointVisibility:
-            // Handled by `apply_value`; unreachable here.
+        case ConfigurationField::kSensorNames:
+            // Not plain text inputs: handled by `apply_value` or the sensor
+            // name parser, so unreachable here.
             break;
     }
 }
@@ -128,7 +131,50 @@ constexpr void apply_value(ConfigurationData& candidate,
         case ConfigurationField::kDestination:
             apply_text(candidate, field, value, errors);
             return;
+        case ConfigurationField::kSensorNames:
+            // Handled by the sensor name parser, not by the text fields.
+            return;
     }
+}
+
+// Applies one `sensor_name_<ROMID>` field to the matching mapping. Returns
+// false when the field itself is malformed (bad ROM ID suffix, unknown ROM ID,
+// or the same ROM ID posted twice); a well-formed value that is too long adds
+// an error and leaves the name unchanged.
+bool apply_sensor_name(
+    ConfigurationData& candidate, std::string_view name, std::string_view value,
+    ConfigurationErrors& errors,
+    std::bitset<espidfcpp::kMaxDs18b20Devices>& seen) noexcept
+{
+    const auto suffix =
+        name.substr(configuration_page::kSensorNameFieldPrefix.size());
+    const auto device_id = parse_device_id(suffix);
+    if (!device_id) {
+        return false;
+    }
+
+    auto& mappings = candidate.sensor_name_mappings_;
+    for (std::size_t index = 0; index < mappings.size(); ++index) {
+        if (mappings[index].device_id_ != *device_id) {
+            continue;
+        }
+        if (seen[index]) {
+            return false;
+        }
+        seen[index] = true;
+
+        const std::string_view trimmed = trim_ascii_spaces(value);
+        if (trimmed.size() > kSensorNameMaxLength) {
+            add_error(errors, ConfigurationField::kSensorNames,
+                      kSensorNameMessage);
+            return true;
+        }
+        mappings[index].sensor_name_ =
+            normalize_sensor_name(*device_id, trimmed);
+        return true;
+    }
+    // A syntactically valid ROM ID that is not among the known sensors.
+    return false;
 }
 
 }  // namespace
@@ -144,12 +190,28 @@ constexpr void apply_value(ConfigurationData& candidate,
         return result;
     }
 
-    std::uint8_t seen = 0;
+    std::bitset<kConfigurationFieldCount> seen;
+    std::bitset<espidfcpp::kMaxDs18b20Devices> seen_sensor_fields;
+    bool sensor_names_changed = false;
     for (const HttpField& field : request.fields) {
         const std::string_view name(field.name.c_str(), field.name.size());
         const std::string_view value = field.value;
         ESP_LOGD(kTag, "%.*s = %.*s", static_cast<int>(name.size()),
                  name.data(), static_cast<int>(value.size()), value.data());
+
+        if (name.starts_with(configuration_page::kSensorNameFieldPrefix)) {
+            if (!apply_sensor_name(result.candidate, name, value, result.errors,
+                                   seen_sensor_fields)) {
+                result.status = SubmissionStatus::kMalformed;
+                return result;
+            }
+            if (!sensor_names_changed) {
+                result.changed_fields.push_back(
+                    ConfigurationField::kSensorNames);
+                sensor_names_changed = true;
+            }
+            continue;
+        }
 
         const auto parsed =
             configuration_page::configuration_field_from_name(name);
@@ -157,14 +219,19 @@ constexpr void apply_value(ConfigurationData& candidate,
             result.status = SubmissionStatus::kMalformed;
             return result;
         }
-
-        const auto index = static_cast<std::size_t>(*parsed);
-        const auto bit = static_cast<std::uint8_t>(std::uint8_t{1} << index);
-        if ((seen & bit) != 0) {
+        // `kSensorNames` is set by the `sensor_name_<ROMID>` rows above; a
+        // direct post of the marker name is not a form field.
+        if (*parsed == ConfigurationField::kSensorNames) {
             result.status = SubmissionStatus::kMalformed;
             return result;
         }
-        seen = static_cast<std::uint8_t>(seen | bit);
+
+        const auto index = static_cast<std::size_t>(*parsed);
+        if (seen[index]) {
+            result.status = SubmissionStatus::kMalformed;
+            return result;
+        }
+        seen[index] = true;
 
         result.changed_fields.push_back(*parsed);
         apply_value(result.candidate, *parsed, value, result.errors);

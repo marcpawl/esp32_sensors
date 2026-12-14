@@ -27,6 +27,8 @@ using thermo::logic::ConfigurationData;
 using thermo::logic::ConfigurationError;
 using thermo::logic::ConfigurationErrors;
 using thermo::logic::ConfigurationField;
+using thermo::logic::parse_device_id;
+using thermo::logic::SensorNameMapping;
 using thermo::logic::configuration_page::Page;
 using thermo::logic::configuration_page::render_form;
 using thermo::logic::configuration_page::render_saved;
@@ -52,6 +54,17 @@ ConfigurationData make_data()
     data.wifi_.station_.ssid = "OfficeWiFi";
     data.wifi_.station_.password = "station12";
     return data;
+}
+
+void add_mapping(ConfigurationData& data, std::string_view id_hex,
+                 std::string_view name)
+{
+    const auto device_id = parse_device_id(id_hex);
+    TEST_ASSERT_TRUE(device_id.has_value());
+    SensorNameMapping mapping;
+    mapping.device_id_ = *device_id;
+    mapping.sensor_name_.append(name.data(), name.size());
+    data.sensor_name_mappings_.push_back(mapping);
 }
 
 }  // namespace
@@ -86,9 +99,12 @@ TEST_CASE("configuration page: current values are prefilled",
     TEST_ASSERT_TRUE(contains(page, R"(name="ntp_host")"));
     TEST_ASSERT_TRUE(contains(page, R"(value="time.nrc.ca")"));
     TEST_ASSERT_TRUE(contains(page, R"(name="dest_url")"));
-    TEST_ASSERT_TRUE(contains(
-        page,
-        std::string{"value=\""} + thermo::logic::kDefaultDestination + '"'));
+    // Build the expected value in steps: GCC's analyzer reports a false
+    // positive for `std::string + char` here, so avoid `operator+`.
+    std::string expected_destination = R"(value=")";
+    expected_destination += thermo::logic::kDefaultDestination;
+    expected_destination += '"';
+    TEST_ASSERT_TRUE(contains(page, expected_destination));
     // The test button and its result rows follow the destination field.
     TEST_ASSERT_TRUE(contains(page, R"(id="test-connectivity")"));
     TEST_ASSERT_TRUE(contains(page, R"(id="test-station")"));
@@ -261,6 +277,83 @@ TEST_CASE("configuration page: the script asset carries the page logic",
     TEST_ASSERT_TRUE(js.find("button.reveal") != std::string_view::npos);
     TEST_ASSERT_TRUE(js.find("data-target") != std::string_view::npos);
     TEST_ASSERT_TRUE(js.find("aria-pressed") != std::string_view::npos);
+}
+
+// --- Sensor name table -------------------------------------------------------
+
+TEST_CASE("configuration page: a sensor mapping renders its ROM ID and name",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    add_mapping(data, "28FF64A1B21603C4", "Garage");
+    Page page;
+    render_form(data, ConfigurationErrors{}, page);
+
+    TEST_ASSERT_TRUE(contains(page, "<th>ROM ID</th>"));
+    TEST_ASSERT_TRUE(contains(page, "<th>Name</th>"));
+    TEST_ASSERT_TRUE(contains(page, "<code>28FF64A1B21603C4</code>"));
+    TEST_ASSERT_TRUE(contains(page, R"(id="sensor_name_28FF64A1B21603C4")"));
+    TEST_ASSERT_TRUE(contains(page, R"(name="sensor_name_28FF64A1B21603C4")"));
+    TEST_ASSERT_TRUE(contains(page, R"(maxlength="32")"));
+    TEST_ASSERT_TRUE(contains(page, R"(value="Garage")"));
+}
+
+TEST_CASE("configuration page: an empty sensor name renders the ROM ID",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    add_mapping(data, "28FF64A1B21603C4", "");
+    Page page;
+    render_form(data, ConfigurationErrors{}, page);
+    TEST_ASSERT_TRUE(contains(page, R"(value="28FF64A1B21603C4")"));
+}
+
+TEST_CASE("configuration page: sensor names are HTML-escaped",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    add_mapping(data, "28FF64A1B21603C4", R"(a"b<c>&d'e)");
+    Page page;
+    render_form(data, ConfigurationErrors{}, page);
+    TEST_ASSERT_TRUE(contains(page, "a&quot;b&lt;c&gt;&amp;d&#39;e"));
+    TEST_ASSERT_FALSE(contains(page, R"(a"b<c>&d'e)"));
+}
+
+TEST_CASE("configuration page: no mappings renders the empty state",
+          "[configuration_page]")
+{
+    Page page;
+    render_form(make_data(), ConfigurationErrors{}, page);
+    TEST_ASSERT_TRUE(contains(page, "No sensors have been discovered yet."));
+    TEST_ASSERT_TRUE(contains(page, "<legend>Temperature sensors</legend>"));
+}
+
+TEST_CASE("configuration page: a sensor names error is rendered",
+          "[configuration_page]")
+{
+    ConfigurationErrors errors;
+    errors.push_back(
+        ConfigurationError{ConfigurationField::kSensorNames,
+                           thermo::logic::kSensorNameDuplicateMessage});
+    Page page;
+    render_form(make_data(), errors, page);
+    TEST_ASSERT_TRUE(
+        contains(page, thermo::logic::kSensorNameDuplicateMessage));
+    TEST_ASSERT_TRUE(contains(page, R"(class="error" role="alert")"));
+}
+
+TEST_CASE("configuration page: three maximum-length names fit the page",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    add_mapping(data, "0102030405060708", std::string(32, 'A'));
+    add_mapping(data, "1112131415161718", std::string(32, 'B'));
+    add_mapping(data, "2122232425262728", std::string(32, 'C'));
+    Page page;
+    render_form(data, ConfigurationErrors{}, page);
+    TEST_ASSERT_TRUE(contains(page, R"(name="sensor_name_0102030405060708")"));
+    TEST_ASSERT_TRUE(contains(page, R"(name="sensor_name_2122232425262728")"));
+    TEST_ASSERT_TRUE(page.size() < page.capacity());
 }
 
 // --- The success page --------------------------------------------------------
