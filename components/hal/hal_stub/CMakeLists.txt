@@ -9,6 +9,11 @@
 # `InterruptHandle` cases run on the host with the same source they use on the
 # chip. This component also supplies the mirrored `driver/gpio.h`.
 #
+# `ds18b20_stub.cpp` and `onewire_bus.cpp` add simulated DS18B20 sensors on an
+# open-drain GPIO pin, with `include/esp_rom_sys.h` redirecting the driver's
+# `esp_rom_delay_us()` into virtual time so the bit-banged slots are decoded
+# deterministically.
+#
 # `temperature_sensor_stub.cpp` plays the same role for the internal
 # temperature sensor, which is also empty on `linux`. Its mirrored
 # `driver/temperature_sensor.h` exists because the real header includes SoC-only
@@ -28,9 +33,11 @@ endif()
 
 idf_component_register(
     SRCS
+        "ds18b20_stub.cpp"
         "esp_timer_stub.cpp"
         "gpio_stub.cpp"
         "ntp_stub.cpp"
+        "onewire_bus.cpp"
         "temperature_sensor_stub.cpp"
         ${WIFI_DRIVER_SOURCE}
         "deep_sleep_stub.cpp"
@@ -53,10 +60,12 @@ idf_component_register(
 target_sources(${COMPONENT_LIB} PRIVATE
     "include/driver/gpio.h"
     "include/driver/temperature_sensor.h"
+    "include/esp_rom_sys.h"
     "include/esp_sleep.h"
     "include/esp_sntp.h"
     "include/esp_wifi.h"
     "include/esp_wifi_default.h"
+    "include/hal_stub/ds18b20_stub.hpp"
     "include/hal_stub/esp_wifi_stub.hpp"
     "include/hal_stub/ntp_stub.hpp"
     "include/hal_stub/temperature_sensor_stub.hpp"

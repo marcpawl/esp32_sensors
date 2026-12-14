@@ -19,6 +19,8 @@
 #include <array>
 #include <cstddef>
 
+#include "onewire_bus.hpp"
+
 namespace {
 
 struct PinState {
@@ -27,7 +29,15 @@ struct PinState {
     bool enabled = false;
     gpio_isr_t handler = nullptr;
     void* arg = nullptr;
+    gpio_mode_t mode = GPIO_MODE_DISABLE;
+    gpio_pullup_t pull_up_en = GPIO_PULLUP_DISABLE;
 };
+
+[[nodiscard]] bool is_wire_pin(PinState const& state) noexcept
+{
+    return state.mode == GPIO_MODE_INPUT_OUTPUT_OD &&
+           state.pull_up_en == GPIO_PULLUP_ENABLE;
+}
 
 std::array<PinState, GPIO_NUM_MAX>& pin_states() noexcept
 {
@@ -78,8 +88,19 @@ extern "C" esp_err_t gpio_config(const gpio_config_t* config)
             continue;
         }
         auto& state = state_for(static_cast<gpio_num_t>(pin));
+        const bool was_wire = is_wire_pin(state);
         state.intr_type = config->intr_type;
         state.enabled = config->intr_type != GPIO_INTR_DISABLE;
+        state.mode = config->mode;
+        state.pull_up_en = config->pull_up_en;
+        if (is_wire_pin(state)) {
+            // The DS18B20 wrapper configures its bus pin open-drain with a
+            // pull-up; the stub GPIO models the virtual 1-Wire devices there.
+            thermo::hal::stub::detail::onewire_bus_attach();
+            state.level = 1;
+        } else if (was_wire) {
+            thermo::hal::stub::detail::onewire_bus_detach();
+        }
     }
     return ESP_OK;
 }
@@ -88,6 +109,9 @@ extern "C" esp_err_t gpio_reset_pin(gpio_num_t pin)
 {
     if (!valid(pin)) {
         return ESP_ERR_INVALID_ARG;
+    }
+    if (is_wire_pin(state_for(pin))) {
+        thermo::hal::stub::detail::onewire_bus_detach();
     }
     state_for(pin) = PinState{};
     return ESP_OK;
@@ -102,6 +126,11 @@ extern "C" esp_err_t gpio_set_level(gpio_num_t pin, uint32_t level)
     const int next = level == 0U ? 0 : 1;
     const bool changed = state.level != next;
     state.level = next;
+    if (is_wire_pin(state)) {
+        thermo::hal::stub::detail::onewire_bus_drive(
+            next == 0 ? thermo::hal::stub::detail::LineLevel::kLow
+                      : thermo::hal::stub::detail::LineLevel::kHigh);
+    }
     if (changed && state.enabled && state.handler != nullptr &&
         edge_matches(state.intr_type, next)) {
         state.handler(state.arg);
@@ -114,7 +143,11 @@ extern "C" int gpio_get_level(gpio_num_t pin)
     if (!valid(pin)) {
         return 0;
     }
-    return state_for(pin).level;
+    auto const& state = state_for(pin);
+    if (is_wire_pin(state)) {
+        return thermo::hal::stub::detail::onewire_bus_read_level();
+    }
+    return state.level;
 }
 
 extern "C" esp_err_t gpio_set_intr_type(gpio_num_t pin,

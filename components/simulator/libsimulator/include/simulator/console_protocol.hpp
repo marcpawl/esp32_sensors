@@ -15,9 +15,10 @@
 
 namespace thermo::simulator {
 
-// Error documents with state are the longest responses; 256 characters leaves
-// room for the fixed field names and both string values.
-constexpr std::size_t kConsoleDocumentCapacity = 256;
+// Error documents with state and a full three-sensor snapshot are the longest
+// responses; 512 characters leaves room for the fixed field names, sensor ROM
+// IDs, temperatures, and both string values.
+constexpr std::size_t kConsoleDocumentCapacity = 512;
 using ConsoleDocument = utility::static_string<kConsoleDocumentCapacity>;
 
 enum class RebootRequest : std::uint8_t {

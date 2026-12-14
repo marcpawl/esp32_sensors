@@ -44,6 +44,12 @@ DONNY_ELF = REPO_ROOT / "components/simulator/exe/donny/build_linux/donny.elf"
 DEV_CONTAINER_MARKER = Path("/etc/esp32-sensors-dev-container")
 MODEL_PREFIX = "MODEL "
 CONSOLE_HISTORY = 200
+# Mirrors hal_stub::kDs18b20StubCapacity and
+# hardware_config::onewire_max_sensors.
+SENSOR_CAPACITY = 3
+HEX_DIGITS = "0123456789abcdefABCDEF"
+TEMPERATURE_MIN_CENTI = -32768
+TEMPERATURE_MAX_CENTI = 32767
 
 # donny.elf keeps its emulated flash beside itself; the driver uses the same
 # file so `--new-nvs` erases what the next launch will read. The environment
@@ -172,6 +178,23 @@ def build_parser() -> CommandParser:
     switch.add_argument("state", choices=("on", "off"),
                         help="Desired switch state")
 
+    sensor = subparsers.add_parser(
+        "sensor", help="Stage simulated temperature sensors in prepared JSON")
+    sensor_sub = sensor.add_subparsers(dest="sensor_command")
+    sensor_sub.add_parser(
+        "add", help="Add a sensor").add_argument(
+        "number", help="One or two hex digits")
+    sensor_sub.add_parser(
+        "remove", help="Remove a sensor").add_argument(
+        "number", help="One or two hex digits")
+    sensor_set = sensor_sub.add_parser(
+        "set", help="Set a sensor temperature")
+    sensor_set.add_argument("number", help="One or two hex digits")
+    sensor_set.add_argument("to", choices=("to",),
+                            help="Separator before the temperature")
+    sensor_set.add_argument(
+        "value", help="Decimal Celsius or 'unknown'")
+
     no = subparsers.add_parser(
         "no", help="Remove a field from the prepared JSON")
     no_sub = no.add_subparsers(dest="no_target")
@@ -180,6 +203,7 @@ def build_parser() -> CommandParser:
         "switch", help="Remove a switch from prepared JSON")
     no_switch.add_argument("name", choices=("config", "run"),
                            help="Which switch to remove")
+    no_sub.add_parser("sensors", help="Remove sensors from prepared JSON")
 
     subparsers.add_parser("show", help="Request the current model")
     subparsers.add_parser("help", help="Show command help")
@@ -199,6 +223,8 @@ def render_model(payload: dict) -> str:
         "power",
         "switch_config",
         "switch_run",
+        "led_red",
+        "led_green",
         "leds",
         "sensors",
     )
@@ -209,6 +235,106 @@ def render_model(payload: dict) -> str:
         if key not in ordered:
             ordered[key] = payload[key]
     return json.dumps(ordered, indent=2)
+
+
+def normalize_sensor_number(text: str) -> str | None:
+    """Return the canonical two-digit uppercase hex number, or None."""
+    if not 1 <= len(text) <= 2:
+        return None
+    if not all(character in HEX_DIGITS for character in text):
+        return None
+    return f"{int(text, 16):02X}"
+
+
+def _temperature_centi(text: str) -> int | None:
+    """Parse decimal Celsius into centi-degrees, or None if invalid.
+
+    Keep this grammar and range in sync with the simulator console parser:
+    optional '-', 0 or [1-9][0-9]*, optional '.' with one or two digits, no
+    exponent or leading '+'.
+    """
+    negative = text.startswith("-")
+    body = text[1:] if negative else text
+    if not body:
+        return None
+    whole_text, dot, fraction_text = body.partition(".")
+    if not whole_text or not all(
+        "0" <= character <= "9" for character in whole_text
+    ):
+        return None
+    if whole_text != "0" and whole_text.startswith("0"):
+        return None
+    if dot:
+        if not 1 <= len(fraction_text) <= 2:
+            return None
+        if not all("0" <= character <= "9" for character in fraction_text):
+            return None
+    whole = int(whole_text)
+    if whole > 327:
+        return None
+    fraction = 0
+    if dot:
+        fraction = int(fraction_text) * (10 if len(fraction_text) == 1 else 1)
+    centi = whole * 100 + fraction
+    if negative:
+        centi = -centi
+    if not TEMPERATURE_MIN_CENTI <= centi <= TEMPERATURE_MAX_CENTI:
+        return None
+    return centi
+
+
+def parse_sensor_temperature(text: str) -> tuple[bool, float | None]:
+    """Parse a decimal temperature or 'unknown'.
+
+    Returns (True, value) on success, where value is None for 'unknown',
+    and (False, None) when the text is neither.
+    """
+    if text == "unknown":
+        return True, None
+    centi = _temperature_centi(text)
+    if centi is None:
+        return False, None
+    return True, centi / 100
+
+
+def render_board_segments(
+    payload: dict | None,
+) -> list[list[tuple[str, int]]]:
+    """Return Board-pane lines as (text, curses attribute) segments.
+
+    The model JSON is rendered by `render_model()` unchanged; only the
+    two-character operator number field inside each `device_id` value is
+    drawn bold.
+    """
+    if payload is None:
+        return [[("(no model yet)", curses.A_NORMAL)]]
+    result: list[list[tuple[str, int]]] = []
+    marker = '"device_id": "'
+    for line in render_model(payload).splitlines():
+        start = line.find(marker)
+        if start != -1:
+            value_start = start + len(marker)
+            value_end = line.find('"', value_start)
+            if value_end != -1:
+                value = line[value_start:value_end]
+                fields = value.split(":")
+                if len(fields) == 8 and len(fields[6]) == 2:
+                    number_start = value_start + sum(
+                        len(field) + 1 for field in fields[:6])
+                    segments: list[tuple[str, int]] = []
+                    if number_start > 0:
+                        segments.append(
+                            (line[:number_start], curses.A_NORMAL))
+                    segments.append(
+                        (line[number_start:number_start + 2],
+                         curses.A_BOLD))
+                    tail = line[number_start + 2:]
+                    if tail:
+                        segments.append((tail, curses.A_NORMAL))
+                    result.append(segments)
+                    continue
+        result.append([(line, curses.A_NORMAL)])
+    return result
 
 
 class DonnyConsole:
@@ -352,13 +478,37 @@ class DonnyConsole:
                 process.kill()
                 process.wait(timeout=2)
 
+    @staticmethod
+    def _protocol_sensor_entries(payload: dict) -> list[dict]:
+        """Copy model sensor entries without the derived device_id."""
+        sensors = payload.get("sensors", [])
+        if not isinstance(sensors, list):
+            return []
+        entries = []
+        for entry in sensors:
+            if isinstance(entry, dict) and "number" in entry:
+                entries.append({
+                    "number": entry["number"],
+                    "temperature": entry.get("temperature"),
+                })
+        return entries
+
+    def _sensor_seed(self) -> list[dict]:
+        """Return a copy of the staged sensors, seeded from the last model."""
+        if "sensors" in self.pending:
+            return [dict(entry) for entry in self.pending["sensors"]]
+        model = self.model if isinstance(self.model, dict) else {}
+        return self._protocol_sensor_entries(model)
+
     def _preserved_state(self) -> dict:
         """Return model fields to restore on simulator restart."""
-        model = self.model or {}
+        model = self.model if isinstance(self.model, dict) else {}
         preserved = {}
         for key in ("power", "switch_config", "switch_run"):
             if key in model:
                 preserved[key] = model[key]
+        if "sensors" in model:
+            preserved["sensors"] = self._protocol_sensor_entries(model)
         return preserved
 
     def _prompt_hint(self) -> None:
@@ -373,8 +523,8 @@ class DonnyConsole:
         )
         if completing_first:
             return [
-                "power", "send", "switch", "no", "show", "help", "quit",
-                "exit",
+                "power", "send", "switch", "sensor", "no", "show", "help",
+                "quit", "exit",
             ]
         if parts[0] == "power":
             return ["on", "off"]
@@ -384,11 +534,35 @@ class DonnyConsole:
             ):
                 return ["config", "run"]
             return ["on", "off"]
+        if parts[0] == "sensor":
+            if len(parts) == 1 or (
+                len(parts) == 2 and not before.endswith(" ")
+            ):
+                return ["add", "remove", "set"]
+            subcommand = parts[1]
+            if subcommand not in ("remove", "set"):
+                return []
+            if len(parts) == 2 or (
+                len(parts) == 3 and not before.endswith(" ")
+            ):
+                return [
+                    entry["number"] for entry in self._sensor_seed()
+                ]
+            if subcommand == "set":
+                if len(parts) == 3 or (
+                    len(parts) == 4 and not before.endswith(" ")
+                ):
+                    return ["to"]
+                if len(parts) == 4 or (
+                    len(parts) == 5 and not before.endswith(" ")
+                ):
+                    return ["unknown"]
+            return []
         if parts[0] == "no":
             if len(parts) == 1 or (
                 len(parts) == 2 and not before.endswith(" ")
             ):
-                return ["power", "switch"]
+                return ["power", "switch", "sensors"]
             if parts[1] == "switch":
                 return ["config", "run"]
             return []
@@ -405,6 +579,55 @@ class DonnyConsole:
         if state < len(matches):
             return matches[state]
         return None
+
+    def _handle_sensor_command(self, args) -> bool:
+        """Stage one sensor edit, seeded from the current model when needed."""
+        subcommand = getattr(args, "sensor_command", None)
+        if subcommand is None:
+            self.last_message = (
+                "usage: sensor add NUMBER | sensor remove NUMBER | "
+                "sensor set NUMBER to VALUE|unknown")
+            return True
+        number = normalize_sensor_number(args.number)
+        if number is None:
+            self.last_message = f"invalid sensor number: {args.number}"
+            return True
+        sensors = self._sensor_seed()
+        if subcommand == "add":
+            if any(entry["number"] == number for entry in sensors):
+                self.last_message = f"sensor {number} is already staged"
+                return True
+            if len(sensors) >= SENSOR_CAPACITY:
+                self.last_message = (
+                    f"cannot add more than {SENSOR_CAPACITY} sensors")
+                return True
+            sensors.append({"number": number, "temperature": None})
+            self.pending["sensors"] = sensors
+            return True
+        if subcommand == "remove":
+            remaining = [
+                entry for entry in sensors if entry["number"] != number]
+            if len(remaining) == len(sensors):
+                self.last_message = f"unknown sensor: {number}"
+                return True
+            self.pending["sensors"] = remaining
+            return True
+        if subcommand == "set":
+            parsed, temperature = parse_sensor_temperature(args.value)
+            if not parsed:
+                self.last_message = f"invalid temperature: {args.value}"
+                return True
+            target = next(
+                (entry for entry in sensors if entry["number"] == number),
+                None)
+            if target is None:
+                self.last_message = f"unknown sensor: {number}"
+                return True
+            target["temperature"] = temperature
+            self.pending["sensors"] = sensors
+            return True
+        self.last_message = f"unknown sensor command: {subcommand}"
+        return True
 
     def handle_command(self, line: str) -> bool:
         """Handle one command line. Return False to exit."""
@@ -427,7 +650,7 @@ class DonnyConsole:
             return False
         if command == "help":
             self.last_message = (
-                "commands: power send switch no show help quit")
+                "commands: power send switch sensor no show help quit")
             if not self.quiet:
                 print(self.parser.format_help())
             return True
@@ -443,6 +666,8 @@ class DonnyConsole:
             key = f"switch_{args.name}"
             self.pending[key] = args.state
             return True
+        if command == "sensor":
+            return self._handle_sensor_command(args)
         if command == "no":
             target = getattr(args, "no_target", None)
             if target == "power":
@@ -450,9 +675,12 @@ class DonnyConsole:
             elif target == "switch":
                 key = f"switch_{args.name}"
                 self.pending.pop(key, None)
+            elif target == "sensors":
+                self.pending.pop("sensors", None)
             else:
                 self.last_message = (
-                    "usage: no power | no switch config | no switch run")
+                    "usage: no power | no switch config | no switch run"
+                    " | no sensors")
                 return True
             return True
 
@@ -480,8 +708,14 @@ class DonnyTUI:
         self._last_cmd = None
         self._cursor = None
 
-    def _draw_pane(self, win, title: str, lines: list[str],
-                   attributes: list[int] | None = None) -> None:
+    def _draw_pane(
+        self,
+        win,
+        title: str,
+        lines: list[str],
+        attributes: list[int] | None = None,
+        segments: list[list[tuple[str, int]]] | None = None,
+    ) -> None:
         """Draw a bordered pane with title and content lines."""
         win.erase()
         h, w = win.getmaxyx()
@@ -494,11 +728,25 @@ class DonnyTUI:
             win.addnstr(0, 2, title_text, w - 4)
         max_lines = h - 2
         max_width = max(0, w - 2)
-        for i, line in enumerate(lines[:max_lines]):
-            if attributes is None:
-                win.addnstr(1 + i, 1, line, max_width)
-            else:
-                win.addnstr(1 + i, 1, line, max_width, attributes[i])
+        if segments is not None:
+            for i, line_segments in enumerate(segments[:max_lines]):
+                column = 1
+                remaining = max_width
+                for text, attribute in line_segments:
+                    if remaining <= 0:
+                        break
+                    chunk = text[:remaining]
+                    if not chunk:
+                        continue
+                    win.addnstr(1 + i, column, chunk, remaining, attribute)
+                    column += len(chunk)
+                    remaining -= len(chunk)
+        else:
+            for i, line in enumerate(lines[:max_lines]):
+                if attributes is None:
+                    win.addnstr(1 + i, 1, line, max_width)
+                else:
+                    win.addnstr(1 + i, 1, line, max_width, attributes[i])
         win.noutrefresh()
 
     def _layout(self):
@@ -524,8 +772,9 @@ class DonnyTUI:
             self.all_dirty = False
             self._cursor = None
 
-        model_text = render_model(self.console.model) if self.console.model \
-            is not None else "(no model yet)"
+        model_payload = self.console.model
+        model_text = render_model(model_payload) if model_payload is not None \
+            else "(no model yet)"
         pending_text = json.dumps(self.console.pending, indent=2)
         console_state = self.console.console_snapshot()
 
@@ -543,7 +792,9 @@ class DonnyTUI:
         try:
             if self.model_dirty:
                 model = curses.newwin(top_h, model_w, 0, 0)
-                self._draw_pane(model, "Board", model_text.splitlines())
+                self._draw_pane(
+                    model, "Board", model_text.splitlines(),
+                    segments=render_board_segments(model_payload))
                 self._last_model = model_text
                 self.model_dirty = False
                 updated = True

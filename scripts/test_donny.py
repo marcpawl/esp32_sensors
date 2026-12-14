@@ -236,6 +236,23 @@ class CommandParserTests(unittest.TestCase):
                 args = self.parser.parse_args([name])
                 self.assertEqual(args.command, name)
 
+    def test_sensor_commands_parse(self):
+        add = self.parser.parse_args(["sensor", "add", "23"])
+        self.assertEqual(
+            (add.command, add.sensor_command, add.number),
+            ("sensor", "add", "23"))
+        remove = self.parser.parse_args(["sensor", "remove", "3"])
+        self.assertEqual(remove.sensor_command, "remove")
+        set_temperature = self.parser.parse_args(
+            ["sensor", "set", "23", "to", "21.5"])
+        self.assertEqual(set_temperature.sensor_command, "set")
+        self.assertEqual(set_temperature.number, "23")
+        self.assertEqual(set_temperature.value, "21.5")
+        with self.assertRaises(ValueError):
+            self.parser.parse_args(["sensor", "set", "23", "21.5"])
+        no = self.parser.parse_args(["no", "sensors"])
+        self.assertEqual(no.no_target, "sensors")
+
 
 class ConsoleCommandTests(unittest.TestCase):
     """Commands map to console protocol documents."""
@@ -314,6 +331,90 @@ class ConsoleCommandTests(unittest.TestCase):
         self.assertTrue(keep_running)
         self.assertTrue(out.getvalue().strip())
 
+    def test_sensor_add_stages_padded_number(self):
+        self.console.handle_command("sensor add 3")
+        self.assertEqual(
+            self.console.pending,
+            {"sensors": [{"number": "03", "temperature": None}]},
+        )
+        self.assertEqual(self.sent, [])
+
+    def test_sensor_commands_seed_from_last_model(self):
+        self.console.model = {
+            "sensors": [
+                {"number": "23",
+                 "device_id": "28:00:00:00:00:00:23:DF",
+                 "temperature": 21.5},
+            ],
+        }
+        self.console.handle_command("sensor add 3")
+        self.assertEqual(
+            self.console.pending,
+            {"sensors": [
+                {"number": "23", "temperature": 21.5},
+                {"number": "03", "temperature": None},
+            ]},
+        )
+
+    def test_sensor_set_accepts_decimal_and_unknown(self):
+        self.console.handle_command("sensor add 23")
+        self.console.handle_command("sensor set 23 to 21.5")
+        self.assertEqual(
+            self.console.pending,
+            {"sensors": [{"number": "23", "temperature": 21.5}]})
+        self.console.handle_command("sensor set 23 to unknown")
+        self.assertEqual(
+            self.console.pending,
+            {"sensors": [{"number": "23", "temperature": None}]})
+        self.console.handle_command("sensor set 23 to -5.25")
+        self.assertEqual(
+            self.console.pending,
+            {"sensors": [{"number": "23", "temperature": -5.25}]})
+
+    def test_no_sensors_removes_pending_field(self):
+        self.console.handle_command("sensor add 23")
+        self.console.handle_command("no sensors")
+        self.assertEqual(self.console.pending, {})
+
+    def test_sensor_commands_reject_invalid_input_without_changes(self):
+        self.console.handle_command("power on")
+        self.console.handle_command("sensor add 3")
+        before = json.loads(json.dumps(self.console.pending))
+        invalid = [
+            "sensor add zz",
+            "sensor add 123",
+            "sensor add 03",
+            "sensor remove 99",
+            "sensor remove zz",
+            "sensor set 03 to hot",
+            "sensor set 03 to 327.68",
+            "sensor set 03 to 21.500",
+            "sensor set 03 to 1e2",
+            "sensor set 99 to 21.5",
+        ]
+        for command in invalid:
+            with self.subTest(command=command):
+                self.console.last_message = None
+                self.assertTrue(self.console.handle_command(command))
+                self.assertIsNotNone(self.console.last_message)
+                self.assertEqual(self.console.pending, before)
+
+        self.console.handle_command("sensor add 10")
+        self.console.handle_command("sensor add 11")
+        before_fourth = json.loads(json.dumps(self.console.pending))
+        self.console.handle_command("sensor add 12")
+        self.assertIsNotNone(self.console.last_message)
+        self.assertEqual(self.console.pending, before_fourth)
+
+    def test_send_transmits_sensors_without_device_id(self):
+        self.console.handle_command("sensor add 3")
+        self.console.handle_command("sensor set 3 to 21.5")
+        self.console.handle_command("send")
+        self.assertEqual(
+            self.sent,
+            [{"sensors": [{"number": "03", "temperature": 21.5}]}],
+        )
+
 
 class CompleterTests(unittest.TestCase):
     """Tab completion offers commands and power states."""
@@ -342,6 +443,35 @@ class CompleterTests(unittest.TestCase):
         self.assertEqual(["off"], self._complete("power of", "of"))
         self.assertCountEqual(["on", "off"], self._complete("power o", "o"))
         self.assertCountEqual(["on", "off"], self._complete("power ", ""))
+
+    def test_complete_sensor_subcommands_and_arguments(self):
+        self.assertIn("sensor", self._complete("sen", "sen"))
+        self.assertCountEqual(
+            ["add", "remove", "set"], self._complete("sensor ", ""))
+        self.assertEqual(["add"], self._complete("sensor a", "a"))
+        self.assertCountEqual(
+            ["power", "switch", "sensors"],
+            self._complete("no ", ""))
+        self.assertEqual(
+            ["sensors"], self._complete("no sen", "sen"))
+
+    def test_complete_sensor_numbers_and_to(self):
+        self.console.model = {
+            "sensors": [
+                {"number": "23", "temperature": 21.5},
+                {"number": "03", "temperature": None},
+            ],
+        }
+        self.assertCountEqual(
+            ["23", "03"], self._complete("sensor remove ", ""))
+        self.assertEqual(
+            ["23"], self._complete("sensor set 2", "2"))
+        self.assertEqual(
+            ["to"], self._complete("sensor set 23 ", ""))
+        self.assertEqual(
+            ["unknown"], self._complete("sensor set 23 to ", ""))
+        self.assertEqual(
+            ["unknown"], self._complete("sensor set 23 to u", "u"))
 
 
 class ModelParsingTests(unittest.TestCase):
@@ -379,6 +509,39 @@ class ModelParsingTests(unittest.TestCase):
         self.assertIsNone(console.model)
         self.assertIn("invalid MODEL payload", out.getvalue())
 
+    def test_render_model_places_sensors_after_leds(self):
+        payload = {
+            "sensors": [],
+            "led_green": "off",
+            "led_red": "off",
+            "power": "on",
+        }
+        rendered = donny.render_model(payload)
+        self.assertLess(
+            rendered.index('"led_green"'), rendered.index('"sensors"'))
+        self.assertLess(
+            rendered.index('"led_red"'), rendered.index('"sensors"'))
+
+    def test_board_segments_bold_only_device_id_number(self):
+        payload = {
+            "power": "off",
+            "led_red": "off",
+            "led_green": "off",
+            "sensors": [
+                {"number": "23",
+                 "device_id": "28:00:00:00:00:00:23:DF",
+                 "temperature": 21.5},
+            ],
+        }
+        segments = donny.render_board_segments(payload)
+        text = "\n".join(
+            "".join(part for part, _ in line) for line in segments)
+        self.assertEqual(text, donny.render_model(payload))
+        bold = [
+            part for line in segments for part, attribute in line
+            if attribute == donny.curses.A_BOLD]
+        self.assertEqual(bold, ["23"])
+
 
 class SendTests(unittest.TestCase):
     """Documents are sent as single JSON lines."""
@@ -413,6 +576,32 @@ class SendTests(unittest.TestCase):
         console.process = process
         console.send({"switch_run": "on"})
         self.assertEqual(console.console_snapshot(), ())
+
+    def test_preserved_state_copies_sensors_without_device_id(self):
+        console = donny.DonnyConsole(Path("/tmp/donny.elf"))
+        console.model = {
+            "power": "on",
+            "switch_config": "off",
+            "sensors": [
+                {"number": "23",
+                 "device_id": "28:00:00:00:00:00:23:DF",
+                 "temperature": 21.5},
+                {"number": "03",
+                 "device_id": "28:00:00:00:00:00:03:FC",
+                 "temperature": None},
+            ],
+        }
+        self.assertEqual(
+            console._preserved_state(),
+            {
+                "power": "on",
+                "switch_config": "off",
+                "sensors": [
+                    {"number": "23", "temperature": 21.5},
+                    {"number": "03", "temperature": None},
+                ],
+            },
+        )
 
 
 class ConsoleTranscriptTests(unittest.TestCase):
@@ -525,6 +714,43 @@ class TUILayoutTests(unittest.TestCase):
         self.assertEqual(content["received from simulator"],
                          donny.curses.A_NORMAL)
         self.assertEqual(content['{"power":"on"}'], donny.curses.A_REVERSE)
+
+    def test_board_pane_bolds_device_id_number_field(self):
+        self.stdscr.getmaxyx.return_value = (30, 200)
+        self.tui.console.model = {
+            "power": "off",
+            "switch_config": "off",
+            "switch_run": "off",
+            "led_red": "off",
+            "led_green": "off",
+            "sensors": [
+                {"number": "23",
+                 "device_id": "28:00:00:00:00:00:23:DF",
+                 "temperature": 21.5},
+                {"number": "03",
+                 "device_id": "28:00:00:00:00:00:03:FC",
+                 "temperature": None},
+            ],
+        }
+        self.tui._draw(force=True)
+        board_window = self.windows[0][4]
+        bold_texts = []
+        unexpected = []
+        for call in board_window.addnstr.call_args_list:
+            if call.args[0] == 0:
+                continue
+            attribute = call.args[4] if len(call.args) > 4 else None
+            if attribute == donny.curses.A_BOLD:
+                bold_texts.append(call.args[2])
+            elif attribute not in (None, donny.curses.A_NORMAL):
+                unexpected.append(attribute)
+        self.assertEqual(bold_texts, ["23", "03"])
+        self.assertEqual(unexpected, [])
+        for _, _, _, _, window in self.windows[1:]:
+            for call in window.addnstr.call_args_list:
+                if len(call.args) > 4:
+                    self.assertNotEqual(
+                        call.args[4], donny.curses.A_BOLD)
 
 
 if __name__ == "__main__":

@@ -272,6 +272,11 @@ struct JsonValue {
     return ParseStatus::kFailed;
 }
 
+[[nodiscard]] constexpr bool is_digit(char value) noexcept
+{
+    return value >= '0' && value <= '9';
+}
+
 [[nodiscard]] constexpr ParseStatus to_switch_field(const JsonValue& value,
                                                     SwitchField& field) noexcept
 {
@@ -292,6 +297,204 @@ struct JsonValue {
     field.presence = Presence::kPresent;
     field.value = parsed;
     return ParseStatus::kSucceeded;
+}
+
+[[nodiscard]] constexpr ParseStatus parse_hex_number(std::string_view text,
+                                                     std::uint8_t& out) noexcept
+{
+    if (text.empty() || text.size() > 2) {
+        return ParseStatus::kFailed;
+    }
+    std::uint8_t value = 0;
+    for (const char character : text) {
+        std::uint8_t digit = 0;
+        if (character >= '0' && character <= '9') {
+            digit = static_cast<std::uint8_t>(character - '0');
+        } else if (character >= 'a' && character <= 'f') {
+            digit = static_cast<std::uint8_t>(character - 'a' + 10);
+        } else if (character >= 'A' && character <= 'F') {
+            digit = static_cast<std::uint8_t>(character - 'A' + 10);
+        } else {
+            return ParseStatus::kFailed;
+        }
+        value = static_cast<std::uint8_t>(value * 16U + digit);
+    }
+    out = value;
+    return ParseStatus::kSucceeded;
+}
+
+[[nodiscard]] ParseStatus parse_sensor_temperature(
+    std::string_view text, std::size_t& pos,
+    std::optional<std::int16_t>& out) noexcept
+{
+    skip_space(text, pos);
+    if (text.compare(pos, 4, "null") == 0) {
+        pos += 4;
+        out = std::nullopt;
+        return ParseStatus::kSucceeded;
+    }
+    const bool negative = pos < text.size() && text[pos] == '-';
+    if (negative) {
+        ++pos;
+    }
+    if (pos >= text.size() || !is_digit(text[pos])) {
+        return ParseStatus::kFailed;
+    }
+    std::uint32_t whole = 0;
+    if (text[pos] == '0') {
+        ++pos;
+    } else {
+        while (pos < text.size() && is_digit(text[pos])) {
+            whole = whole * 10U + static_cast<std::uint32_t>(text[pos] - '0');
+            if (whole > 327U) {
+                return ParseStatus::kFailed;
+            }
+            ++pos;
+        }
+    }
+    std::uint32_t fraction = 0;
+    std::size_t fraction_digits = 0;
+    if (pos < text.size() && text[pos] == '.') {
+        ++pos;
+        if (pos >= text.size() || !is_digit(text[pos])) {
+            return ParseStatus::kFailed;
+        }
+        while (pos < text.size() && is_digit(text[pos])) {
+            ++fraction_digits;
+            if (fraction_digits > 2) {
+                return ParseStatus::kFailed;
+            }
+            fraction =
+                fraction * 10U + static_cast<std::uint32_t>(text[pos] - '0');
+            ++pos;
+        }
+    }
+    if (pos < text.size() && (text[pos] == 'e' || text[pos] == 'E')) {
+        return ParseStatus::kFailed;
+    }
+    if (fraction_digits == 1) {
+        fraction *= 10U;
+    }
+    const std::int32_t centi =
+        static_cast<std::int32_t>(whole * 100U + fraction);
+    const std::int32_t signed_centi = negative ? -centi : centi;
+    if (signed_centi < -32768 || signed_centi > 32767) {
+        return ParseStatus::kFailed;
+    }
+    out = static_cast<std::int16_t>(signed_centi);
+    return ParseStatus::kSucceeded;
+}
+
+[[nodiscard]] ParseStatus parse_sensors(std::string_view text,
+                                        SensorFields& fields) noexcept
+{
+    fields.entries.clear();
+    std::size_t pos = 0;
+    skip_space(text, pos);
+    if (pos >= text.size() || text[pos] != '[') {
+        return ParseStatus::kFailed;
+    }
+    ++pos;
+    skip_space(text, pos);
+    if (pos < text.size() && text[pos] == ']') {
+        ++pos;
+        skip_space(text, pos);
+        return pos == text.size() ? ParseStatus::kSucceeded
+                                  : ParseStatus::kFailed;
+    }
+    while (pos < text.size()) {
+        skip_space(text, pos);
+        if (pos >= text.size() || text[pos] != '{') {
+            return ParseStatus::kFailed;
+        }
+        ++pos;
+        SensorEntry entry;
+        bool has_number = false;
+        bool has_temperature = false;
+        skip_space(text, pos);
+        if (pos < text.size() && text[pos] == '}') {
+            return ParseStatus::kFailed;
+        }
+        while (true) {
+            skip_space(text, pos);
+            std::string_view key;
+            if (parse_string(text, pos, key) != ParseStatus::kSucceeded) {
+                return ParseStatus::kFailed;
+            }
+            skip_space(text, pos);
+            if (pos >= text.size() || text[pos] != ':') {
+                return ParseStatus::kFailed;
+            }
+            ++pos;
+            if (key == "number") {
+                if (has_number) {
+                    return ParseStatus::kFailed;
+                }
+                skip_space(text, pos);
+                std::string_view number_text;
+                if (parse_string(text, pos, number_text) !=
+                    ParseStatus::kSucceeded) {
+                    return ParseStatus::kFailed;
+                }
+                if (parse_hex_number(number_text, entry.number) !=
+                    ParseStatus::kSucceeded) {
+                    return ParseStatus::kFailed;
+                }
+                has_number = true;
+            } else if (key == "temperature") {
+                if (has_temperature) {
+                    return ParseStatus::kFailed;
+                }
+                if (parse_sensor_temperature(text, pos,
+                                             entry.temperature_centi) !=
+                    ParseStatus::kSucceeded) {
+                    return ParseStatus::kFailed;
+                }
+                has_temperature = true;
+            } else {
+                return ParseStatus::kFailed;
+            }
+            skip_space(text, pos);
+            if (pos >= text.size()) {
+                return ParseStatus::kFailed;
+            }
+            if (text[pos] == ',') {
+                ++pos;
+                continue;
+            }
+            if (text[pos] == '}') {
+                ++pos;
+                break;
+            }
+            return ParseStatus::kFailed;
+        }
+        if (!has_number || !has_temperature) {
+            return ParseStatus::kFailed;
+        }
+        for (const SensorEntry& existing : fields.entries) {
+            if (existing.number == entry.number) {
+                return ParseStatus::kFailed;
+            }
+        }
+        if (!fields.entries.try_push_back(entry)) {
+            return ParseStatus::kFailed;
+        }
+        skip_space(text, pos);
+        if (pos >= text.size()) {
+            return ParseStatus::kFailed;
+        }
+        if (text[pos] == ',') {
+            ++pos;
+            continue;
+        }
+        if (text[pos] == ']') {
+            ++pos;
+            break;
+        }
+        return ParseStatus::kFailed;
+    }
+    skip_space(text, pos);
+    return pos == text.size() ? ParseStatus::kSucceeded : ParseStatus::kFailed;
 }
 
 }  // namespace
@@ -337,6 +540,7 @@ ParsedLine parse_line(std::string_view line) noexcept
             }
             ++pos;
 
+            const std::size_t value_start = pos;
             JsonValue value;
             if (parse_value(line, pos, value, 0) != ParseStatus::kSucceeded) {
                 parsed.error = ParseError::kMalformedJson;
@@ -356,6 +560,10 @@ ParsedLine parse_line(std::string_view line) noexcept
                 static_cast<void>(to_switch_field(value, parsed.fields.config));
             } else if (key == "switch_run") {
                 static_cast<void>(to_switch_field(value, parsed.fields.run));
+            } else if (key == "sensors") {
+                parsed.sensors.presence = Presence::kPresent;
+                parsed.sensors_text =
+                    line.substr(value_start, pos - value_start);
             }
 
             skip_space(line, pos);
@@ -380,6 +588,14 @@ ParsedLine parse_line(std::string_view line) noexcept
     skip_space(line, pos);
     if (pos != line.size()) {
         parsed.error = ParseError::kMalformedJson;
+    }
+    if (parsed.error != ParseError::kMalformedJson &&
+        parsed.sensors.presence == Presence::kPresent) {
+        if (parse_sensors(parsed.sensors_text, parsed.sensors) !=
+                ParseStatus::kSucceeded &&
+            parsed.error == ParseError::kNone) {
+            parsed.error = ParseError::kInvalidSensors;
+        }
     }
     return parsed;
 }

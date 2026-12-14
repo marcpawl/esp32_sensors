@@ -24,7 +24,8 @@ ConsoleResponse apply_line(std::string_view line,
             RebootRequest::kNo};
     }
 
-    const RebootRequest reboot = detail::apply_fields(parsed.fields, board);
+    const RebootRequest reboot =
+        detail::apply_fields(parsed.fields, parsed.sensors, board);
     return ConsoleResponse{detail::snapshot_document(board), reboot};
 }
 
