@@ -10,6 +10,8 @@
 
 #include <array>
 
+#include <algorithm>
+#include <cassert>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -51,6 +53,26 @@ concept DelayLike = requires(Delay& delay) {
     return crc;
 }
 
+// Receives one notification per scan attempt: the 1-based attempt
+// number, the configured maximum, and that attempt's readings. The
+// wrapper logs from it; host tests record with a fake. Keeping the
+// logger injected leaves this header free of logging dependencies.
+template<typename Logger>
+concept AttemptLoggerLike =
+    requires(Logger& logger, std::uint32_t attempt, std::uint32_t max_attempts,
+             Ds18b20Readings const& readings) {
+        {
+            logger(attempt, max_attempts, readings)
+        } noexcept -> std::same_as<void>;
+    };
+
+struct NullAttemptLogger {
+    void operator()(std::uint32_t, std::uint32_t,
+                    Ds18b20Readings const&) const noexcept
+    {
+    }
+};
+
 template<LineLike Line, DelayLike Delay>
 class Ds18b20Protocol {
   public:
@@ -59,30 +81,31 @@ class Ds18b20Protocol {
     {
     }
 
-    // Discovers the DS18B20s, converts once for the whole bus, and reads each
-    // scratchpad. An empty bus returns nothing and does neither of the latter.
-    [[nodiscard]] Ds18b20Readings read() noexcept
+    // Scans under `options`, notifying `logger` after every attempt.
+    // An empty bus returns after the first attempt; otherwise the
+    // whole scan repeats while any found device gave no
+    // temperature, and the last attempt's readings are returned.
+    template<AttemptLoggerLike Logger>
+    [[nodiscard]] Ds18b20Readings read(Ds18b20ReadOptions options,
+                                       Logger& logger) noexcept
     {
+        assert(options.max_attempts >= 1);
         Ds18b20Readings readings;
-        discover(readings);
-        if (readings.empty()) {
-            return readings;
-        }
-
-        if (!line_.reset()) {
-            // Presence vanished between discovery and conversion: report the
-            // IDs with empty temperatures instead of waiting for a conversion
-            // no device accepted.
-            return readings;
-        }
-        write_byte(kSkipRom);
-        write_byte(kConvertT);
-        delay_.delay_ms(kConversionDelayMs);
-
-        for (std::size_t i = 0; i < readings.size(); ++i) {
-            readings[i].temperature_ = read_scratchpad(readings[i].device_id_);
+        for (std::uint32_t attempt = 1; attempt <= options.max_attempts;
+             ++attempt) {
+            readings = scan_once(options.conversion_delay_ms);
+            logger(attempt, options.max_attempts, readings);
+            if (readings.empty() || all_readable(readings)) {
+                return readings;
+            }
         }
         return readings;
+    }
+
+    [[nodiscard]] Ds18b20Readings read(Ds18b20ReadOptions options) noexcept
+    {
+        NullAttemptLogger logger;
+        return read(options, logger);
     }
 
   private:
@@ -92,8 +115,44 @@ class Ds18b20Protocol {
     static constexpr std::uint8_t kConvertT = 0x44;
     static constexpr std::uint8_t kReadScratchpad = 0xBE;
     static constexpr std::uint8_t kFamilyDs18b20 = 0x28;
-    static constexpr std::uint32_t kConversionDelayMs = 750;
     static constexpr std::size_t kDeviceIdBytes = 8;
+
+    [[nodiscard]] static bool all_readable(
+        Ds18b20Readings const& readings) noexcept
+    {
+        return std::ranges::all_of(readings,
+                                   [](TemperatureSensorReading const& reading) {
+                                       return reading.temperature_.has_value();
+                                   });
+    }
+
+    // One scan: discovers the DS18B20s, converts once for the whole
+    // bus, waits `conversion_delay_ms`, and reads each scratchpad.
+    // An empty bus skips the conversion and the wait.
+    [[nodiscard]] Ds18b20Readings scan_once(
+        std::uint32_t conversion_delay_ms) noexcept
+    {
+        Ds18b20Readings readings;
+        discover(readings);
+        if (readings.empty()) {
+            return readings;
+        }
+
+        if (!line_.reset()) {
+            // Presence vanished between discovery and conversion: the
+            // readings keep the presence-lost error discovery seeded,
+            // instead of waiting for a conversion no device accepted.
+            return readings;
+        }
+        write_byte(kSkipRom);
+        write_byte(kConvertT);
+        delay_.delay_ms(conversion_delay_ms);
+
+        for (std::size_t i = 0; i < readings.size(); ++i) {
+            readings[i].temperature_ = read_scratchpad(readings[i].device_id_);
+        }
+        return readings;
+    }
 
     void write_byte(std::uint8_t value) noexcept
     {

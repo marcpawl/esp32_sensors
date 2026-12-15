@@ -118,7 +118,7 @@ time, stopping for review after each.
     three errors plus the success value, and the logic host
     suites still pass.
 
-- [ ] **Bucket 2: options struct and retry in `read()`**
+- [x] **Bucket 2: options struct and retry in `read()`**
   - In `ds18b20.hpp`: add
     `struct Ds18b20ReadOptions` with default member
     initialisers:

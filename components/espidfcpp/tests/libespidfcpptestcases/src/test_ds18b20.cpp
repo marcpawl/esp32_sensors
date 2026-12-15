@@ -27,6 +27,7 @@ namespace {
 
 using thermo::espidfcpp::Ds18b20;
 using thermo::espidfcpp::Ds18b20Readings;
+using thermo::espidfcpp::Ds18b20ReadOptions;
 using thermo::espidfcpp::Gpio;
 using thermo::espidfcpp::OnewireDeviceId;
 using thermo::espidfcpp::TemperatureReadError;
@@ -85,6 +86,9 @@ struct FakeDevice {
     OnewireDeviceId rom{};
     std::int16_t raw = 0;
     bool scratchpad_crc_valid = true;
+    // The next N scratchpad serves flip the CRC byte regardless of
+    // `scratchpad_crc_valid`, modelling a transient corruption.
+    std::size_t bad_crc_reads = 0;
     bool converted = false;
 };
 
@@ -139,10 +143,13 @@ class FakeLine {
         skip_rom_ = false;
 
         ++resets_;
-        const bool dropped =
-            (drop_after_passes_ != kNoDrop &&
-             search_passes_ >= drop_after_passes_) ||
-            (drop_after_resets_ != kNoDrop && resets_ > drop_after_resets_);
+        bool dropped = drop_after_passes_ != kNoDrop &&
+                       search_passes_ >= drop_after_passes_;
+        if (drop_after_resets_ != kNoDrop && resets_ > drop_after_resets_) {
+            // One-shot: the device is back for the next attempt.
+            dropped = true;
+            drop_after_resets_ = kNoDrop;
+        }
         has_presence_ = !dropped && size_ != 0;
         return has_presence_;
     }
@@ -303,9 +310,9 @@ class FakeLine {
     }
 
     [[nodiscard]] std::array<std::uint8_t, 9> scratchpad_for(
-        std::size_t device) const noexcept
+        std::size_t device) noexcept
     {
-        const FakeDevice& fake = devices_[device];
+        FakeDevice& fake = devices_[device];
         const std::int16_t raw = fake.converted ? fake.raw : kPowerOnRaw;
 
         std::array<std::uint8_t, 9> scratchpad = {};
@@ -314,7 +321,12 @@ class FakeLine {
         scratchpad[2] = 0x1F;
         scratchpad[3] = 0xFF;
         scratchpad[8] = thermo::espidfcpp::detail::crc8(scratchpad.data(), 8);
-        if (!fake.scratchpad_crc_valid) {
+        const bool bad_crc =
+            !fake.scratchpad_crc_valid || fake.bad_crc_reads > 0;
+        if (fake.bad_crc_reads > 0) {
+            --fake.bad_crc_reads;
+        }
+        if (bad_crc) {
             scratchpad[8] = static_cast<std::uint8_t>(scratchpad[8] ^ 0xFFU);
         }
         return scratchpad;
@@ -353,6 +365,7 @@ class FakeDelay {
     {
         ++calls_;
         last_ms_ = milliseconds;
+        total_ms_ += milliseconds;
         if (milliseconds >= kConversionWaitMs) {
             line_.complete_conversion();
         }
@@ -362,16 +375,61 @@ class FakeDelay {
 
     [[nodiscard]] std::uint32_t last_ms() const noexcept { return last_ms_; }
 
+    [[nodiscard]] std::uint32_t total_ms() const noexcept { return total_ms_; }
+
   private:
     FakeLine& line_;
     std::size_t calls_ = 0;
     std::uint32_t last_ms_ = 0;
+    std::uint32_t total_ms_ = 0;
+};
+
+struct RecordedAttempt {
+    std::uint32_t attempt = 0;
+    std::uint32_t max_attempts = 0;
+    std::size_t found = 0;
+    std::size_t readable = 0;
+};
+
+class RecordingLogger {
+  public:
+    void operator()(std::uint32_t attempt, std::uint32_t max_attempts,
+                    const Ds18b20Readings& readings) noexcept
+    {
+        std::size_t readable = 0;
+        for (const auto& reading : readings) {
+            if (reading.temperature_.has_value()) {
+                ++readable;
+            }
+        }
+        entries_[count_++] = {attempt, max_attempts, readings.size(), readable};
+    }
+
+    [[nodiscard]] std::size_t count() const noexcept { return count_; }
+
+    [[nodiscard]] const RecordedAttempt& operator[](
+        std::size_t index) const noexcept
+    {
+        return entries_[index];
+    }
+
+  private:
+    std::array<RecordedAttempt, 8> entries_{};
+    std::size_t count_ = 0;
 };
 
 Ds18b20Readings run_protocol(FakeLine& line, FakeDelay& delay) noexcept
 {
     Ds18b20Protocol<FakeLine, FakeDelay> protocol{line, delay};
-    return protocol.read();
+    return protocol.read(Ds18b20ReadOptions{});
+}
+
+Ds18b20Readings run_protocol(FakeLine& line, FakeDelay& delay,
+                             Ds18b20ReadOptions options,
+                             RecordingLogger& logger) noexcept
+{
+    Ds18b20Protocol<FakeLine, FakeDelay> protocol{line, delay};
+    return protocol.read(options, logger);
 }
 
 void expect_reading(const Ds18b20Readings& readings, std::size_t index,
@@ -422,12 +480,17 @@ TEST_CASE("espidfcpp Ds18b20 protocol: empty bus does no conversion",
 {
     FakeLine line;
     FakeDelay delay{line};
+    RecordingLogger logger;
 
-    const Ds18b20Readings readings = run_protocol(line, delay);
+    const Ds18b20Readings readings =
+        run_protocol(line, delay, Ds18b20ReadOptions{}, logger);
 
     TEST_ASSERT_TRUE(readings.empty());
     TEST_ASSERT_EQUAL_UINT32(0U, line.conversions());
     TEST_ASSERT_EQUAL_UINT32(0U, delay.calls());
+    // An empty bus is not retried.
+    TEST_ASSERT_EQUAL_UINT32(1U, logger.count());
+    TEST_ASSERT_EQUAL_UINT32(3U, logger[0].max_attempts);
 }
 
 TEST_CASE("espidfcpp Ds18b20 protocol: one device is read after one wait",
@@ -504,49 +567,116 @@ TEST_CASE("espidfcpp Ds18b20 protocol: bad scratchpad CRC is per device",
 {
     FakeLine line;
     FakeDelay delay{line};
+    RecordingLogger logger;
     line.add({kRomA, 400, true});
     line.add({kRomB, 416, false});
 
-    const Ds18b20Readings readings = run_protocol(line, delay);
+    const Ds18b20Readings readings =
+        run_protocol(line, delay, Ds18b20ReadOptions{}, logger);
 
     TEST_ASSERT_EQUAL_UINT32(2U, readings.size());
     expect_reading(readings, 0, kRomA, 2500);
     expect_reading_error(readings, 1, kRomB,
                          TemperatureReadError::kScratchpadBadCrc);
+    // Persistent fault: the default 3 attempts all ran.
+    TEST_ASSERT_EQUAL_UINT32(3U, line.conversions());
+    TEST_ASSERT_EQUAL_UINT32(3U, delay.calls());
+    TEST_ASSERT_EQUAL_UINT32(2250U, delay.total_ms());
+    TEST_ASSERT_EQUAL_UINT32(3U, logger.count());
+    TEST_ASSERT_EQUAL_UINT32(1U, logger[2].readable);
 }
 
-TEST_CASE("espidfcpp Ds18b20 protocol: lost presence skips conversion",
+TEST_CASE("espidfcpp Ds18b20 protocol: lost presence retries then ends empty",
           "[espidfcpp_ds18b20]")
 {
     FakeLine line;
     FakeDelay delay{line};
+    RecordingLogger logger;
     line.add({kRomA, 400, true});
     line.drop_presence_after_search_passes(1);
 
-    const Ds18b20Readings readings = run_protocol(line, delay);
+    const Ds18b20Readings readings =
+        run_protocol(line, delay, Ds18b20ReadOptions{}, logger);
 
-    TEST_ASSERT_EQUAL_UINT32(1U, readings.size());
-    expect_reading_error(readings, 0, kRomA,
-                         TemperatureReadError::kNoPresenceBeforeConversion);
+    // Attempt 1 found the device but lost presence before the
+    // conversion; the retry's search found nothing, and an empty
+    // scan ends the retry loop with that empty result.
+    TEST_ASSERT_EQUAL_UINT32(0U, readings.size());
     TEST_ASSERT_EQUAL_UINT32(0U, line.conversions());
     TEST_ASSERT_EQUAL_UINT32(0U, delay.calls());
+    TEST_ASSERT_EQUAL_UINT32(2U, logger.count());
+    TEST_ASSERT_EQUAL_UINT32(1U, logger[0].found);
+    TEST_ASSERT_EQUAL_UINT32(0U, logger[0].readable);
+    TEST_ASSERT_EQUAL_UINT32(0U, logger[1].found);
 }
 
-TEST_CASE("espidfcpp Ds18b20 protocol: lost scratchpad response is reported",
+TEST_CASE("espidfcpp Ds18b20 protocol: transient scratchpad loss recovers",
           "[espidfcpp_ds18b20]")
 {
     FakeLine line;
     FakeDelay delay{line};
+    RecordingLogger logger;
     line.add({kRomA, 400, true});
-    // Resets: search (1), conversion (2), scratchpad (3, dropped).
+    // Resets: search (1), conversion (2), scratchpad (3, dropped
+    // once). Attempt 1 therefore reports no response for the
+    // device; attempt 2 reads it.
     line.drop_presence_after_resets(2);
 
-    const Ds18b20Readings readings = run_protocol(line, delay);
+    const Ds18b20Readings readings =
+        run_protocol(line, delay, Ds18b20ReadOptions{}, logger);
 
     TEST_ASSERT_EQUAL_UINT32(1U, readings.size());
-    expect_reading_error(readings, 0, kRomA,
-                         TemperatureReadError::kScratchpadNoResponse);
-    TEST_ASSERT_EQUAL_UINT32(1U, line.conversions());
+    expect_reading(readings, 0, kRomA, 2500);
+    TEST_ASSERT_EQUAL_UINT32(2U, line.conversions());
+    TEST_ASSERT_EQUAL_UINT32(2U, logger.count());
+    TEST_ASSERT_EQUAL_UINT32(0U, logger[0].readable);
+    TEST_ASSERT_EQUAL_UINT32(1U, logger[1].readable);
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: transient CRC recovers on retry",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+    RecordingLogger logger;
+    line.add({kRomA, 400, true});
+    line.add(FakeDevice{kRomB, 416, true, 1, false});
+
+    const Ds18b20Readings readings =
+        run_protocol(line, delay, Ds18b20ReadOptions{}, logger);
+
+    TEST_ASSERT_EQUAL_UINT32(2U, readings.size());
+    expect_reading(readings, 0, kRomA, 2500);
+    expect_reading(readings, 1, kRomB, 2600);
+    TEST_ASSERT_EQUAL_UINT32(2U, line.conversions());
+    TEST_ASSERT_EQUAL_UINT32(2U, logger.count());
+    TEST_ASSERT_EQUAL_UINT32(1U, logger[0].readable);
+    TEST_ASSERT_EQUAL_UINT32(2U, logger[1].readable);
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: read options defaults and overrides",
+          "[espidfcpp_ds18b20]")
+{
+    const Ds18b20ReadOptions defaults;
+    TEST_ASSERT_EQUAL_UINT32(3U, defaults.max_attempts);
+    TEST_ASSERT_EQUAL_UINT32(750U, defaults.conversion_delay_ms);
+
+    FakeLine line;
+    FakeDelay delay{line};
+    RecordingLogger logger;
+    line.add({kRomB, 416, false});
+
+    const Ds18b20Readings readings =
+        run_protocol(line, delay, Ds18b20ReadOptions{2U, 800U}, logger);
+
+    TEST_ASSERT_EQUAL_UINT32(1U, readings.size());
+    expect_reading_error(readings, 0, kRomB,
+                         TemperatureReadError::kScratchpadBadCrc);
+    TEST_ASSERT_EQUAL_UINT32(2U, logger.count());
+    TEST_ASSERT_EQUAL_UINT32(2U, logger[1].max_attempts);
+    TEST_ASSERT_EQUAL_UINT32(2U, delay.calls());
+    TEST_ASSERT_EQUAL_UINT32(800U, delay.last_ms());
+    TEST_ASSERT_EQUAL_UINT32(1600U, delay.total_ms());
 }
 
 TEST_CASE("espidfcpp Ds18b20 protocol: negative raw truncates toward zero",
