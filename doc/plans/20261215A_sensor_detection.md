@@ -175,7 +175,7 @@ and stop for review.
   from the supplied readings renders `✗ Not detected` with its name
   input unchanged.
 
-- [ ] **Bucket 3 — Fresh scan on page load (web wiring).**
+- [x] **Bucket 3 — Fresh scan on page load (web wiring).**
   In `components/logic/liblogic/include/logic/web/configuration_web.hpp`,
   `components/logic/liblogic/src/web/configuration_web.cpp`, and
   `components/logic/liblogic/src/application.cpp`:

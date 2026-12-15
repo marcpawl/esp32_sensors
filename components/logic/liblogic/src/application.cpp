@@ -164,7 +164,7 @@ void Application::initialize_state() noexcept
     // Registers the page, config, script, and connectivity-test routes; the
     // object must outlive the server.
     web::ConfigurationWeb configuration_web(http_server_, configuration_data_,
-                                            wifi_radio_);
+                                            wifi_radio_, board_.sensors());
 
     // Shared by the post-start checkpoint and the loop: the gesture acted
     // only after the page and server exist, so tear them down before the

@@ -11,6 +11,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include "espidfcpp/ds18b20.hpp"
 #include "espidfcpp/handle.hpp"
 #include "espidfcpp/http_client.hpp"
 #include "espidfcpp/http_server.hpp"
@@ -37,10 +38,14 @@ using ConfigurationServer =
 class ConfigurationWeb {
   public:
     // Registers the routes on `server`, which must be stopped, and binds them
-    // to `data` and `radio`. The root route is a catch-all prefix, so it is
-    // registered last.
+    // to `data`, `radio`, and `sensors`. The root route is a catch-all
+    // prefix, so it is registered last. `sensors` is the board's 1-Wire bus,
+    // scanned on each page load; the board outlives this object in Configure
+    // mode, and the HTTP server's one-request-at-a-time handling serializes
+    // the scans (the bus driver is not thread-safe).
     ConfigurationWeb(ConfigurationServer& server, ConfigurationData& data,
-                     espidfcpp::WifiRadio& radio) noexcept;
+                     espidfcpp::WifiRadio& radio,
+                     espidfcpp::Ds18b20& sensors) noexcept;
     ConfigurationWeb(ConfigurationWeb const&) = delete;
     ConfigurationWeb(ConfigurationWeb&&) = delete;
     ~ConfigurationWeb() noexcept;
@@ -80,9 +85,16 @@ class ConfigurationWeb {
     // Chip-only: advances a running test until it finishes.
     static void test_task_entry(void* arg) noexcept;
 
+    // Scans the 1-Wire bus, merges the result into the saved sensor
+    // mappings exactly as the boot scan does, and persists the
+    // mappings when they changed. Returns the scan so the caller can
+    // render statuses and temperatures from the same readings.
+    [[nodiscard]] espidfcpp::Ds18b20Readings scan_and_merge_sensors() noexcept;
+
     static ConfigurationWeb* active_;
 
     ConfigurationData& data_;
+    espidfcpp::Ds18b20& sensors_;
     espidfcpp::NtpClient ntp_client_{};
     espidfcpp::HttpClient http_client_{};
     OperationalDataLock operational_data_{};
