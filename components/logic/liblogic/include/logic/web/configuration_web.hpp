@@ -112,6 +112,11 @@ class ConfigurationWeb {
     bool reboot_requested_ = false;
     // Counts full page renders (form and saved) over this object's
     // lifetime, so each served page can be identified in the log.
+    // A plain counter suffices: the HTTP server handles requests
+    // one at a time on its single task, serialising every handler.
+    // If dispatch ever parallelises, `data_` and `sensors_` need
+    // serialising first; an atomic here alone would not make this
+    // class safe.
     std::uint32_t render_sequence_ = 0;
 };
 
