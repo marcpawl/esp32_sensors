@@ -11,6 +11,8 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <cstdint>
+
 #include "espidfcpp/ds18b20.hpp"
 #include "espidfcpp/handle.hpp"
 #include "espidfcpp/http_client.hpp"
@@ -103,6 +105,9 @@ class ConfigurationWeb {
         connectivity_test_;
     espidfcpp::UniqueTaskHandle test_task_{};
     bool reboot_requested_ = false;
+    // Counts full page renders (form and saved) over this object's
+    // lifetime, so each served page can be identified in the log.
+    std::uint32_t render_sequence_ = 0;
 };
 
 }  // namespace thermo::logic::web

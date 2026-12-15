@@ -10,7 +10,9 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <string_view>
 
 #include <cstdlib>
@@ -31,6 +33,15 @@ constexpr char kTag[] = "configuration_web";
 // kilobytes; 4 KB overflowed. The task sleeps between steps, so the larger
 // stack costs nothing while idle.
 constexpr std::uint32_t kTestTaskStackBytes = 10 * 1024;
+
+[[nodiscard]] std::uint32_t count_readable(
+    espidfcpp::Ds18b20Readings const& readings) noexcept
+{
+    return static_cast<std::uint32_t>(std::ranges::count_if(
+        readings, [](espidfcpp::TemperatureSensorReading const& reading) {
+            return reading.temperature_.has_value();
+        }));
+}
 
 }  // namespace
 
@@ -99,6 +110,10 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
     const auto readings = active_->scan_and_merge_sensors();
     configuration_page::render_form(active_->data_, ConfigurationErrors{},
                                     readings, ctx.body);
+    ESP_LOGI(kTag, "render #%u: GET / (sensors found %u, readable %u)",
+             static_cast<unsigned int>(++active_->render_sequence_),
+             static_cast<unsigned int>(readings.size()),
+             static_cast<unsigned int>(count_readable(readings)));
     return {.status = espidfcpp::HttpStatus::kOk,
             .content_type = "text/html",
             .no_cache = true};
@@ -153,6 +168,12 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
         const auto readings = active_->sensors_.read();
         configuration_page::render_form(submission.candidate, submission.errors,
                                         readings, ctx.body);
+        ESP_LOGI(kTag,
+                 "render #%u: POST /config rejected (sensors found %u, "
+                 "readable %u)",
+                 static_cast<unsigned int>(++active_->render_sequence_),
+                 static_cast<unsigned int>(readings.size()),
+                 static_cast<unsigned int>(count_readable(readings)));
         return {.status = espidfcpp::HttpStatus::kBadRequest,
                 .content_type = "text/html",
                 .no_cache = true};
@@ -165,6 +186,8 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
     active_->reboot_requested_ = true;
 
     configuration_page::render_saved(ctx.body);
+    ESP_LOGI(kTag, "render #%u: POST /config saved",
+             static_cast<unsigned int>(++active_->render_sequence_));
     return {.status = espidfcpp::HttpStatus::kOk,
             .content_type = "text/html",
             .no_cache = true};
