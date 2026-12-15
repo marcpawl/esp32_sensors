@@ -104,13 +104,14 @@ class FreeRtosDelay {
 
 }  // namespace
 
-Ds18b20::Ds18b20(Gpio gpio) noexcept : gpio_(gpio) {}
+Ds18b20::Ds18b20(Gpio gpio) noexcept : gpio_(gpio)
+{
+    init();
+}
 
 Ds18b20::~Ds18b20() noexcept
 {
-    if (initialized_) {
-        gpio_reset_pin(gpio_.as_gpio_num_t());
-    }
+    gpio_reset_pin(gpio_.as_gpio_num_t());
 }
 
 void Ds18b20::init() noexcept
@@ -123,13 +124,10 @@ void Ds18b20::init() noexcept
     cfg.intr_type = GPIO_INTR_DISABLE;
     ESP_ERROR_CHECK(gpio_config(&cfg));
     ESP_ERROR_CHECK(gpio_set_level(gpio_.as_gpio_num_t(), 1));
-    initialized_ = true;
 }
 
 Ds18b20Readings Ds18b20::read() noexcept
 {
-    assert(initialized_);
-
     GpioLine line{gpio_.as_gpio_num_t()};
     FreeRtosDelay delay;
     detail::Ds18b20Protocol<GpioLine, FreeRtosDelay> protocol{line, delay};

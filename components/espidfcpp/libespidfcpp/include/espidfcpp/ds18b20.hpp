@@ -2,8 +2,10 @@
 //
 // The public surface is DS18B20-specific on purpose: a future generic
 // multi-sensor bus can add its own type later without this one guessing its
-// shape. Construction only remembers the pin. Call `init()` once before
-// `read()`; reading before a successful `init()` is a contract violation.
+// shape. The constructor configures the pin as an open-drain
+// input/output with the internal pull-up enabled and releases the
+// line high; a driver failure there aborts through `ESP_ERROR_CHECK`,
+// so a constructed `Ds18b20` is always ready to `read()`.
 //
 // The bus is limited to the externally powered, 12-bit default-resolution
 // devices the reference board uses. More than `kMaxDs18b20Devices` on the wire
@@ -50,7 +52,8 @@ using Ds18b20Readings =
 // silently duplicated.
 class Ds18b20 {
   public:
-    // `gpio` is the 1-Wire data pin. Does not touch hardware.
+    // `gpio` is the 1-Wire data pin. The constructor configures it
+    // (see the file comment); a driver failure aborts.
     explicit Ds18b20(Gpio gpio) noexcept;
 
     Ds18b20(Ds18b20 const&) = delete;
@@ -59,19 +62,18 @@ class Ds18b20 {
     Ds18b20& operator=(Ds18b20 const&) = delete;
     Ds18b20& operator=(Ds18b20&&) = delete;
 
-    // Configures the pin as an open-drain input/output with the internal
-    // pull-up enabled and releases the line high. A driver failure aborts
-    // through ESP_ERROR_CHECK. `initialized_` becomes true only on success.
-    void init() noexcept;
-
     // Discovers every DS18B20 on the bus, runs one bus-wide conversion, waits
     // for it, and reads each device's scratchpad. A device that stops
     // responding or whose scratchpad CRC is bad yields an empty temperature.
     Ds18b20Readings read() noexcept;
 
   private:
+    // Configures the pin as an open-drain input/output with the internal
+    // pull-up enabled and releases the line high. A driver failure aborts
+    // through ESP_ERROR_CHECK.
+    void init() noexcept;
+
     Gpio gpio_;
-    bool initialized_ = false;
 };
 
 }  // namespace thermo::espidfcpp
