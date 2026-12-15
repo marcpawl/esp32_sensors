@@ -12,9 +12,16 @@
     },
     {
       "type": "wokwi-slide-switch",
-      "id": "sw_mode",
-      "top": 40,
-      "left": 340,
+      "id": "sw_config",
+      "top": 42.8,
+      "left": 339.1,
+      "attrs": { "bounce": "0" }
+    },
+    {
+      "type": "wokwi-slide-switch",
+      "id": "sw_run",
+      "top": 42.8,
+      "left": 406.3,
       "attrs": { "bounce": "0" }
     },
     {
@@ -42,8 +49,8 @@
     {
       "type": "wokwi-led",
       "id": "led_green",
-      "top": 300,
-      "left": 60,
+      "top": 301.4,
+      "left": 54.4,
       "rotate": 90,
       "attrs": { "color": "green", "label": "GREEN" }
     },
@@ -78,37 +85,51 @@
       "rotate": 90,
       "attrs": { "value": "4700" }
     },
-    { "type": "wokwi-junction", "id": "j_red", "top": 250, "left": -30, "attrs": {} },
-    { "type": "wokwi-junction", "id": "j_green", "top": 310, "left": -30, "attrs": {} },
-    { "type": "wokwi-junction", "id": "j_gnd", "top": 330, "left": -30, "attrs": {} },
     {
       "type": "wokwi-text",
       "id": "txt_config",
-      "top": 10,
-      "left": 330,
+      "top": 38.4,
+      "left": 268.8,
       "attrs": { "text": "CONFIG" }
     },
-    { "type": "wokwi-text", "id": "txt_run", "top": 10, "left": 390, "attrs": { "text": "RUN" } }
+    {
+      "type": "wokwi-text",
+      "id": "txt_run",
+      "top": 48,
+      "left": 451.2,
+      "attrs": { "text": "RUN" }
+    }
   ],
   "connections": [
     [ "esp:TX", "$serialMonitor:RX", "", [] ],
     [ "esp:RX", "$serialMonitor:TX", "", [] ],
-    [ "esp:3V3.1", "sw_mode:2", "red", [ "h-224.28", "v-109", "h400.2", "v71.32", "h-25" ] ],
-    [ "esp:1", "sw_mode:1", "green", [ "v-4.18", "h55.07" ] ],
-    [ "esp:2", "sw_mode:3", "green", [ "h83", "v-57", "*" ] ],
+    [
+      "esp:3V3.1",
+      "sw_config:2",
+      "red",
+      [ "h-224.28", "v-109", "h400.2", "v71.32", "h-25", "*" ]
+    ],
+    [ "esp:3V3.1", "sw_run:2", "red", [ "h-234.28", "v-119", "h470.2", "v81.32", "h-25", "*" ] ],
+    [ "esp:1", "sw_config:3", "green", [ "h74.07", "v70.65" ] ],
+    [ "esp:2", "sw_run:3", "green", [ "h134.06", "h6.31" ] ],
     [ "sw_restore:1.r", "esp:15", "#8f4814", [ "h19.4", "v12.8", "h61.08" ] ],
     [ "sw_restore:2.l", "esp:3V3.1", "red", [ "h-19.2", "v-67", "h166.68" ] ],
-    [ "j_red:J", "j_green:J", "black", [] ],
-    [ "j_green:J", "j_gnd:J", "black", [] ],
-    [ "j_gnd:J", "esp:GND.1", "black", [ "v49.2", "h217.2", "v-53.42" ] ],
     [ "led_red:A", "esp:16", "#8f4814", [ "v13", "h80", "v-86.4", "h57.08" ] ],
     [ "led_red:C", "r_led_red:2", "black", [] ],
-    [ "r_led_red:1", "j_red:J", "black", [] ],
-    [ "led_green:A", "esp:17", "#8f4814", [ "v29.8", "h110", "v-119.8", "h4.4", "v-29.62" ] ],
+    [ "r_led_red:1", "r_led_green:1", "black", [ "v60", "*" ] ],
     [ "led_green:C", "r_led_green:2", "black", [] ],
-    [ "r_led_green:1", "j_green:J", "black", [] ],
-    [ "sensor_2:VCC", "sensor_1:VCC", "red", [ "v28.8", "h-144", "v105.6", "h124.8" ] ],
-    [ "sensor_1:GND", "sensor_2:GND", "black", [ "v-19.2", "h-105.6", "v-115.2", "h124.8" ] ],
+    [
+      "r_led_green:1",
+      "esp:GND.1",
+      "black",
+      [ "v69.2", "h153.6", "v-40.12", "h33.64", "v-4.15" ]
+    ],
+    [
+      "sensor_2:VCC",
+      "sensor_1:VCC",
+      "red",
+      [ "v28.8", "h-144", "v105.6", "h124.8", "*", "v19.2" ]
+    ],
     [
       "esp:GND.1",
       "sensor_2:GND",
@@ -116,9 +137,22 @@
       [ "h-22.68", "v82.22", "h576", "v-662.4", "h-115.2" ]
     ],
     [ "esp:3V3.1", "sensor_1:VCC", "red", [ "v-13.78", "h-109.08", "v-134.4", "h537.6" ] ],
-    [ "esp:3V3.1", "r_onewire:2", "red", [ "v0" ] ],
+    [ "esp:3V3.1", "r_onewire:2", "red", [ "h-55", "v-234.58", "h233.92" ] ],
     [ "r_onewire:1", "sensor_2:DQ", "yellow", [ "v-9.6", "h259.2" ] ],
-    [ "sensor_2:DQ", "sensor_1:DQ", "yellow", [ "h-67.2", "v115.2", "h9.6" ] ]
+    [ "sensor_2:DQ", "sensor_1:DQ", "yellow", [ "h-67.2", "v115.2", "h9.6" ] ],
+    [ "esp:4", "sensor_1:DQ", "yellow", [ "h-70.68", "v-234.58", "h489.6" ] ],
+    [
+      "esp:GND.1",
+      "sensor_1:GND",
+      "black",
+      [ "h-13.08", "v63.02", "h556.8", "v-508.8", "h-124.8" ]
+    ],
+    [
+      "esp:17",
+      "led_green:A",
+      "purple",
+      [ "h-51.48", "v111.02", "h-38.4", "v38.4", "h-86.4", "v-28.8", "h9.6" ]
+    ]
   ],
   "dependencies": {}
 }
