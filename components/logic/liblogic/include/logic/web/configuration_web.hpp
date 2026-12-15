@@ -11,6 +11,8 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <cstdint>
+
 #include "espidfcpp/ds18b20.hpp"
 #include "espidfcpp/handle.hpp"
 #include "espidfcpp/http_client.hpp"
@@ -91,6 +93,11 @@ class ConfigurationWeb {
     // render statuses and temperatures from the same readings.
     [[nodiscard]] espidfcpp::Ds18b20Readings scan_and_merge_sensors() noexcept;
 
+    // Advances the render counter and returns the new number: the
+    // sequence of the page about to be served, shown on the page
+    // and written to the log for the same response.
+    [[nodiscard]] std::uint32_t next_render_sequence() noexcept;
+
     static ConfigurationWeb* active_;
 
     ConfigurationData& data_;
@@ -103,6 +110,14 @@ class ConfigurationWeb {
         connectivity_test_;
     espidfcpp::UniqueTaskHandle test_task_{};
     bool reboot_requested_ = false;
+    // Counts full page renders (form and saved) over this object's
+    // lifetime, so each served page can be identified in the log.
+    // A plain counter suffices: the HTTP server handles requests
+    // one at a time on its single task, serialising every handler.
+    // If dispatch ever parallelises, `data_` and `sensors_` need
+    // serialising first; an atomic here alone would not make this
+    // class safe.
+    std::uint32_t render_sequence_ = 0;
 };
 
 }  // namespace thermo::logic::web

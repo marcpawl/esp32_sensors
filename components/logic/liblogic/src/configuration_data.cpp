@@ -46,8 +46,6 @@ using SensorNamesBlob =
 constexpr char kAccessPointSsid_default[] = "thermo";
 constexpr char kAccessPointPassword_default[] = "thermo12";
 
-constexpr char kHexDigits[] = "0123456789ABCDEF";
-
 // Value of one hex digit, or -1 when `c` is not a hex digit.
 constexpr int hex_value(char c) noexcept
 {
@@ -140,18 +138,6 @@ SensorNameMappings deserialize_mappings(SensorNamesBlob const& blob) noexcept
 
 }  // namespace
 
-OnewireDeviceIdText format_device_id(
-    espidfcpp::OnewireDeviceId const& device_id) noexcept
-{
-    OnewireDeviceIdText text;
-    for (const std::byte byte : device_id) {
-        const auto value = std::to_integer<unsigned int>(byte);
-        text.push_back(kHexDigits[value >> 4]);
-        text.push_back(kHexDigits[value & 0x0FU]);
-    }
-    return text;
-}
-
 std::optional<espidfcpp::OnewireDeviceId> parse_device_id(
     std::string_view text) noexcept
 {
@@ -188,7 +174,7 @@ SensorName effective_sensor_name(SensorNameMapping const& mapping) noexcept
                                 mapping.sensor_name_.size());
     const std::string_view trimmed = trim_ascii_spaces(name);
     if (trimmed.empty()) {
-        return SensorName{format_device_id(mapping.device_id_)};
+        return SensorName{espidfcpp::format_device_id(mapping.device_id_)};
     }
     return SensorName{trimmed};
 }
@@ -198,7 +184,7 @@ SensorName normalize_sensor_name(espidfcpp::OnewireDeviceId const& device_id,
 {
     const std::string_view trimmed = trim_ascii_spaces(value);
     if (trimmed.empty()) {
-        return SensorName{format_device_id(device_id)};
+        return SensorName{espidfcpp::format_device_id(device_id)};
     }
     assert(trimmed.size() <= kSensorNameMaxLength);
     return SensorName{trimmed};

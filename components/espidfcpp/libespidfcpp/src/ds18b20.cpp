@@ -9,20 +9,71 @@
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
 #include "driver/gpio.h"
 #include "esp_err.h"
+#include "esp_log.h"
 #include "esp_rom_sys.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <algorithm>
 #include <cassert>
 #include <cstdint>
+#include <string_view>
 
 #include "espidfcpp/detail/ds18b20_protocol.hpp"
+#include "utility/static_string.hpp"
+#include "utility/to_string.hpp"
 
 namespace thermo::espidfcpp {
 
 namespace {
+
+constexpr char kTag[] = "ds18b20";
+
+[[nodiscard]] constexpr std::string_view read_error_text(
+    TemperatureReadError error) noexcept
+{
+    switch (error) {
+        case TemperatureReadError::kNoPresenceBeforeConversion:
+            return "presence lost before conversion";
+        case TemperatureReadError::kScratchpadNoResponse:
+            return "scratchpad no response";
+        case TemperatureReadError::kScratchpadBadCrc:
+            return "scratchpad CRC mismatch";
+    }
+    return "unknown error";
+}
+
+// Logs one line per scan attempt, plus one per unreadable device,
+// so a retry that recovers (or exhausts) is visible on the monitor
+// next to the page it belongs to.
+struct EspAttemptLogger {
+    void operator()(std::uint32_t attempt, std::uint32_t max_attempts,
+                    Ds18b20Readings const& readings) const noexcept
+    {
+        // Counted inline in the log call: `ESP_LOGI` may expand to
+        // nothing at this log level, which would leave a named
+        // variable looking like a dead store.
+        ESP_LOGI(kTag, "scan attempt %u/%u: %u found, %u readable",
+                 static_cast<unsigned int>(attempt),
+                 static_cast<unsigned int>(max_attempts),
+                 static_cast<unsigned int>(readings.size()),
+                 static_cast<unsigned int>(std::ranges::count_if(
+                     readings, [](TemperatureSensorReading const& reading) {
+                         return reading.temperature_.has_value();
+                     })));
+        for (const auto& reading : readings) {
+            if (!reading.temperature_.has_value()) {
+                const auto id = format_device_id(reading.device_id_);
+                const std::string_view text =
+                    read_error_text(reading.temperature_.error());
+                ESP_LOGW(kTag, "  device %s: %.*s", id.c_str(),
+                         static_cast<int>(text.size()), text.data());
+            }
+        }
+    }
+};
 
 // Disables interrupts for the tight reset and bit-slot timing.
 class IrqGuard {
@@ -104,6 +155,13 @@ class FreeRtosDelay {
 
 }  // namespace
 
+OnewireDeviceIdText format_device_id(OnewireDeviceId const& device_id) noexcept
+{
+    OnewireDeviceIdText out;
+    utility::append_hex(out, device_id);
+    return out;
+}
+
 Ds18b20::Ds18b20(Gpio gpio) noexcept : gpio_(gpio)
 {
     init();
@@ -126,12 +184,13 @@ void Ds18b20::init() noexcept
     ESP_ERROR_CHECK(gpio_set_level(gpio_.as_gpio_num_t(), 1));
 }
 
-Ds18b20Readings Ds18b20::read() noexcept
+Ds18b20Readings Ds18b20::read(Ds18b20ReadOptions options) noexcept
 {
     GpioLine line{gpio_.as_gpio_num_t()};
     FreeRtosDelay delay;
     detail::Ds18b20Protocol<GpioLine, FreeRtosDelay> protocol{line, delay};
-    return protocol.read();
+    EspAttemptLogger logger;
+    return protocol.read(options, logger);
 }
 
 }  // namespace thermo::espidfcpp

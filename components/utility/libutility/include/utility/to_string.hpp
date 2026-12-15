@@ -5,6 +5,7 @@
 // or format runtime, and stay usable in a constant expression.
 #pragma once
 
+#include <array>
 #include <concepts>
 #include <limits>
 #include <type_traits>
@@ -51,21 +52,32 @@ constexpr void append_int(Sink& out, T value) noexcept
     append_uint(out, static_cast<Unsigned>(value));
 }
 
-// Appends the lowercase hexadecimal representation of `value`, without a
-// prefix or padding.
+// Appends the uppercase hexadecimal representation of `value`,
+// zero-padded to the full width of `T` (two digits per byte), with
+// no prefix. This is the one place that knows what a hex digit
+// looks like and how wide a hex rendering is; every other hex
+// formatting builds on it.
 template<CharSink Sink, std::unsigned_integral T>
     requires(!std::same_as<T, bool>)
 constexpr void append_hex(Sink& out, T value) noexcept
 {
-    constexpr char kHexDigits[] = "0123456789abcdef";
-    char digits[sizeof(T) * 2]{};
-    std::size_t count = 0;
-    do {
-        digits[count++] = kHexDigits[value & 0x0FU];
-        value = static_cast<T>(value >> 4U);
-    } while (value != 0);
-    while (count > 0) {
-        out.push_back(digits[--count]);
+    constexpr char kHexDigits[] = "0123456789ABCDEF";
+    for (int shift = static_cast<int>(sizeof(T) * 8) - 4; shift >= 0;
+         shift -= 4) {
+        out.push_back(kHexDigits[(value >> shift) & 0x0FU]);
+    }
+}
+
+// Appends a byte string as hex in array order. This overload
+// formats identifiers (a 1-Wire ROM ID is the canonical case),
+// where every byte carries meaning. Delegating per byte to the
+// integral overload yields exactly two digits per byte.
+template<CharSink Sink, std::size_t N>
+constexpr void append_hex(Sink& out,
+                          std::array<std::byte, N> const& bytes) noexcept
+{
+    for (const std::byte byte : bytes) {
+        append_hex(out, std::to_integer<std::uint8_t>(byte));
     }
 }
 

@@ -5,6 +5,7 @@
 // library in an analyzer-built translation unit.
 #include "console_protocol_detail.hpp"
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -114,9 +115,7 @@ void append_snapshot_leds(ConsoleDocument& out,
 constexpr void append_hex_byte(ConsoleDocument& out,
                                std::uint8_t value) noexcept
 {
-    constexpr char kDigits[] = "0123456789ABCDEF";
-    out.push_back(kDigits[value >> 4U]);
-    out.push_back(kDigits[value & 0x0FU]);
+    utility::append_hex(out, std::array<std::byte, 1>{std::byte{value}});
 }
 
 constexpr void append_quoted_hex_byte(ConsoleDocument& out,

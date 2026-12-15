@@ -13,12 +13,13 @@
 #pragma once
 
 #include <array>
-#include <optional>
 
 #include <cstddef>
+#include <expected>
 
 #include "espidfcpp/gpio.hpp"
 #include "hwconfig/hwconfig.hpp"
+#include "utility/static_string.hpp"
 #include "utility/static_vector.hpp"
 #include "utility/temperature.hpp"
 
@@ -36,16 +37,58 @@ inline constexpr std::size_t kOnewireDeviceIdBytes = 8;
 // `kOnewireDeviceIdBytes - 1`.
 using OnewireDeviceId = std::array<std::byte, kOnewireDeviceIdBytes>;
 
-// One discovered device and its temperature. A missing or unreadable
-// scratchpad leaves the temperature empty.
+// Why a discovered device gave no temperature. The three values are
+// the three distinct failure points of a scan, kept separate so a
+// wiring fault (presence lost, no response) can be told apart from
+// corrupted data (bad CRC) in the field.
+enum class TemperatureReadError : std::uint8_t {
+    // Presence vanished between discovery and the bus-wide
+    // conversion, so no device accepted a conversion.
+    kNoPresenceBeforeConversion = 0,
+    // The device did not answer the reset that precedes its
+    // scratchpad read.
+    kScratchpadNoResponse,
+    // The scratchpad's CRC byte did not match its contents.
+    kScratchpadBadCrc,
+};
+
+// One discovered device and its temperature: the value on success,
+// otherwise the reason it could not be read. The error default
+// matters: a default-constructed `expected` would otherwise hold
+// a default `CentiCelsius` (0.00 degC) and masquerade as a
+// reading, so an unread reading reports an error instead.
 struct TemperatureSensorReading {
     OnewireDeviceId device_id_{};
-    std::optional<utility::CentiCelsius> temperature_;
+    std::expected<utility::CentiCelsius, TemperatureReadError> temperature_{
+        std::unexpected(TemperatureReadError::kNoPresenceBeforeConversion)};
 };
 
 // Discovery order is the Dallas search order, not a sorted or stable order.
 using Ds18b20Readings =
     utility::static_vector<TemperatureSensorReading, kMaxDs18b20Devices>;
+
+// A ROM ID written as hex: two uppercase digits per byte, on-wire
+// order (family byte first, CRC last). This one spelling names a
+// device everywhere: log lines, the config page, and the default
+// sensor name generated from it.
+using OnewireDeviceIdText = utility::static_string<2 * kOnewireDeviceIdBytes>;
+
+[[nodiscard]] OnewireDeviceIdText format_device_id(
+    OnewireDeviceId const& device_id) noexcept;
+
+// Tuning for one `Ds18b20::read()` scan, default-member initialised
+// with the values a single scan needs on this hardware: the
+// retry-until-readable policy needs no per-caller tuning.
+struct Ds18b20ReadOptions {
+    // Total scans per `read()` call. A scan is retried while a
+    // found device gave no temperature; an empty bus is not
+    // retried. Must be at least 1.
+    std::uint32_t max_attempts = 3;
+    // Bus-wide conversion wait in milliseconds. 750 ms is the
+    // 12-bit conversion time of the devices on the reference
+    // board; a shorter wait reads the power-on reset value.
+    std::uint32_t conversion_delay_ms = 750;
+};
 
 // A bit-banged DS18B20 bus on one open-drain GPIO. Not thread-safe: callers
 // must serialize access. Non-copyable and non-movable, so a pin cannot be
@@ -62,10 +105,13 @@ class Ds18b20 {
     Ds18b20& operator=(Ds18b20 const&) = delete;
     Ds18b20& operator=(Ds18b20&&) = delete;
 
-    // Discovers every DS18B20 on the bus, runs one bus-wide conversion, waits
-    // for it, and reads each device's scratchpad. A device that stops
-    // responding or whose scratchpad CRC is bad yields an empty temperature.
-    Ds18b20Readings read() noexcept;
+    // Scans the bus under `options`: discovers every DS18B20, runs
+    // one bus-wide conversion, waits for it, and reads each
+    // scratchpad, repeating the whole scan while a found device
+    // gave no temperature. The first fully readable scan wins;
+    // after the final attempt the last scan is returned, with
+    // each unreadable device carrying its `TemperatureReadError`.
+    Ds18b20Readings read(Ds18b20ReadOptions options = {}) noexcept;
 
   private:
     // Configures the pin as an open-drain input/output with the internal

@@ -10,7 +10,9 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <string_view>
 
 #include <cstdlib>
@@ -31,6 +33,15 @@ constexpr char kTag[] = "configuration_web";
 // kilobytes; 4 KB overflowed. The task sleeps between steps, so the larger
 // stack costs nothing while idle.
 constexpr std::uint32_t kTestTaskStackBytes = 10 * 1024;
+
+[[nodiscard]] std::uint32_t count_readable(
+    espidfcpp::Ds18b20Readings const& readings) noexcept
+{
+    return static_cast<std::uint32_t>(std::ranges::count_if(
+        readings, [](espidfcpp::TemperatureSensorReading const& reading) {
+            return reading.temperature_.has_value();
+        }));
+}
 
 }  // namespace
 
@@ -97,8 +108,13 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
     }
 
     const auto readings = active_->scan_and_merge_sensors();
+    const std::uint32_t sequence = active_->next_render_sequence();
     configuration_page::render_form(active_->data_, ConfigurationErrors{},
-                                    readings, ctx.body);
+                                    readings, sequence, ctx.body);
+    ESP_LOGI(kTag, "render #%u: GET / (sensors found %u, readable %u)",
+             static_cast<unsigned int>(sequence),
+             static_cast<unsigned int>(readings.size()),
+             static_cast<unsigned int>(count_readable(readings)));
     return {.status = espidfcpp::HttpStatus::kOk,
             .content_type = "text/html",
             .no_cache = true};
@@ -151,8 +167,15 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
         // for display: no merge, so nothing the user submitted is dropped
         // or renamed, and nothing is persisted.
         const auto readings = active_->sensors_.read();
+        const std::uint32_t sequence = active_->next_render_sequence();
         configuration_page::render_form(submission.candidate, submission.errors,
-                                        readings, ctx.body);
+                                        readings, sequence, ctx.body);
+        ESP_LOGI(kTag,
+                 "render #%u: POST /config rejected (sensors found %u, "
+                 "readable %u)",
+                 static_cast<unsigned int>(sequence),
+                 static_cast<unsigned int>(readings.size()),
+                 static_cast<unsigned int>(count_readable(readings)));
         return {.status = espidfcpp::HttpStatus::kBadRequest,
                 .content_type = "text/html",
                 .no_cache = true};
@@ -164,7 +187,10 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
     active_->data_ = submission.candidate;
     active_->reboot_requested_ = true;
 
-    configuration_page::render_saved(ctx.body);
+    const std::uint32_t sequence = active_->next_render_sequence();
+    configuration_page::render_saved(sequence, ctx.body);
+    ESP_LOGI(kTag, "render #%u: POST /config saved",
+             static_cast<unsigned int>(sequence));
     return {.status = espidfcpp::HttpStatus::kOk,
             .content_type = "text/html",
             .no_cache = true};
@@ -218,6 +244,11 @@ void ConfigurationWeb::test_task_entry(void* arg) noexcept
         }
         espidfcpp::vTaskDelay(std::chrono::milliseconds{50});
     }
+}
+
+std::uint32_t ConfigurationWeb::next_render_sequence() noexcept
+{
+    return ++render_sequence_;
 }
 
 espidfcpp::Ds18b20Readings ConfigurationWeb::scan_and_merge_sensors() noexcept

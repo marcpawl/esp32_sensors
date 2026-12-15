@@ -272,19 +272,19 @@ constexpr void append_connectivity_section(
     out += "</fieldset>\n";
 }
 
-// The status text for one known sensor, classified against the scan.
-// The leading glyph is part of the text, so the meaning never depends
-// on colour alone.
-[[nodiscard]] constexpr std::string_view status_text(
-    SensorDetection detection) noexcept
+// Why a detected sensor gave no temperature, as displayed status
+// text. The leading glyph is part of every status text, so the
+// meaning never depends on colour alone.
+[[nodiscard]] constexpr std::string_view unreadable_text(
+    espidfcpp::TemperatureReadError error) noexcept
 {
-    switch (detection) {
-        case SensorDetection::kDetected:
-            return "✓ Detected";
-        case SensorDetection::kDetectedUnreadable:
-            return "⚠ Detected — unreadable";
-        case SensorDetection::kNotDetected:
-            return "✗ Not detected";
+    switch (error) {
+        case espidfcpp::TemperatureReadError::kNoPresenceBeforeConversion:
+            return "⚠ Detected — presence lost";
+        case espidfcpp::TemperatureReadError::kScratchpadNoResponse:
+            return "⚠ Detected — no response";
+        case espidfcpp::TemperatureReadError::kScratchpadBadCrc:
+            return "⚠ Detected — CRC mismatch";
     }
     return {};
 }
@@ -312,17 +312,22 @@ constexpr void append_connectivity_section(
 constexpr void append_sensor_name_mappings_section(
     Page& out, SensorNameMappings const& data,
     ConfigurationErrors const& errors,
-    espidfcpp::Ds18b20Readings const& readings) noexcept
+    espidfcpp::Ds18b20Readings const& readings,
+    std::uint32_t render_sequence) noexcept
 {
     out += R"html(<fieldset>
 <legend>Temperature sensors</legend>
-<table>
+)html";
+    out += "<p>Render #";
+    utility::append_uint(out, render_sequence);
+    out += "</p>\n";
+    out += R"html(<table>
 <thead><tr><th>ROM ID</th><th>Name</th><th>Status</th><th>Temperature</th></tr></thead>
 <tbody>
 )html";
     for (const auto& mapping : data) {
         const OnewireDeviceIdText device_id =
-            format_device_id(mapping.device_id_);
+            espidfcpp::format_device_id(mapping.device_id_);
         const SensorName name = effective_sensor_name(mapping);
         const SensorDetection detection =
             sensor_detection(mapping.device_id_, readings);
@@ -337,11 +342,15 @@ constexpr void append_sensor_name_mappings_section(
         out += R"html(" type="text" maxlength="32" value=")html";
         append_escaped(out, view(name));
         out += R"html("></td><td>)html";
-        append_text(out, status_text(detection));
+        const auto* reading = find_reading(mapping.device_id_, readings);
+        if (detection == SensorDetection::kNotDetected) {
+            append_text(out, "✗ Not detected");
+        } else if (reading != nullptr && !reading->temperature_.has_value()) {
+            append_text(out, unreadable_text(reading->temperature_.error()));
+        } else {
+            append_text(out, "✓ Detected");
+        }
         out += "</td><td>";
-        const auto* reading = detection == SensorDetection::kDetected
-                                  ? find_reading(mapping.device_id_, readings)
-                                  : nullptr;
         if (reading != nullptr && reading->temperature_.has_value()) {
             const TempText text =
                 format_temp_c_x100(reading->temperature_.value().raw());
@@ -607,18 +616,19 @@ std::string_view script() noexcept
 
 void render_form(ConfigurationData const& data,
                  ConfigurationErrors const& errors,
-                 espidfcpp::Ds18b20Readings const& readings, Page& out) noexcept
+                 espidfcpp::Ds18b20Readings const& readings,
+                 std::uint32_t render_sequence, Page& out) noexcept
 {
     append_document_start(out);
     append_access_point_section(out, data, errors);
     append_station_section(out, data, errors);
     append_connectivity_section(out, data, errors);
     append_sensor_name_mappings_section(out, data.sensor_name_mappings_, errors,
-                                        readings);
+                                        readings, render_sequence);
     append_document_end(out);
 }
 
-void render_saved(Page& out) noexcept
+void render_saved(std::uint32_t render_sequence, Page& out) noexcept
 {
     out += R"html(<!DOCTYPE html>
 <html lang="en">
@@ -636,6 +646,9 @@ background:#0b5;color:#fff;text-decoration:none;border-radius:.25rem}
 <body>
 <main>
 <h1>Configuration saved</h1>
+<p>Render #)html";
+    utility::append_uint(out, render_sequence);
+    out += R"html(</p>
 <p>The new settings were written to NVS. The device is rebooting now.</p>
 <p><a class="button" href="/">Refresh</a></p>
 </main>
