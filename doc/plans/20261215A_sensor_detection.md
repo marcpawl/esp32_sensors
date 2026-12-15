@@ -205,7 +205,7 @@ and stop for review.
   `✓ Detected` with a temperature, and a newly plugged sensor
   appears with an editable name row.
 
-- [ ] **Bucket 4 — Quality gates.**
+- [x] **Bucket 4 — Quality gates.**
   - Run the quality gates via `./scripts/dev.py` per the
     `quality_checks` skill (formatting, host suites, firmware build)
     and fix what they report.
