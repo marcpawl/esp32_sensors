@@ -1,0 +1,350 @@
+# Simulator station: whole connectivity test green
+
+**Goal.** On a developer host (WSL Ubuntu on this PC; Linux Mint also
+supported), one host-side command puts the simulator in Configure mode at
+`http://localhost:8080`, where typing the real router SSID/password plus a
+runtime-supplied Sheets destination and pressing **Test connectivity**
+turns all three stages green — the first step toward the simulator
+posting samples to Google Sheets.
+
+**Core decision.** Build the simulator's station on `mac80211_hwsim`
+virtual radios in a new opt-in privileged compose service, started by
+host-side `donny.py` — accepting that association is
+virtual-radio-to-virtual-AP using the typed credentials (the password
+is genuinely checked by `hostapd`), while all IP traffic (NTP,
+destination GET/POST) is real egress from the container to the
+internet.
+
+## Background
+
+- `donny` links the stub Wi-Fi driver:
+  - `components/simulator/exe/donny/CMakeLists.txt` sets
+    `COMPONENTS main hal_stub liblogic libsimulator`.
+  - `hal_stub`'s `esp_wifi_connect()` returns `ESP_OK` but never
+    delivers STA_CONNECTED/GOT_IP events, so the station stays
+    `connecting` forever.
+  - The connectivity test therefore times out:
+    `ConnectivityTest::step_station()` in
+    `components/logic/liblogic/include/logic/connectivity_test.hpp`
+    waits up to `kStationReadyTimeoutMs` (15 s) for
+    `station_snapshot().status == connected`.
+  - `WifiRadio::station_snapshot()` marks the station connected only
+    after an `IP_EVENT_STA_GOT_IP` event carrying a non-zero IP.
+- Configure mode already has the right shape and needs no firmware
+  change:
+  - `Application::configure_state()` in
+    `components/logic/liblogic/src/application.cpp` runs APSTA,
+    serves HTTP on port 8080, and the test button calls
+    `WifiRadio::reconfigure_station()` without dropping the AP.
+  - The page's test runs three stages in order: station, NTP,
+    destination. NTP is the `hal_stub` fake and succeeds at once.
+    The destination stage GETs the entered URL via
+    `espidfcpp::HttpClient::probe()` and requires the Sheets
+    receiver's success body.
+  - The built-in destination default is a placeholder URL, so the
+    destination stage reports `not_configured` until a real URL is
+    entered.
+- The real-radio backend exists but is only used by a demo:
+  - `components/simulator/exe/wifi_hwsim/` selects
+    `THERMO_WIFI_BACKEND=HWSIM`, linking `hal_hwsim` instead of the
+    stub driver, through `components/espidfcpp/libespidfcpp/`.
+  - `hal_hwsim` (`components/hal/hal_hwsim/src/wifi_driver_hwsim.cpp`)
+    maps AP to `wlan0`/`hostapd` and station to
+    `wlan1`/`wpa_supplicant`, fixed interface names.
+  - It never posts STA_CONNECTED/GOT_IP events, has no
+    `esp_wifi_sta_get_ap_info`, and hardcodes the station's
+    `scan_freq=2412` (channel 1 only).
+  - Its netifs are placeholders; no IP traffic flows over the
+    virtual radios. Traffic leaving the process uses the
+    container's own network namespace.
+- Docker today:
+  - `scripts/donny.py` refuses to run outside the dev container
+    (`in_container()` gate in `main()`) and spawns `donny.elf`
+    directly with line-JSON pipes on stdin/stdout.
+  - The `dev` service publishes `127.0.0.1:8080:8080`, but only the
+    long-running container started by `./scripts/dev.py up` serves
+    it; ephemeral `docker compose run` containers publish nothing.
+  - The profiled `wifi` service
+    (`docker/docker-compose.yml`, `docker/wifi-entrypoint.sh`) is
+    root-started, drops to the work-tree owner with ambient
+    `NET_ADMIN`/`NET_RAW`/`SYS_MODULE`, uses host networking, and
+    mounts `/lib/modules`. It has never been tried on this host.
+  - `./scripts/dev.py up` already runs
+    `docker compose up -d dev` naming only the `dev` service.
+- Defaults that matter:
+  - Firmware AP default SSID `thermo`, password `thermo12`,
+    channel 1, subnet 172.168.99.1/24
+    (`components/espidfcpp/libespidfcpp/src/wifi.cpp`).
+  - The browser never joins the firmware AP in the simulator; it
+    reaches port 8080 through Docker publishing/host networking.
+- Follow the repository skills while implementing: `cmake`,
+  `cpp-coding-standards`, `cpp_qc`, `python_qc`, `markdown`, and
+  `platform_layers` (layering rules for any new component/project).
+
+## Constraints and non-goals
+
+- The stub `donny` is unchanged: CI, `test-linux`, and CLion keep
+  the deterministic driver. The HWSIM variant is opt-in only.
+- The normal `dev` compose service is byte-identical after this
+  work. Privilege stays behind a compose profile, never in `dev`,
+  CI, or CLion helpers (`docker/AGENTS.md`).
+- `./scripts/dev.py up` keeps starting only the `dev` service.
+- No physical radio: no USB dongle, no host NIC takeover, no true
+  association to the real router's radio. Association is between
+  the two `mac80211_hwsim` radios.
+- No firmware behaviour change: `liblogic` and `mcgowan` logic,
+  including the 15 s station deadline, are untouched.
+- RUN-mode sampling/posting to Google is a later plan. This plan
+  ends at a green connectivity test from Configure mode.
+- The real Sheets destination URL is typed at runtime and never
+  committed, logged by the plan, or written into fixtures.
+- Supported hosts are WSL Ubuntu (this PC) and Linux Mint. Where
+  Docker networking semantics differ, the spike in Bucket 1
+  records which mode each host needs.
+
+## Buckets
+
+Implementation follows `.opencode/skills/plan_execution/SKILL.md`.
+Work the buckets in order, stopping for review after each.
+
+- [x] **Bucket 1 — spike: prove the platform on this host.**
+  - Run the existing demo unchanged, from the repo root:
+    - `./scripts/dev.py build components/simulator/exe/wifi_hwsim`
+    - `./scripts/dev.py wifi` running
+      `components/simulator/exe/wifi_hwsim/build_linux/wifi_hwsim.elf`
+    - `./scripts/dev.py wifi` running
+      `python3 components/simulator/exe/wifi_hwsim/test.py`
+  - Confirm or refute each assumption, and record the outcome in
+    this plan's Deviations section before any other bucket starts:
+    - `modprobe mac80211_hwsim radios=2` succeeds in the Docker
+      Desktop VM kernel, and `wlan0`/`wlan1` appear and are free.
+    - Networking: decide bridge-with-published-8080 versus host
+      networking by testing which one lets the Windows/WSL browser
+      reach a server on container port 8080, and lets the
+      container configure the hwsim interfaces. A throwaway
+      `docker compose run` override or a one-off server inside
+      `dev.py wifi` is fine for the spike; do not commit it.
+    - AP mechanism: decide between a second hostapd BSS on `wlan0`
+      broadcasting the station SSID, and rewriting the AP SSID to
+      the station SSID on station config. Pick whichever
+      `mac80211_hwsim` actually supports with both radios busy.
+    - Scanning: with the demo AP on a channel other than 1, time
+      association with no `scan_freq` restriction. Note the
+      seconds; Bucket 3 needs the total inside the deadline.
+    - Egress: from the `wifi` container, DNS resolves and an HTTPS
+      GET to `https://script.google.com/` completes.
+  - If the module or networking cannot work under Docker Desktop,
+    stop after this bucket and report the evidence; the fallback
+    decision (for example Mint-only) is a review decision, not an
+    implementer choice.
+  - **Done when:** Deviations records a yes/no per assumption
+    above, the networking mode, the AP mechanism, and the
+    measured association time. No other file changes.
+
+- [ ] **Bucket 2 — `hal_hwsim` reports a connected station.**
+  - In `components/hal/hal_hwsim/src/wifi_driver_hwsim.cpp`:
+    - Post `WIFI_EVENT_STA_CONNECTED` then `IP_EVENT_STA_GOT_IP`
+      when `esp_wifi_connect()` sees `wpa_state=COMPLETED`. Use
+      the event forms `WifiRadio::handle_wifi_event()` already
+      consumes, with the existing `post_wifi_event` helper
+      extended for the IP payload.
+    - GOT_IP address: a fixed documented address on the firmware
+      AP subnet, 172.168.99.2, since no DHCP runs on the virtual
+      radios. Never 0.0.0.0 — the wrapper ignores it.
+    - On deliberate disconnect/stop, post
+      `WIFI_EVENT_STA_DISCONNECTED` with
+      `WIFI_REASON_ASSOC_LEAVE` so the wrapper keeps its
+      connecting state during reconfigure.
+    - Implement `esp_wifi_sta_get_ap_info()`: `ESP_OK` with an
+      RSSI while the station is COMPLETED (from `wpa_cli` status
+      if available, otherwise a documented synthetic value),
+      `ESP_ERR_WIFI_NOT_CONNECT` otherwise, mirroring the stub.
+  - Extend the `wifi_hwsim` demo main to wait for the station and
+    log `station_snapshot()` (status, IP, RSSI) before exiting,
+    keeping its AP-death mode semantics unchanged.
+  - **Done when:** the Bucket 1 demo commands pass again, the
+    demo log shows the station connected with IP 172.168.99.2,
+    and `test.py` still exits 0 in normal mode and aborts in
+    death mode.
+
+- [ ] **Bucket 3 — station credentials create their own AP.**
+  - In `hal_hwsim`, when a station config is set, ensure hostapd
+    broadcasts a BSS with exactly that SSID/password, using the
+    mechanism Bucket 1 selected:
+    - The BSS channel is the configured AP channel (default 1).
+    - An empty station password means an open BSS, matching the
+      supplicant's `key_mgmt=NONE` path.
+    - If the mechanism replaces the AP SSID, document that
+      simulator-only divergence in a code comment; if it adds a
+      BSS, the firmware AP keeps its own SSID.
+  - Remove the hardcoded `scan_freq=2412`; use the scanning
+    approach and timing Bucket 1 measured. Keep the total
+    `esp_wifi_connect()` wait inside the connectivity test's
+    15 s station deadline with margin — reduce poll attempts if
+    the measured scan needs it, rather than touching `liblogic`.
+  - Change the `wifi_hwsim` demo's station SSID to a value
+    different from its AP SSID (`thermo-hwsim-ap`), so the demo
+    itself proves adoption.
+  - Never log station passwords; configs stay in
+    `/tmp/thermo-hwsim/` inside the ephemeral container as today.
+  - **Done when:** the demo associates its station to the adopted
+    BSS with a non-default AP channel configured, and a demo run
+    with a deliberately wrong station password never reports
+    connected.
+
+- [ ] **Bucket 4 — buildable HWSIM `donny` variant.**
+  - Add `components/simulator/exe/donny_hwsim/` as a new ESP-IDF
+    `linux` project mirroring `exe/donny/` and `exe/wifi_hwsim/`:
+    - Set `THERMO_WIFI_BACKEND=HWSIM` before `project()`.
+    - `COMPONENTS` is `main hal_stub hal_hwsim liblogic
+      libsimulator`, plus whatever `main` already requires.
+    - Reuse `exe/donny/main/` sources by relative path if ESP-IDF
+      accepts them; otherwise copy `main.cpp`/`flash_image.*`
+      and keep the copies identical. Either way, flash-image
+      compile definitions point at this project's own build dir
+      (`donny_hwsim_flash.bin` beside `donny_hwsim.elf`).
+  - Register the project in the root `CMakeLists.txt` next to
+    `donny`/`wifi_hwsim`, and update every enumeration a build or
+    test failure surfaces in `scripts/dev.py`/`scripts/test_dev.py`
+    (the project is built by the root build but, like
+    `wifi_hwsim`, is not a `test-linux` suite).
+  - Update `.opencode/skills/platform_layers/SKILL.md` with the
+    new project's row, and `components/simulator/AGENTS.md` with
+    the variant and its launch path.
+  - The stub `donny` target and sources stay untouched.
+  - **Done when:**
+    `./scripts/dev.py build components/simulator/exe/donny_hwsim`
+    passes, the root `./scripts/dev.py build` passes including
+    stub `donny`, and `--analyzer` passes for the new project.
+
+- [ ] **Bucket 5 — compose service and host-side `donny.py`.**
+  - `docker/docker-compose.yml`: add a profiled `donny-wifi`
+    service (profile `donny-wifi`) following the `wifi` service:
+    - Same pinned image and `pull_policy`, root start through
+      `docker/wifi-entrypoint.sh`, ambient `NET_ADMIN`,
+      `NET_RAW`, `SYS_MODULE`.
+    - Mounts: project at `/project`, `/lib/modules` read-only,
+      `/sys` read-only.
+    - Networking and the 8080 mapping exactly as Bucket 1
+      decided: published `127.0.0.1:8080:8080` for bridge, or
+      host networking with its documented browser path.
+    - `ASAN_OPTIONS`/`UBSAN_OPTIONS` as in the `wifi` service,
+      a distinct hostname, and no sshd exposure.
+  - The `dev` service definition does not change. Add or extend
+    a `test_dev.py` case pinning that `dev.py up` still composes
+    only `up -d dev`.
+  - `scripts/donny.py` gains a host mode; in-container behaviour
+    is unchanged:
+    - `main()` no longer dies outside the container. Dispatch on
+      `in_container()`: inside, spawn the ELF directly as today;
+      outside, spawn the containerised HWSIM ELF.
+    - Host mode spawns, with pipes and text mode as today:
+      `docker compose -f docker/docker-compose.yml --profile donny-wifi run --rm -i donny-wifi bash -l -c "<path>/components/simulator/exe/donny_hwsim/build_linux/donny_hwsim.elf"`.
+      Build this argv in a pure helper so host-runnable unit
+      tests can pin it without Docker.
+    - `DONNY_FLASH_FILE` is set to the container-side path
+      (`/project/.../build_linux/donny_hwsim_flash.bin`); the
+      bind mount makes it the same file host-side `--new-nvs`
+      erases.
+    - Restarts reuse the same spawn path. `close()` terminates
+      the compose process and waits, so `--rm` removes the
+      container and its daemons.
+    - The ELF-missing error names
+      `./scripts/dev.py build components/simulator/exe/donny_hwsim`.
+    - The docstring documents both modes and that host mode runs
+      from a WSL Ubuntu or Linux Mint terminal.
+  - Extend `scripts/test_donny.py` for the argv helper, the
+    in/out-of-container dispatch, and the flash env path.
+  - Update `docker/AGENTS.md` and the `doc/Developer.md` Wi-Fi
+    section: the new service, why it is profiled, and any
+    host caveat Bucket 1 recorded.
+  - **Done when:** pycodestyle and `self-check` pass,
+    `docker compose config` validates from the host, the `dev`
+    service diff is empty, and `./scripts/dev.py up` followed by
+    `./scripts/dev.py down` behaves as before.
+
+- [ ] **Bucket 6 — end-to-end verification in Configure mode.**
+  - Build the variant (`./scripts/dev.py build
+    components/simulator/exe/donny_hwsim`), then from a WSL host
+    terminal run `python3 scripts/donny.py`.
+  - In the TUI send switch state power on, config on, run off
+    (exact field spellings from the console protocol) and wait
+    for the model snapshot.
+  - Open `http://localhost:8080/` in the host browser; the config
+    page loads.
+  - Enter the real router SSID/password, leave the NTP host at
+    its default, paste the real Sheets destination URL (runtime
+    only), and choose **Test connectivity**: station, NTP, and
+    destination all report success, with a station IP shown.
+  - Repeat with a wrong station password: the station stage
+    fails, the page keeps being served, then the correct
+    password succeeds again.
+  - Save the configuration from the page, restart the simulator
+    from `donny.py`, and confirm Configure mode connects the
+    station on boot with the saved credentials.
+  - Quit `donny.py`: the container is removed, port 8080 is free
+    again, and no `hostapd`/`wpa_supplicant` survives.
+  - **Done when:** every step above is observed and the
+    `donny.py` session log is pasted into the PR description.
+    The destination URL itself never appears in the PR.
+
+- [ ] **Bucket 7 — quality gates.**
+  - Run the full gates and fix what they report:
+    - `./scripts/dev.py qc`
+    - `./scripts/dev.py build --analyzer`
+    - `./scripts/dev.py wifi` running
+      `components/simulator/exe/wifi_hwsim/test.py` (the privileged
+      backend changed in Buckets 2–3)
+  - Confirm CI-shaped commands still pass without the new
+    profile: pull/build/`test-linux` via the normal `dev`
+    service, which `qc` exercises.
+  - **Done when:** all gates pass, and this plan is ready to
+    move to `doc/plans/archive/` per the `plan_execution` skill.
+
+## Deviations
+
+### Bucket 1 — spike results (2026-12-14)
+
+- Module and radios: **yes, with a race.** `mac80211_hwsim`
+  loads in the shared WSL2 VM kernel (6.18.58.1-microsoft-standard-WSL2)
+  and creates `wlan0`/`wlan1` in the init network namespace;
+  they persist across containers until the VM restarts. On the
+  very first load the radios took longer than `hal_hwsim`'s
+  fixed 500 ms wait to appear (`ip link set wlan0 up` reported
+  no such device), so Bucket 2 must poll for the interfaces
+  instead of sleeping once.
+- Networking: **containerised design refuted on this host.** A
+  Docker Desktop host-networked container runs in a cloned
+  dockerd netns, not the init netns, so the radios are invisible
+  to its `ip`/`hostapd`/`wpa_supplicant` (sysfs still lists them;
+  netlink does not). A server bound to port 18080 in that
+  container was also unreachable from the WSL host loopback.
+  Bridge networking would isolate the radios the same way. On
+  Mint, dockerd runs in the init netns and host networking
+  equals it, so the containerised form should work there; that
+  remains untested.
+- Egress: **yes.** HTTPS GETs to `https://script.google.com/`
+  and `https://example.com/` returned 200 from the `wifi`
+  container.
+- AP mechanism: **additional BSS.** hostapd brought up
+  `wlan0.1` as a second BSS on the same radio/channel, and the
+  station associated to the second SSID. Bucket 3 uses this;
+  the firmware AP keeps its own SSID.
+- Scanning and association time: **about 4 s.** With no
+  `scan_freq` restriction, association on channel 6 completed
+  in roughly 4 s in both the single-BSS and multi-BSS manual
+  runs — inside the 15 s station deadline with margin.
+- Host-run path: **works.** From the WSL host (init netns) as
+  root, manual `hostapd` + `wpa_supplicant` associated cleanly,
+  and the spike daemons were stopped afterwards. The spike
+  installed `hostapd`, `wpasupplicant`, and `iw` on this host
+  (reversible with `apt remove`); no spike processes remain.
+- Consequence: Buckets 2–4 are unaffected (the backend changes
+  and the variant build do not depend on the netns question).
+  Bucket 5's containerised launch cannot work under Docker
+  Desktop, so Bucket 5 needs a redesign decision at review:
+  run the HWSIM ELF directly on the host on both supported
+  hosts (Docker stays build-only, privilege for the ELF child
+  via sudo/setpriv ambient caps), versus containerised on
+  Mint only with WSL unsupported. The core decision — virtual
+  radios, real egress — is unchanged either way.
