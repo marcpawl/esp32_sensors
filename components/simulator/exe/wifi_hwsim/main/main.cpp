@@ -53,17 +53,28 @@ extern "C" void app_main(void)
     esp_log_level_set("*", ESP_LOG_INFO);
     ESP_LOGI(kTag, "starting mac80211_hwsim AP and station");
 
+    // Channel 6 (not the firmware default 1) proves the station finds the
+    // adopted BSS with unrestricted scanning.
     thermo::espidfcpp::AccessPointConfig const access_point{
         .ssid = kSsid,
         .password = kPassword,
-        .channel = 1,
+        .channel = 6,
         .max_connections = 4,
         .visibility = thermo::espidfcpp::SsidVisibility::visible,
     };
 
+    // The station presents the fixed simulator BSS credentials, which
+    // differ from the AP SSID/password above: association can only succeed
+    // if the backend adopted them for its BSS. The env override simulates
+    // a wrong typed password for the never-connects check; it is never
+    // logged.
     thermo::espidfcpp::StationConfig station;
-    station.ssid = kSsid;
-    station.password = kPassword;
+    station.ssid = thermo::hwsim::kStationBssSsid;
+    char const* const station_password =
+        std::getenv("THERMO_HWSIM_STATION_PASSWORD");
+    station.password = station_password != nullptr
+                           ? station_password
+                           : thermo::hwsim::kStationBssPassword;
 
     thermo::espidfcpp::WifiRadio radio;
     radio.init();

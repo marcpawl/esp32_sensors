@@ -39,7 +39,12 @@ constexpr char kHostapdConfig[] = "/tmp/thermo-hwsim/hostapd.conf";
 constexpr char kHostapdControl[] = "/tmp/thermo-hwsim/hostapd";
 constexpr char kSupplicantConfig[] = "/tmp/thermo-hwsim/supplicant.conf";
 constexpr char kSupplicantControl[] = "/tmp/thermo-hwsim/supplicant";
-constexpr int kAssociationAttempts = 100;
+// 50 x 200 ms = 10 s of polling. Unrestricted scanning took 9.7 s from
+// supplicant start to COMPLETED on channel 6 in the Linux Mint Bucket 1
+// spike, and the supplicant has already been scanning while the config and
+// disconnect settle when this poll starts. The cap keeps the whole connect
+// inside the connectivity test's 15 s station deadline.
+constexpr int kAssociationAttempts = 50;
 constexpr int kAssociationDelayMs = 200;
 constexpr int kInterfacePollAttempts = 50;
 constexpr int kInterfacePollDelayMs = 100;
@@ -52,9 +57,6 @@ constexpr std::int8_t kSyntheticStationRssi = -50;
 // The connected pair is delivered this long after `esp_wifi_connect()`
 // returns; see `deliver_station_connected`.
 constexpr int kStationEventDelayMs = 100;
-// The integration AP is fixed on channel 1. Without this the station scans
-// every band, which takes over ten seconds on mac80211_hwsim.
-constexpr char kScanFrequency[] = "2412";
 
 State g_state{};
 char ap_netif{};
@@ -257,19 +259,37 @@ void post_station_connected_deferred() noexcept
     return static_cast<std::int8_t>(value);
 }
 
+// Stop hostapd and wait for it to release the interface. `hostapd_cli` has
+// no `terminate` command in this image's hostapd 2.10 (it replies
+// `Unknown command 'terminate'` and the daemon keeps running, holding
+// wlan0 against any relaunch), so ask with SIGTERM, which hostapd handles
+// cleanly.
+[[nodiscard]] Result terminate_hostapd() noexcept
+{
+    if (quiet_run("pkill -x hostapd") != Result::success) {
+        ESP_LOGW(kTag, "hostapd did not stop cleanly");
+    }
+    for (int attempt = 0; attempt < kInterfacePollAttempts; ++attempt) {
+        if (quiet_run("pgrep -x hostapd") != Result::success) {
+            return Result::success;
+        }
+        vTaskDelay(pdMS_TO_TICKS(kInterfacePollDelayMs));
+    }
+    ESP_LOGW(kTag, "hostapd did not stop cleanly");
+    return Result::failure;
+}
+
 [[nodiscard]] Result stop_access_point() noexcept
 {
     State& state = mutable_state();
     if (state.access_point_running == Active::inactive) {
         return Result::success;
     }
-    std::string const command = std::string{"hostapd_cli -p "} +
-                                kHostapdControl + " -i " +
-                                kAccessPointInterface + " terminate";
-    if (quiet_run(command) != Result::success) {
+    if (terminate_hostapd() != Result::success) {
         ESP_LOGW(kTag, "hostapd did not stop cleanly");
     }
     state.access_point_running = Active::inactive;
+    state.access_point_broadcasts_station = Active::inactive;
     post_wifi_event(WIFI_EVENT_AP_STOP);
     return Result::success;
 }
@@ -291,15 +311,25 @@ void post_station_connected_deferred() noexcept
     return Result::success;
 }
 
-[[nodiscard]] Result start_access_point(wifi_ap_config_t const& config) noexcept
+[[nodiscard]] Result launch_access_point(
+    wifi_ap_config_t const& config) noexcept
 {
     State& state = mutable_state();
-    if (stop_access_point() != Result::success) {
-        return Result::failure;
-    }
 
+    // Simulator-only divergence: while a station is configured, this single
+    // BSS broadcasts the fixed simulator credentials (`kStationBssSsid` /
+    // `kStationBssPassword` in `esp_wifi_hwsim.hpp`), not the AP
+    // SSID/password, on the configured AP channel. The virtual station
+    // associates only when the typed station credentials match those fixed
+    // values, so a wrong SSID or password genuinely fails to associate.
+    bool const station_bss =
+        state.station_configured == Active::active &&
+        !to_string_truncated(state.station_config.ssid,
+                             sizeof(state.station_config.ssid))
+             .empty();
     std::string const ssid =
-        to_string_truncated(config.ssid, sizeof(config.ssid));
+        station_bss ? std::string{kStationBssSsid}
+                    : to_string_truncated(config.ssid, sizeof(config.ssid));
     if (has_line_break(ssid)) {
         ESP_LOGE(kTag, "AP SSID contains a line break");
         return Result::failure;
@@ -314,9 +344,11 @@ void post_station_connected_deferred() noexcept
         "\nignore_broadcast_ssid=" +
         std::to_string(config.ssid_hidden == 0 ? 0 : 1) + "\n";
 
-    if (config.password[0] != '\0') {
-        std::string const password =
-            to_string_truncated(config.password, sizeof(config.password));
+    std::string const password =
+        station_bss
+            ? std::string{kStationBssPassword}
+            : to_string_truncated(config.password, sizeof(config.password));
+    if (!password.empty()) {
         if (has_line_break(password)) {
             ESP_LOGE(kTag, "AP password contains a line break");
             return Result::failure;
@@ -335,9 +367,35 @@ void post_station_connected_deferred() noexcept
     // Wait a bit to give the kernel a chance to perform the updates.
     vTaskDelay(pdMS_TO_TICKS(300));
     state.access_point_running = Active::active;
+    state.access_point_broadcasts_station =
+        station_bss ? Active::active : Active::inactive;
     ++state.access_point_starts;
     post_wifi_event(WIFI_EVENT_AP_START);
     return Result::success;
+}
+
+[[nodiscard]] Result start_access_point(wifi_ap_config_t const& config) noexcept
+{
+    if (stop_access_point() != Result::success) {
+        return Result::failure;
+    }
+    return launch_access_point(config);
+}
+
+// Terminate and relaunch hostapd onto the fixed station BSS without posting
+// `AP_STOP`: this runs from `esp_wifi_set_config(WIFI_IF_STA)` on the
+// reconfigure path, where `WifiRadio` leaves the AP untouched and its
+// monitor would abort on an unexpected `AP_STOP`. `launch_access_point()`
+// still posts `AP_START`, which the wrapper accepts while the AP is enabled.
+[[nodiscard]] Result restart_access_point_bss() noexcept
+{
+    State& state = mutable_state();
+    if (terminate_hostapd() != Result::success) {
+        return Result::failure;
+    }
+    state.access_point_running = Active::inactive;
+    state.access_point_broadcasts_station = Active::inactive;
+    return launch_access_point(state.ap_config);
 }
 
 [[nodiscard]] Result start_station(wifi_sta_config_t const& config) noexcept
@@ -367,7 +425,11 @@ void post_station_connected_deferred() noexcept
     } else {
         body += "    psk=\"" + quoted(password) + "\"\n    key_mgmt=WPA-PSK\n";
     }
-    body += "    scan_freq=" + std::string{kScanFrequency} + "\n}\n";
+    // No scan_freq restriction: the station must find the BSS on the AP
+    // channel wherever it is. Unrestricted scanning took 9.7 s from
+    // supplicant start on channel 6 in the Linux Mint Bucket 1 spike,
+    // inside the poll budget at `kAssociationAttempts`.
+    body += "}\n";
 
     if (write_config(kSupplicantConfig, body) != Result::success) {
         return Result::failure;
@@ -437,10 +499,7 @@ State const& state() noexcept
 
 void simulate_access_point_death() noexcept
 {
-    std::string const command = std::string{"hostapd_cli -p "} +
-                                detail::kHostapdControl + " -i " +
-                                detail::kAccessPointInterface + " terminate";
-    if (detail::quiet_run(command) != detail::Result::success) {
+    if (detail::terminate_hostapd() != detail::Result::success) {
         ESP_LOGW(detail::kTag, "hostapd did not stop for the death test");
     }
     // Deliberately leave `access_point_running` active: only the event is
@@ -607,6 +666,22 @@ extern "C" esp_err_t esp_wifi_set_config(wifi_interface_t interface,
         state.station_configured = thermo::hwsim::Active::active;
         if (driver_running && thermo::hwsim::detail::stop_station() !=
                                   thermo::hwsim::detail::Result::success) {
+            return ESP_FAIL;
+        }
+        // A newly configured station needs the fixed station BSS up before
+        // its supplicant starts. This fires with the driver running
+        // (reconfigure) and with it stopped (apply_interfaces, where the
+        // AP daemon keeps running across the stop and would otherwise
+        // keep broadcasting the AP credentials). When no AP daemon is up
+        // yet, the AP launch on start picks the station BSS up from the
+        // stored config.
+        if (state.access_point_running == thermo::hwsim::Active::active &&
+            state.access_point_configured == thermo::hwsim::Active::active &&
+            state.access_point_broadcasts_station ==
+                thermo::hwsim::Active::inactive &&
+            conf->sta.ssid[0] != '\0' &&
+            thermo::hwsim::detail::restart_access_point_bss() !=
+                thermo::hwsim::detail::Result::success) {
             return ESP_FAIL;
         }
     } else {

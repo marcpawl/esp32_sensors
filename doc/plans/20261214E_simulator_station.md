@@ -170,7 +170,7 @@ Work the buckets in order, stopping for review after each.
     and `test.py` still exits 0 in normal mode and aborts in
     death mode.
 
-- [ ] **Bucket 3 — station credentials create their own AP.**
+- [x] **Bucket 3 — station credentials create their own AP.**
   - In `hal_hwsim`, when a station config is set, ensure hostapd
     broadcasts a BSS with exactly that SSID/password, using the
     mechanism Bucket 1 selected:
@@ -445,3 +445,35 @@ besides this entry.
   has no usable value there, so the documented
   synthetic -50 dBm is the fallback (the demo has
   logged both -30 and -50).
+
+### Bucket 3 — fixed simulator BSS credentials (2026-12-15)
+
+- What: while a station is configured, the single BSS
+  broadcasts the fixed `STASSID` / `STAPASSWORD` (exported
+  from `esp_wifi_hwsim.hpp`), not the typed station
+  SSID/password and not the AP configuration. Bucket 6
+  therefore types those fixed values into the station
+  fields; real router credentials are never used for
+  association (egress is still real, via the container
+  netns). This supersedes Bucket 3's adoption bullets,
+  including empty-password-means-open: the BSS is always
+  WPA, so an empty or wrong typed password never
+  associates.
+- Why: adopting the typed password makes the supplicant
+  match its own BSS by construction, so wrong-password
+  checks in Buckets 3 and 6 could never fail; using the
+  AP-config password instead would make Bucket 6's
+  correct case depend on the separate AP password field.
+  Fixed credentials are checked genuinely by hostapd in
+  both directions. Resolved at review by the user.
+- Hostapd stop fix: `hostapd_cli terminate` is unknown to
+  this image's hostapd 2.10 (the daemon kept running and
+  held `wlan0` against relaunch), a latent bug exposed by
+  the first AP restart in this bucket.
+  `terminate_hostapd()` now SIGTERMs and waits for exit,
+  used by AP stop, the BSS restart, and the death
+  simulation (which now really kills hostapd; `test.py`
+  death mode still aborts as expected). The BSS restart
+  on `set_config(STA)` posts no `AP_STOP`, because the
+  reconfigure path leaves the AP untouched and its
+  monitor would abort on one.
