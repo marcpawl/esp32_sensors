@@ -43,7 +43,6 @@ TEST_CASE("ds18b20 stub bus: no sensors discovers nothing", "[ds18b20_bus]")
 {
     ds18b20_stub_reset();
     thermo::logic::Board board;
-    board.sensors().init();
     const Ds18b20Readings readings = board.sensors().read();
     TEST_ASSERT_TRUE(readings.empty());
 }
@@ -60,7 +59,6 @@ TEST_CASE("ds18b20 stub bus: discovers sensors and decodes temperatures",
     TEST_ASSERT_TRUE(ds18b20_stub_set(0x03, std::nullopt));
 
     thermo::logic::Board board;
-    board.sensors().init();
     const Ds18b20Readings readings = board.sensors().read();
     TEST_ASSERT_EQUAL_UINT32(2, readings.size());
     TEST_ASSERT_TRUE(expected_id(0x03) == readings[0].device_id_);
