@@ -192,7 +192,7 @@ time, stopping for review after each.
     render's `#N`, status texts, and log line agree by
     construction in the test expectations.
 
-- [ ] **Bucket 4: remaining callers and simulator**
+- [x] **Bucket 4: remaining callers and simulator**
   - `application.cpp` boot scan keeps calling `read()` with
     defaults; verify the per-attempt wrapper logs appear at
     boot and the merge behaviour is unchanged.
