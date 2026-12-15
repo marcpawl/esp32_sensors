@@ -51,9 +51,11 @@ ConfigurationWeb::ConfigurationWeb(ConfigurationServer& server,
     (void)server.register_route("/test", test_handler);
     (void)server.register_route("/", form_handler);
 
-#if !defined(CONFIG_IDF_TARGET_LINUX)
-    // The host suites drive the state machine directly, with fakes and an
-    // explicit clock, so no task is created there.
+    // The host suites never construct ConfigurationWeb (they drive
+    // ConnectivityTest directly, with fakes and an explicit clock), so
+    // this task exists only in the real applications, chip and linux
+    // alike. Guarding it out on linux left the simulator's test forever
+    // at `running`, because nothing else calls `step()`.
     TaskHandle_t handle = nullptr;
     BaseType_t const created =
         xTaskCreate(&ConfigurationWeb::test_task_entry, "conn_test",
@@ -63,7 +65,6 @@ ConfigurationWeb::ConfigurationWeb(ConfigurationServer& server,
         abort();
     }
     test_task_.reset(handle);
-#endif
 }
 
 ConfigurationWeb::~ConfigurationWeb() noexcept

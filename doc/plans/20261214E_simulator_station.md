@@ -518,3 +518,20 @@ besides this entry.
   untouched, and compose `config` validates with and
   without the profile. Bucket 6 stops `dev` before host
   mode anyway (the 8080 caveat).
+
+### Bucket 6 — connectivity test task on linux (2026-12-15)
+
+- What: removed the `#if !defined(CONFIG_IDF_TARGET_LINUX)`
+  guard around `conn_test` task creation in
+  `configuration_web.cpp`, contrary to the plan's
+  "liblogic untouched" constraint.
+- Why: the guard (meant for host suites, which never
+  construct `ConfigurationWeb` and drive
+  `ConnectivityTest` directly) also disabled the task in
+  the linux simulator, so a page Test stayed `running`
+  forever — observed live in `logs/202612150922.log`
+  (one POST, about 110 polls, no station activity). The
+  bug pre-dates this branch (stub `donny` likewise).
+- Resolution: user-approved fix in this branch. The task
+  now runs on linux exactly as on chip; the consolidated
+  host suites pass unchanged. No other liblogic change.
