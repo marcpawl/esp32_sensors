@@ -302,31 +302,30 @@ void post_station_connected_deferred() noexcept
 // long while and was slow to exit). Escalate to SIGTERM, then remove any
 // stale socket left by an unclean exit. Container-local by construction:
 // `pgrep` here only sees this container's processes.
+[[nodiscard]] Result wait_supplicant_exited() noexcept
+{
+    for (int attempt = 0; attempt < kInterfacePollAttempts; ++attempt) {
+        if (quiet_run("pgrep -x wpa_supplicant") != Result::success) {
+            return Result::success;
+        }
+        vTaskDelay(pdMS_TO_TICKS(kInterfacePollDelayMs));
+    }
+    return Result::failure;
+}
+
 [[nodiscard]] Result terminate_supplicant() noexcept
 {
-    auto const exited = []() noexcept {
-        return quiet_run("pgrep -x wpa_supplicant") != Result::success;
-    };
-    auto const wait_exited = [&exited]() noexcept {
-        for (int attempt = 0; attempt < kInterfacePollAttempts; ++attempt) {
-            if (exited()) {
-                return Result::success;
-            }
-            vTaskDelay(pdMS_TO_TICKS(kInterfacePollDelayMs));
-        }
-        return Result::failure;
-    };
     std::string const command = std::string{"wpa_cli -p "} +
                                 kSupplicantControl + " -i " +
                                 kStationInterface + " terminate";
     if (quiet_run(command) != Result::success) {
         ESP_LOGW(kTag, "wpa_supplicant did not stop cleanly");
     }
-    if (wait_exited() != Result::success) {
+    if (wait_supplicant_exited() != Result::success) {
         if (quiet_run("pkill -x wpa_supplicant") != Result::success) {
             ESP_LOGW(kTag, "wpa_supplicant did not stop cleanly");
         }
-        if (wait_exited() != Result::success) {
+        if (wait_supplicant_exited() != Result::success) {
             ESP_LOGW(kTag, "wpa_supplicant did not stop cleanly");
             return Result::failure;
         }

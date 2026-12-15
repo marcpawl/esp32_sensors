@@ -295,7 +295,7 @@ Work the buckets in order, stopping for review after each.
     `donny.py` session log is pasted into the PR description.
     The destination URL itself never appears in the PR.
 
-- [ ] **Bucket 7 — quality gates.**
+- [x] **Bucket 7 — quality gates.**
   - Run the full gates and fix what they report:
     - `./scripts/dev.py qc`
     - `./scripts/dev.py build --analyzer`
