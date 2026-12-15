@@ -219,8 +219,19 @@ def run_test(
         raise DriverError(f"POST /test returned HTTP {status}", status)
     print("test started; polling for completion")
     last_printed = None
-    snapshot = get_snapshot(base_url)
-    while snapshot["running"]:
+    snapshot = None
+    while True:
+        try:
+            snapshot = get_snapshot(base_url)
+        except DriverError:
+            # The page can blip away (reboot after a save) mid-poll;
+            # keep trying until the deadline instead of dying on it.
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(1.0)
+            continue
+        if not snapshot["running"]:
+            break
         printed = format_snapshot(snapshot)
         if printed != last_printed:
             print(printed)
@@ -230,7 +241,6 @@ def run_test(
             print(format_snapshot(snapshot))
             return EXIT_OK if expect_failure else EXIT_TEST_FAILED
         time.sleep(1.0)
-        snapshot = get_snapshot(base_url)
     print(format_snapshot(snapshot))
     succeeded = all_stages_succeeded(snapshot)
     if expect_failure:
@@ -238,9 +248,26 @@ def run_test(
     return EXIT_OK if succeeded else EXIT_TEST_FAILED
 
 
-def wait_for_page(base_url: str, timeout: float) -> dict[str, str]:
-    """Poll GET / until the page answers again (after a reboot)."""
+def wait_for_page(
+    base_url: str, timeout: float, expect_reboot: bool = False
+) -> dict[str, str]:
+    """Poll GET / until the page answers.
+
+    With expect_reboot, first wait for the page to go away (the saved
+    configuration reboots the ELF a moment after the POST returns, so
+    an instantly-successful fetch is still the old instance), then
+    wait for it to come back.
+    """
     deadline = time.monotonic() + timeout
+    if expect_reboot:
+        while time.monotonic() < deadline:
+            try:
+                fetch_page_fields(base_url)
+            except DriverError:
+                break
+            time.sleep(0.5)
+        else:
+            raise DriverError("page never went down after saving")
     while True:
         try:
             return fetch_page_fields(base_url)
@@ -258,7 +285,7 @@ def save_config(
     if status != 200:
         raise DriverError(f"POST /config returned HTTP {status}", status)
     print("configuration saved; waiting for the page to return")
-    return wait_for_page(base_url, timeout)
+    return wait_for_page(base_url, timeout, expect_reboot=True)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -319,7 +346,7 @@ def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     base_url = args.base_url.rstrip("/")
     try:
-        page_fields = fetch_page_fields(base_url)
+        page_fields = wait_for_page(base_url, min(args.timeout, 30.0))
     except DriverError as error:
         print(f"driver error: {error}", file=sys.stderr)
         print(

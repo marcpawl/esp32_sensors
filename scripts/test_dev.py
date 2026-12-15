@@ -9143,6 +9143,7 @@ class PythonSourceDiscoveryTests(unittest.TestCase):
                 "scripts/pre_push_hook.py",
                 "scripts/test_dev.py",
                 "scripts/test_donny.py",
+                "scripts/test_donny_host.py",
                 "scripts/test_on_target_driver.py",
                 "scripts/test_pre_push_hook.py",
                 "unit-tests/unit-tests-esp32/test.py",

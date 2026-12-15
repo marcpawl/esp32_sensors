@@ -270,7 +270,7 @@ Work the buckets in order, stopping for review after each.
     service diff is empty, and `./scripts/dev.py up` followed by
     `./scripts/dev.py down` behaves as before.
 
-- [ ] **Bucket 6 — end-to-end verification in Configure mode.**
+- [x] **Bucket 6 — end-to-end verification in Configure mode.**
   - On the Mint PC: build the variant (`./scripts/dev.py build
     components/simulator/exe/donny_hwsim`), then from a host
     terminal run `python3 scripts/donny.py`.
@@ -535,3 +535,30 @@ besides this entry.
 - Resolution: user-approved fix in this branch. The task
   now runs on linux exactly as on chip; the consolidated
   host suites pass unchanged. No other liblogic change.
+
+### Bucket 6 — supplicant restart race, driver reboot wait (2026-12-15)
+
+- What: `stop_station()` now terminates wpa_supplicant
+  through `terminate_supplicant()` (wpa_cli terminate,
+  wait for exit, escalate to SIGTERM, remove the stale
+  control socket), and `test_donny_host.py --save` waits
+  for the page to go down before waiting for it to
+  return, tolerating transient connection errors while
+  polling.
+- Why: the first E2E run's restart-on-boot phase showed
+  a relaunched supplicant failing with `ctrl_iface exists
+  and seems to be in use` — the old daemon had not exited
+  when its replacement started (same class as the Bucket 3
+  hostapd fix) — and the driver's save flow raced the
+  reboot, starting its re-test on the old ELF instance.
+- Resolution: both fixed and re-run green. Session logs
+  `logs/202612150944.log` and `logs/202612150944-1.log`
+  hold the evidence (all stages green, wrong password
+  rejected, boot connect from saved credentials at
+  `Wifi station started STASSID`); they are git-ignored
+  and the destination URL in them must stay out of the
+  PR description (redact if excerpted). An external
+  `docker exec wpa_cli status` probe timed out
+  throughout phase 2 while the ELF's own polling
+  connected fine, so boot association rests on the
+  session-log lines above, not on that probe.

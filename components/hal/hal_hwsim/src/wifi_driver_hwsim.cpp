@@ -294,17 +294,58 @@ void post_station_connected_deferred() noexcept
     return Result::success;
 }
 
+// Stop wpa_supplicant and wait for it to release the control interface.
+// `wpa_cli terminate` only asks the daemon to exit; launching the
+// replacement before it unlinks its socket fails the new supplicant with
+// `ctrl_iface exists and seems to be in use` (seen on the Bucket 6
+// restart-on-boot run, where the old supplicant had been scanning for a
+// long while and was slow to exit). Escalate to SIGTERM, then remove any
+// stale socket left by an unclean exit. Container-local by construction:
+// `pgrep` here only sees this container's processes.
+[[nodiscard]] Result terminate_supplicant() noexcept
+{
+    auto const exited = []() noexcept {
+        return quiet_run("pgrep -x wpa_supplicant") != Result::success;
+    };
+    auto const wait_exited = [&exited]() noexcept {
+        for (int attempt = 0; attempt < kInterfacePollAttempts; ++attempt) {
+            if (exited()) {
+                return Result::success;
+            }
+            vTaskDelay(pdMS_TO_TICKS(kInterfacePollDelayMs));
+        }
+        return Result::failure;
+    };
+    std::string const command = std::string{"wpa_cli -p "} +
+                                kSupplicantControl + " -i " +
+                                kStationInterface + " terminate";
+    if (quiet_run(command) != Result::success) {
+        ESP_LOGW(kTag, "wpa_supplicant did not stop cleanly");
+    }
+    if (wait_exited() != Result::success) {
+        if (quiet_run("pkill -x wpa_supplicant") != Result::success) {
+            ESP_LOGW(kTag, "wpa_supplicant did not stop cleanly");
+        }
+        if (wait_exited() != Result::success) {
+            ESP_LOGW(kTag, "wpa_supplicant did not stop cleanly");
+            return Result::failure;
+        }
+    }
+    if (quiet_run(std::string{"rm -f "} + kSupplicantControl + "/" +
+                  kStationInterface) != Result::success) {
+        ESP_LOGW(kTag, "stale supplicant socket not removed");
+    }
+    return Result::success;
+}
+
 [[nodiscard]] Result stop_station() noexcept
 {
     State& state = mutable_state();
     if (state.station_running == Active::inactive) {
         return Result::success;
     }
-    std::string const command = std::string{"wpa_cli -p "} +
-                                kSupplicantControl + " -i " +
-                                kStationInterface + " terminate";
-    if (quiet_run(command) != Result::success) {
-        ESP_LOGW(kTag, "wpa_supplicant did not stop cleanly");
+    if (terminate_supplicant() != Result::success) {
+        return Result::failure;
     }
     state.station_running = Active::inactive;
     post_station_disconnected();
