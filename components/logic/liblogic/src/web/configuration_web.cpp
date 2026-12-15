@@ -94,7 +94,7 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
     }
 
     configuration_page::render_form(active_->data_, ConfigurationErrors{},
-                                    ctx.body);
+                                    espidfcpp::Ds18b20Readings{}, ctx.body);
     return {.status = espidfcpp::HttpStatus::kOk,
             .content_type = "text/html",
             .no_cache = true};
@@ -145,7 +145,7 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
         // Re-render the form with the submitted values and per-field errors;
         // NVS is untouched.
         configuration_page::render_form(submission.candidate, submission.errors,
-                                        ctx.body);
+                                        espidfcpp::Ds18b20Readings{}, ctx.body);
         return {.status = espidfcpp::HttpStatus::kBadRequest,
                 .content_type = "text/html",
                 .no_cache = true};

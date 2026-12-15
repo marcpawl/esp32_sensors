@@ -145,7 +145,7 @@ and stop for review.
   `./scripts/dev.py test-linux unit-tests/unit-tests-linux`, and no
   existing sensor-configuration case changes behaviour.
 
-- [ ] **Bucket 2 — Render detection status in the sensor table.**
+- [x] **Bucket 2 — Render detection status in the sensor table.**
   In `components/logic/liblogic/include/logic/web/configuration_page.hpp`
   and `components/logic/liblogic/src/web/configuration_page.cpp`:
   - Extend `render_form` with an
@@ -217,3 +217,10 @@ and stop for review.
   code, and the manual checks in Bucket 3 are recorded as done.
 
 ## Deviations
+
+- Bucket 2: the two `render_form` call sites in
+  `components/logic/liblogic/src/web/configuration_web.cpp` were
+  updated to pass an empty `Ds18b20Readings{}` in this bucket,
+  because that file compiles into `liblogic` on both targets and
+  the tree must build between buckets. Bucket 3 replaces both
+  with the fresh scan as planned. No other Bucket 3 work moved.

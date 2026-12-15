@@ -17,6 +17,7 @@
 #include <optional>
 #include <string_view>
 
+#include "espidfcpp/ds18b20.hpp"
 #include "espidfcpp/http_server_types.hpp"
 #include "logic/configuration_data.hpp"
 #include "logic/configuration_validation.hpp"
@@ -48,9 +49,12 @@ inline constexpr std::string_view kSensorNameFieldPrefix = "sensor_name_";
 
 // Renders `GET /`: the configuration form, prefilled with `data`. `errors` is
 // empty on a normal load and carries the per-field messages after a rejected
-// `POST /config`.
+// `POST /config`. `readings` is the latest 1-Wire scan: each sensor row's
+// status and temperature are classified against it.
 void render_form(ConfigurationData const& data,
-                 ConfigurationErrors const& errors, Page& out) noexcept;
+                 ConfigurationErrors const& errors,
+                 espidfcpp::Ds18b20Readings const& readings,
+                 Page& out) noexcept;
 
 // Renders the page returned by a successful `POST /config`: it says the device
 // is rebooting, offers a link back to the form, and asks the browser to return

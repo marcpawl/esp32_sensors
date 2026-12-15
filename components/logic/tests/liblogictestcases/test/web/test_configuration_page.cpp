@@ -14,7 +14,9 @@
 #include <string_view>
 
 #include <cstddef>
+#include <cstdint>
 
+#include "espidfcpp/ds18b20.hpp"
 #include "espidfcpp/wifi_types.hpp"
 #include "logic/configuration_data.hpp"
 #include "logic/configuration_validation.hpp"
@@ -22,7 +24,9 @@
 
 namespace {
 
+using thermo::espidfcpp::Ds18b20Readings;
 using thermo::espidfcpp::SsidVisibility;
+using thermo::espidfcpp::TemperatureSensorReading;
 using thermo::logic::ConfigurationData;
 using thermo::logic::ConfigurationError;
 using thermo::logic::ConfigurationErrors;
@@ -33,6 +37,7 @@ using thermo::logic::configuration_page::Page;
 using thermo::logic::configuration_page::render_form;
 using thermo::logic::configuration_page::render_saved;
 using thermo::logic::configuration_page::script;
+using thermo::utility::CentiCelsius;
 
 std::string_view view(Page const& page)
 {
@@ -67,6 +72,38 @@ void add_mapping(ConfigurationData& data, std::string_view id_hex,
     data.sensor_name_mappings_.push_back(mapping);
 }
 
+enum class Readable : std::uint8_t { kUnreadable = 0, kReadable };
+
+// A scan result for one device. Unreadable leaves the temperature
+// empty: discovered, but unreadable.
+void add_reading(Ds18b20Readings& readings, std::string_view id_hex,
+                 Readable readable)
+{
+    const auto device_id = parse_device_id(id_hex);
+    TEST_ASSERT_TRUE(device_id.has_value());
+    TemperatureSensorReading reading{};
+    reading.device_id_ = *device_id;
+    if (readable == Readable::kReadable) {
+        reading.temperature_ = CentiCelsius{2150};
+    }
+    readings.push_back(reading);
+}
+
+std::size_t count_occurrences(Page const& page, std::string_view needle)
+{
+    std::size_t count = 0;
+    std::string_view rest = view(page);
+    for (;;) {
+        const std::size_t pos = rest.find(needle);
+        if (pos == std::string_view::npos) {
+            break;
+        }
+        ++count;
+        rest = rest.substr(pos + needle.size());
+    }
+    return count;
+}
+
 }  // namespace
 
 // --- The form ----------------------------------------------------------------
@@ -75,7 +112,7 @@ TEST_CASE("configuration page: the form posts to /config",
           "[configuration_page]")
 {
     Page page;
-    render_form(make_data(), ConfigurationErrors{}, page);
+    render_form(make_data(), ConfigurationErrors{}, Ds18b20Readings{}, page);
     TEST_ASSERT_TRUE(contains(page, R"(action="/config")"));
     TEST_ASSERT_TRUE(contains(page, R"(method="post")"));
 }
@@ -84,7 +121,7 @@ TEST_CASE("configuration page: current values are prefilled",
           "[configuration_page]")
 {
     Page page;
-    render_form(make_data(), ConfigurationErrors{}, page);
+    render_form(make_data(), ConfigurationErrors{}, Ds18b20Readings{}, page);
 
     TEST_ASSERT_TRUE(contains(page, R"(name="ap_ssid")"));
     TEST_ASSERT_TRUE(contains(page, R"(value="Thermo")"));
@@ -175,7 +212,7 @@ TEST_CASE("configuration page: the channel limits are rendered",
           "[configuration_page]")
 {
     Page page;
-    render_form(make_data(), ConfigurationErrors{}, page);
+    render_form(make_data(), ConfigurationErrors{}, Ds18b20Readings{}, page);
     TEST_ASSERT_TRUE(contains(page, R"(min="1" max="13")"));
     TEST_ASSERT_TRUE(contains(page, R"(maxlength="32")"));
     TEST_ASSERT_TRUE(contains(page, R"(minlength="8" maxlength="63")"));
@@ -193,7 +230,7 @@ TEST_CASE("configuration page: a maximum-length destination fits the page",
         data.connectivity_.destination.push_back(i == 0 ? 'h' : 'd');
     }
     Page page;
-    render_form(data, ConfigurationErrors{}, page);
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, page);
     TEST_ASSERT_TRUE(contains(page, R"(name="dest_url")"));
     TEST_ASSERT_TRUE(page.size() < page.capacity());
 }
@@ -202,7 +239,7 @@ TEST_CASE("configuration page: the client limit is fixed at one",
           "[configuration_page]")
 {
     Page page;
-    render_form(make_data(), ConfigurationErrors{}, page);
+    render_form(make_data(), ConfigurationErrors{}, Ds18b20Readings{}, page);
     TEST_ASSERT_FALSE(contains(page, R"(name="ap_max_connections")"));
     TEST_ASSERT_TRUE(contains(page, "Clients: one at a time"));
 }
@@ -211,13 +248,14 @@ TEST_CASE("configuration page: the current visibility is selected",
           "[configuration_page]")
 {
     Page hidden;
-    render_form(make_data(), ConfigurationErrors{}, hidden);
+    render_form(make_data(), ConfigurationErrors{}, Ds18b20Readings{}, hidden);
     TEST_ASSERT_TRUE(contains(hidden, R"(<option value="hidden" selected>)"));
 
     auto visible_data = make_data();
     visible_data.wifi_.access_point_.visibility = SsidVisibility::visible;
     Page visible;
-    render_form(visible_data, ConfigurationErrors{}, visible);
+    render_form(visible_data, ConfigurationErrors{}, Ds18b20Readings{},
+                visible);
     TEST_ASSERT_TRUE(contains(visible, R"(<option value="visible" selected>)"));
 }
 
@@ -226,7 +264,7 @@ TEST_CASE("configuration page: values are HTML-escaped", "[configuration_page]")
     auto data = make_data();
     data.wifi_.access_point_.ssid = R"(a"b<c>&d'e)";
     Page page;
-    render_form(data, ConfigurationErrors{}, page);
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, page);
     TEST_ASSERT_TRUE(contains(page, "a&quot;b&lt;c&gt;&amp;d&#39;e"));
     // The raw text must not appear.
     TEST_ASSERT_FALSE(contains(page, R"(a"b<c>&d'e)"));
@@ -240,7 +278,7 @@ TEST_CASE("configuration page: field errors are rendered inline",
         ConfigurationError{ConfigurationField::kAccessPointPassword,
                            "Password must be 8-63 characters"});
     Page page;
-    render_form(make_data(), errors, page);
+    render_form(make_data(), errors, Ds18b20Readings{}, page);
     TEST_ASSERT_TRUE(contains(page, R"(class="error" role="alert")"));
     TEST_ASSERT_TRUE(contains(page, "Password must be 8-63 characters"));
 }
@@ -249,7 +287,7 @@ TEST_CASE("configuration page: the form links the cached script",
           "[configuration_page]")
 {
     Page page;
-    render_form(make_data(), ConfigurationErrors{}, page);
+    render_form(make_data(), ConfigurationErrors{}, Ds18b20Readings{}, page);
     TEST_ASSERT_TRUE(contains(page, R"(<script src="/config.js?v=)"));
     // The script moved out of the page; only the versioned link remains.
     TEST_ASSERT_FALSE(contains(page, "field.defaultValue"));
@@ -260,7 +298,7 @@ TEST_CASE("configuration page: each password has a reveal button",
           "[configuration_page]")
 {
     Page page;
-    render_form(make_data(), ConfigurationErrors{}, page);
+    render_form(make_data(), ConfigurationErrors{}, Ds18b20Readings{}, page);
     TEST_ASSERT_TRUE(contains(
         page, R"(type="button" class="reveal" data-target="ap_password")"));
     TEST_ASSERT_TRUE(contains(page, R"(data-target="sta_password")"));
@@ -287,7 +325,7 @@ TEST_CASE("configuration page: a sensor mapping renders its ROM ID and name",
     auto data = make_data();
     add_mapping(data, "28FF64A1B21603C4", "Garage");
     Page page;
-    render_form(data, ConfigurationErrors{}, page);
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, page);
 
     TEST_ASSERT_TRUE(contains(page, "<th>ROM ID</th>"));
     TEST_ASSERT_TRUE(contains(page, "<th>Name</th>"));
@@ -304,7 +342,7 @@ TEST_CASE("configuration page: an empty sensor name renders the ROM ID",
     auto data = make_data();
     add_mapping(data, "28FF64A1B21603C4", "");
     Page page;
-    render_form(data, ConfigurationErrors{}, page);
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, page);
     TEST_ASSERT_TRUE(contains(page, R"(value="28FF64A1B21603C4")"));
 }
 
@@ -314,18 +352,76 @@ TEST_CASE("configuration page: sensor names are HTML-escaped",
     auto data = make_data();
     add_mapping(data, "28FF64A1B21603C4", R"(a"b<c>&d'e)");
     Page page;
-    render_form(data, ConfigurationErrors{}, page);
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, page);
     TEST_ASSERT_TRUE(contains(page, "a&quot;b&lt;c&gt;&amp;d&#39;e"));
     TEST_ASSERT_FALSE(contains(page, R"(a"b<c>&d'e)"));
 }
 
-TEST_CASE("configuration page: no mappings renders the empty state",
+TEST_CASE("configuration page: a readable sensor shows its temperature",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    add_mapping(data, "28FF64A1B21603C4", "Garage");
+    Ds18b20Readings readings;
+    add_reading(readings, "28FF64A1B21603C4", Readable::kReadable);
+    Page page;
+    render_form(data, ConfigurationErrors{}, readings, page);
+
+    TEST_ASSERT_TRUE(contains(page, "✓ Detected"));
+    TEST_ASSERT_TRUE(contains(page, "21.5 °C"));
+    TEST_ASSERT_FALSE(contains(page, "✗ Not detected"));
+}
+
+TEST_CASE("configuration page: an unreadable sensor is detected-unreadable",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    add_mapping(data, "28FF64A1B21603C4", "Garage");
+    Ds18b20Readings readings;
+    add_reading(readings, "28FF64A1B21603C4", Readable::kUnreadable);
+    Page page;
+    render_form(data, ConfigurationErrors{}, readings, page);
+
+    TEST_ASSERT_TRUE(contains(page, "⚠ Detected — unreadable"));
+    TEST_ASSERT_FALSE(contains(page, "21.5 °C"));
+    TEST_ASSERT_TRUE(contains(page, "<td>—</td>"));
+}
+
+TEST_CASE("configuration page: an absent sensor is not detected but editable",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    add_mapping(data, "28FF64A1B21603C4", "Garage");
+    Page page;
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, page);
+
+    TEST_ASSERT_TRUE(contains(page, "✗ Not detected"));
+    TEST_ASSERT_TRUE(contains(page, R"(name="sensor_name_28FF64A1B21603C4")"));
+    TEST_ASSERT_TRUE(contains(page, R"(value="Garage")"));
+    TEST_ASSERT_TRUE(contains(page, "<td>—</td>"));
+}
+
+TEST_CASE("configuration page: unused slots render as placeholder rows",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    add_mapping(data, "28FF64A1B21603C4", "Garage");
+    Page page;
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, page);
+
+    TEST_ASSERT_TRUE(contains(page, "<legend>Temperature sensors</legend>"));
+    TEST_ASSERT_TRUE(contains(page, "<th>Status</th><th>Temperature</th>"));
+    TEST_ASSERT_EQUAL_UINT(2, count_occurrences(page, "○ No sensor"));
+    TEST_ASSERT_EQUAL_UINT(2, count_occurrences(page, "(no sensor)"));
+    TEST_ASSERT_FALSE(contains(page, "No sensors have been discovered yet."));
+}
+
+TEST_CASE("configuration page: no mappings renders only placeholder rows",
           "[configuration_page]")
 {
     Page page;
-    render_form(make_data(), ConfigurationErrors{}, page);
-    TEST_ASSERT_TRUE(contains(page, "No sensors have been discovered yet."));
-    TEST_ASSERT_TRUE(contains(page, "<legend>Temperature sensors</legend>"));
+    render_form(make_data(), ConfigurationErrors{}, Ds18b20Readings{}, page);
+    TEST_ASSERT_EQUAL_UINT(3, count_occurrences(page, "○ No sensor"));
 }
 
 TEST_CASE("configuration page: a sensor names error is rendered",
@@ -336,7 +432,7 @@ TEST_CASE("configuration page: a sensor names error is rendered",
         ConfigurationError{ConfigurationField::kSensorNames,
                            thermo::logic::kSensorNameDuplicateMessage});
     Page page;
-    render_form(make_data(), errors, page);
+    render_form(make_data(), errors, Ds18b20Readings{}, page);
     TEST_ASSERT_TRUE(
         contains(page, thermo::logic::kSensorNameDuplicateMessage));
     TEST_ASSERT_TRUE(contains(page, R"(class="error" role="alert")"));
@@ -350,7 +446,7 @@ TEST_CASE("configuration page: three maximum-length names fit the page",
     add_mapping(data, "1112131415161718", std::string(32, 'B'));
     add_mapping(data, "2122232425262728", std::string(32, 'C'));
     Page page;
-    render_form(data, ConfigurationErrors{}, page);
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, page);
     TEST_ASSERT_TRUE(contains(page, R"(name="sensor_name_0102030405060708")"));
     TEST_ASSERT_TRUE(contains(page, R"(name="sensor_name_2122232425262728")"));
     TEST_ASSERT_TRUE(page.size() < page.capacity());
