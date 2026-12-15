@@ -98,9 +98,12 @@ internet.
   ends at a green connectivity test from Configure mode.
 - The real Sheets destination URL is typed at runtime and never
   committed, logged by the plan, or written into fixtures.
-- Supported hosts are WSL Ubuntu (this PC) and Linux Mint. Where
-  Docker networking semantics differ, the spike in Bucket 1
-  records which mode each host needs.
+- Supported host for the HWSIM variant is Linux Mint (a
+  real-Linux Docker host, where host networking is the init
+  netns). WSL Ubuntu under Docker Desktop is unsupported for
+  it: Bucket 1 proved the radios and port 8080 are unreachable
+  from such containers. The stub `donny` keeps working
+  everywhere as today.
 
 ## Buckets
 
@@ -251,8 +254,12 @@ Work the buckets in order, stopping for review after each.
       container and its daemons.
     - The ELF-missing error names
       `./scripts/dev.py build components/simulator/exe/donny_hwsim`.
-    - The docstring documents both modes and that host mode runs
-      from a WSL Ubuntu or Linux Mint terminal.
+    - The docstring documents both modes and that host mode is
+      for a real-Linux Docker host (Linux Mint).
+    - Host mode refuses to run under WSL (detect via the kernel
+      release string or `WSL_DISTRO_NAME`) with a message naming
+      the Docker Desktop netns limitation and pointing at Mint,
+      instead of failing obscurely inside the container.
   - Extend `scripts/test_donny.py` for the argv helper, the
     in/out-of-container dispatch, and the flash env path.
   - Update `docker/AGENTS.md` and the `doc/Developer.md` Wi-Fi
@@ -264,8 +271,8 @@ Work the buckets in order, stopping for review after each.
     `./scripts/dev.py down` behaves as before.
 
 - [ ] **Bucket 6 — end-to-end verification in Configure mode.**
-  - Build the variant (`./scripts/dev.py build
-    components/simulator/exe/donny_hwsim`), then from a WSL host
+  - On the Mint PC: build the variant (`./scripts/dev.py build
+    components/simulator/exe/donny_hwsim`), then from a host
     terminal run `python3 scripts/donny.py`.
   - In the TUI send switch state power on, config on, run off
     (exact field spellings from the console protocol) and wait
@@ -348,3 +355,19 @@ Work the buckets in order, stopping for review after each.
   via sudo/setpriv ambient caps), versus containerised on
   Mint only with WSL unsupported. The core decision — virtual
   radios, real egress — is unchanged either way.
+
+### Bucket 1 — decision: Mint only (2026-12-14)
+
+- Resolved at review: containerised on Mint only (Bucket 5 as
+  written, plus a WSL refusal in host mode). The host-run ELF
+  alternative was considered and rejected for now: it needs
+  host packages (`hostapd`, `wpasupplicant`, `iw`,
+  `iproute2`, `kmod`), glibc at least 2.39 to run the
+  container-built ELF, a sudo/setpriv privilege path, and a
+  guard against the backend's hardcoded `wlan0`/`wlan1` names
+  colliding with Mint's physical Wi-Fi. The containerised form
+  needs none of that where dockerd runs in the init netns.
+- Work transfers to the Mint PC at this checkpoint: continue
+  with Bucket 2 there. Buckets 6–7 verification also happens
+  on Mint; the WSL host packages installed by the spike can
+  be removed with `apt remove hostapd wpasupplicant iw`.
