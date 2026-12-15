@@ -371,3 +371,51 @@ Work the buckets in order, stopping for review after each.
   with Bucket 2 there. Buckets 6–7 verification also happens
   on Mint; the WSL host packages installed by the spike can
   be removed with `apt remove hostapd wpasupplicant iw`.
+
+### Bucket 1 — spike repeated on Mint (2026-12-15)
+
+Host is Linux Mint 22.3 on kernel 7.0.0-44-generic. The
+containerised form refuted under Docker Desktop works here:
+
+- Module and radios: **yes.** `modprobe mac80211_hwsim
+  radios=2` inside the `wifi` container exited 0 and
+  `wlan0`/`wlan1` appeared free, the physical NIC being
+  `wlp0s20f3`. After `rmmod`, the unchanged demo ELF passed
+  cold (`radio up` with AP and station active), so the WSL
+  500 ms race did not reproduce in this single cold run;
+  Bucket 2 should still poll for the interfaces.
+- Networking: **host networking.** The container's netns
+  (`net:[4026531833]`) is the host's, and a throwaway HTTP
+  server on port 18080 in the `wifi` container answered
+  200 to a host `curl` and showed in host `ss`. Port 8080
+  was held during the spike by the long-running `dev`
+  publish, with nothing serving behind it: Bucket 5 must
+  not bind 8080 host-networked while `dev.py up` runs.
+- Egress: **yes.** DNS resolves `script.google.com` from
+  the `wifi` container, and an HTTPS GET completes (302,
+  or 200 when following redirects).
+- AP mechanism: **SSID rewrite.** An additional BSS is
+  refuted on this kernel with hostapd 2.10. Foreground
+  hostapd logs show `BSS count 2` and `START_AP` for both
+  `wlan0` and `wlan0.1`, then a kernel `STOP_AP` for
+  `wlan0.1` about 75 ms later; `wlan0.1` reverts to
+  `managed`, no beacon for it is scannable, and the
+  supplicant stays `SCANNING` beyond 60 s. The same
+  happens with a pre-created `__ap` `wlan0.1` and two
+  hostapd instances. The wiphy advertises up to 2048
+  AP/managed interfaces and the kernel logs no reason.
+  Bucket 3 therefore takes its SSID-rewrite branch on
+  Mint, with the documented simulator-only divergence.
+- Scanning and association: **9.7 s.** Single-BSS on
+  channel 6 with no `scan_freq`, from supplicant start to
+  `wpa_state=COMPLETED`; a targeted 2437 MHz scan found
+  the AP first. Inside the 15 s deadline, with less
+  margin than the WSL spike's roughly 4 s.
+- Demo unchanged: the build passes (after removing a
+  stale partial `build_linux`), the ELF exits 0, and
+  `test.py` passes in normal and AP-death modes.
+
+Spike daemons were stopped and the leftover `wlan0.1`
+deleted; `mac80211_hwsim` stays loaded with `wlan0` and
+`wlan1` down, as after any demo run. No file changed
+besides this entry.
