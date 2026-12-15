@@ -5411,7 +5411,13 @@ class DevContainerUpTests(unittest.TestCase):
             self.assertEqual(dev.cmd_up(), 0)
         finally:
             dev.is_in_container, dev.run = original_in_container, original_run
-        self.assertEqual(calls, [dev._compose_command("up", "-d", "dev")])
+        self.assertEqual(
+            calls,
+            [[
+                "docker", "compose", "-f", "docker/docker-compose.yml",
+                "up", "-d", "dev",
+            ]],
+        )
 
 
 class DevContainerDownTests(unittest.TestCase):

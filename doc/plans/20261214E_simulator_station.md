@@ -220,7 +220,7 @@ Work the buckets in order, stopping for review after each.
     passes, the root `./scripts/dev.py build` passes including
     stub `donny`, and `--analyzer` passes for the new project.
 
-- [ ] **Bucket 5 — compose service and host-side `donny.py`.**
+- [x] **Bucket 5 — compose service and host-side `donny.py`.**
   - `docker/docker-compose.yml`: add a profiled `donny-wifi`
     service (profile `donny-wifi`) following the `wifi` service:
     - Same pinned image and `pull_policy`, root start through
@@ -494,3 +494,27 @@ besides this entry.
   selecting it always links the driver. Reuse of
   `exe/donny/main/` by relative path worked as planned;
   the stub `donny` target and sources are untouched.
+
+### Bucket 5 — host-mode close reaps its container (2026-12-15)
+
+- What: `close()` in host mode also stops running
+  `donny-wifi` containers by compose label (`docker ps`
+  plus `docker stop`) after terminating the compose
+  process, and the service sets no TTY.
+- Why: a host-mode smoke run showed terminating
+  `docker compose run` kills the client but leaves its
+  container running (bash defers SIGTERM while waiting
+  on the ELF, and `compose stop` does not track `run`
+  containers), so `--rm` never fired and the container
+  was orphaned. A TTY would also put terminal echo and
+  line discipline on the protocol pipes.
+- Resolution: label-based stop in
+  `_stop_host_containers()` (mock-pinned in
+  `test_donny.py`, re-smoked live: no container survives
+  `close()`). The `dev.py up`/`down` live cycle was not
+  run — the long-running `dev` container is in active
+  use on this machine — but `up` is pinned to the literal
+  `up -d dev` argv in `test_dev.py`, `cmd_up` is
+  untouched, and compose `config` validates with and
+  without the profile. Bucket 6 stops `dev` before host
+  mode anyway (the 8080 caveat).

@@ -271,6 +271,25 @@ each mode. Normal mode must exit 0 with `radio up`; death mode must abort
 with `SoftAP stopped unexpectedly`. The virtual radios may make the host
 network manager offer the test AP; that is expected and needs no connection.
 
+The same backend runs the full simulator as `donny_hwsim`, the HWSIM
+variant of `donny`. On a real-Linux host (Linux Mint), running
+`python3 scripts/donny.py` outside a container spawns it in the
+profiled `donny-wifi` compose service, which mirrors the `wifi`
+service above. Configure mode then serves its page at
+`http://localhost:8080`. Caveats:
+
+- Stop the long-running `dev` container first (`./scripts/dev.py
+  down`): host networking binds the host's port 8080 directly, which
+  collides with the `dev` service's published port.
+- WSL under Docker Desktop is unsupported: its containers run in a
+  cloned network namespace where the hwsim radios are invisible, and
+  `donny.py` refuses to start there.
+- The virtual AP broadcasts the fixed simulator credentials
+  `STASSID` / `STAPASSWORD`, so those are the values to type into the
+  station fields. No association to a real router ever happens; only
+  the page's IP traffic (NTP, destination) leaves via the host
+  network.
+
 ### Debugging the firmware (JTAG)
 
 The board has two USB ports, and they do different jobs:

@@ -278,6 +278,50 @@ services:
     entrypoint: ["/bin/bash", "/project/docker/wifi-entrypoint.sh"]
     command: ["/bin/bash", "-l"]
 
+  # Opt-in containerised donny. `scripts/donny.py` on a real-Linux host
+  # (Linux Mint) spawns this service to run donny_hwsim.elf. It follows
+  # the wifi service above: root-started for the capabilities, dropped
+  # to the work-tree owner by wifi-entrypoint.sh, host networking, and
+  # the host's kernel modules. Host networking binds the host's port
+  # 8080 directly (no published port, so the browser path is simply
+  # http://localhost:8080), which means the long-running dev container
+  # must not be up at the same time: its published 8080 would collide.
+  # No TTY: donny.py talks line-JSON over pipes. Mint-only in practice:
+  # under WSL/Docker Desktop the container netns is not the host's and
+  # the hwsim radios are invisible there (donny.py refuses to run).
+  donny-wifi:
+    profiles: ["donny-wifi"]
+    image: marcpawl/esp-idf:20261207
+    pull_policy: missing
+
+    user: "0:0"
+    network_mode: host
+    hostname: donnywifi
+    init: true
+    stdin_open: true
+
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+      - SYS_MODULE
+
+    volumes:
+      - ..:/project
+      # The host kernel's modules are required to load mac80211_hwsim.
+      - /lib/modules:/lib/modules:ro
+      # nl80211 state lives under /sys; read-only is enough for inspection.
+      - /sys:/sys:ro
+
+    environment:
+      UBSAN_OPTIONS: "halt_on_error=1:print_stacktrace=1"
+      ASAN_OPTIONS: "halt_on_error=1:abort_on_error=1:print_stacktrace=1"
+      # Taken from the host environment donny.py sets: the container-side
+      # flash image path. A null value means "take from the host env".
+      DONNY_FLASH_FILE:
+
+    entrypoint: ["/bin/bash", "/project/docker/wifi-entrypoint.sh"]
+    command: ["/bin/bash", "-l"]
+
 volumes:
   idf-bash-history:
   idf-espressif-cache:
