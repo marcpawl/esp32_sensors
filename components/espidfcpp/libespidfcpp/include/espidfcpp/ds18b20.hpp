@@ -13,9 +13,9 @@
 #pragma once
 
 #include <array>
-#include <optional>
 
 #include <cstddef>
+#include <expected>
 
 #include "espidfcpp/gpio.hpp"
 #include "hwconfig/hwconfig.hpp"
@@ -36,11 +36,30 @@ inline constexpr std::size_t kOnewireDeviceIdBytes = 8;
 // `kOnewireDeviceIdBytes - 1`.
 using OnewireDeviceId = std::array<std::byte, kOnewireDeviceIdBytes>;
 
-// One discovered device and its temperature. A missing or unreadable
-// scratchpad leaves the temperature empty.
+// Why a discovered device gave no temperature. The three values are
+// the three distinct failure points of a scan, kept separate so a
+// wiring fault (presence lost, no response) can be told apart from
+// corrupted data (bad CRC) in the field.
+enum class TemperatureReadError : std::uint8_t {
+    // Presence vanished between discovery and the bus-wide
+    // conversion, so no device accepted a conversion.
+    kNoPresenceBeforeConversion = 0,
+    // The device did not answer the reset that precedes its
+    // scratchpad read.
+    kScratchpadNoResponse,
+    // The scratchpad's CRC byte did not match its contents.
+    kScratchpadBadCrc,
+};
+
+// One discovered device and its temperature: the value on success,
+// otherwise the reason it could not be read. The error default
+// matters: a default-constructed `expected` would otherwise hold
+// a default `CentiCelsius` (0.00 degC) and masquerade as a
+// reading, so an unread reading reports an error instead.
 struct TemperatureSensorReading {
     OnewireDeviceId device_id_{};
-    std::optional<utility::CentiCelsius> temperature_;
+    std::expected<utility::CentiCelsius, TemperatureReadError> temperature_{
+        std::unexpected(TemperatureReadError::kNoPresenceBeforeConversion)};
 };
 
 // Discovery order is the Dallas search order, not a sorted or stable order.
@@ -64,7 +83,8 @@ class Ds18b20 {
 
     // Discovers every DS18B20 on the bus, runs one bus-wide conversion, waits
     // for it, and reads each device's scratchpad. A device that stops
-    // responding or whose scratchpad CRC is bad yields an empty temperature.
+    // responding or whose scratchpad CRC is bad yields that error in
+    // its reading's temperature instead of a value.
     Ds18b20Readings read() noexcept;
 
   private:

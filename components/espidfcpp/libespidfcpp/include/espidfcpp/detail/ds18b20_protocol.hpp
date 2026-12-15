@@ -13,7 +13,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <expected>
 
 #include "espidfcpp/ds18b20.hpp"
 
@@ -190,7 +190,10 @@ class Ds18b20Protocol {
                 for (std::size_t i = 0; i < id.size(); ++i) {
                     id[i] = static_cast<std::byte>(rom[i]);
                 }
-                readings.push_back({id, std::nullopt});
+                readings.push_back(
+                    {id,
+                     std::unexpected(
+                         TemperatureReadError::kNoPresenceBeforeConversion)});
             }
 
             if (last_discrepancy == 0) {
@@ -199,11 +202,11 @@ class Ds18b20Protocol {
         }
     }
 
-    [[nodiscard]] std::optional<utility::CentiCelsius> read_scratchpad(
-        OnewireDeviceId const& id) noexcept
+    [[nodiscard]] std::expected<utility::CentiCelsius, TemperatureReadError>
+    read_scratchpad(OnewireDeviceId const& id) noexcept
     {
         if (!line_.reset()) {
-            return std::nullopt;
+            return std::unexpected(TemperatureReadError::kScratchpadNoResponse);
         }
         write_byte(kMatchRom);
         for (std::byte const byte : id) {
@@ -216,7 +219,7 @@ class Ds18b20Protocol {
             byte = read_byte();
         }
         if (crc8(scratchpad, 8) != scratchpad[8]) {
-            return std::nullopt;
+            return std::unexpected(TemperatureReadError::kScratchpadBadCrc);
         }
 
         const std::int16_t raw = static_cast<std::int16_t>(

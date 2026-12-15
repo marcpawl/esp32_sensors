@@ -89,7 +89,7 @@ Implementation follows the `plan_execution` skill
 (`.opencode/skills/plan_execution/SKILL.md`), one bucket at a
 time, stopping for review after each.
 
-- [ ] **Bucket 1: `std::expected` result type (`espidfcpp`)**
+- [x] **Bucket 1: `std::expected` result type (`espidfcpp`)**
   - In `ds18b20.hpp`: add
     `enum class TemperatureReadError` with values
     `kNoPresenceBeforeConversion`, `kScratchpadNoResponse`,

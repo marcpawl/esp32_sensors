@@ -29,6 +29,7 @@ using thermo::espidfcpp::Ds18b20;
 using thermo::espidfcpp::Ds18b20Readings;
 using thermo::espidfcpp::Gpio;
 using thermo::espidfcpp::OnewireDeviceId;
+using thermo::espidfcpp::TemperatureReadError;
 using thermo::espidfcpp::detail::Ds18b20Protocol;
 
 constexpr std::size_t kMaxFakeDevices = 3;
@@ -103,6 +104,15 @@ class FakeLine {
         drop_after_passes_ = passes;
     }
 
+    // After this many resets, the next reset reports no presence. A
+    // one-device scan resets three times (search, conversion,
+    // scratchpad), so dropping after two resets loses presence
+    // exactly at the scratchpad read.
+    void drop_presence_after_resets(std::size_t resets) noexcept
+    {
+        drop_after_resets_ = resets;
+    }
+
     [[nodiscard]] std::size_t conversions() const noexcept
     {
         return conversions_;
@@ -128,12 +138,12 @@ class FakeLine {
         selected_ = kNoDevice;
         skip_rom_ = false;
 
-        if (drop_after_passes_ != kNoDrop &&
-            search_passes_ >= drop_after_passes_) {
-            has_presence_ = false;
-        } else {
-            has_presence_ = size_ != 0;
-        }
+        ++resets_;
+        const bool dropped =
+            (drop_after_passes_ != kNoDrop &&
+             search_passes_ >= drop_after_passes_) ||
+            (drop_after_resets_ != kNoDrop && resets_ > drop_after_resets_);
+        has_presence_ = !dropped && size_ != 0;
         return has_presence_;
     }
 
@@ -321,6 +331,8 @@ class FakeLine {
     bool search_read_complement_ = false;
     std::size_t search_passes_ = 0;
     std::size_t drop_after_passes_ = kNoDrop;
+    std::size_t resets_ = 0;
+    std::size_t drop_after_resets_ = kNoDrop;
     bool has_presence_ = false;
 
     std::array<std::uint8_t, 8> match_rom_{};
@@ -369,8 +381,7 @@ void expect_reading(const Ds18b20Readings& readings, std::size_t index,
     TEST_ASSERT_TRUE(index < readings.size());
     TEST_ASSERT_TRUE(readings[index].device_id_ == id);
     if (temperature.has_value()) {
-        const std::optional<thermo::utility::CentiCelsius>& actual =
-            readings[index].temperature_;
+        const auto& actual = readings[index].temperature_;
         if (!actual.has_value()) {
             TEST_FAIL_MESSAGE("expected a temperature reading");
             return;
@@ -379,6 +390,20 @@ void expect_reading(const Ds18b20Readings& readings, std::size_t index,
                               static_cast<int>(actual.value().raw()));
     } else {
         TEST_ASSERT_FALSE(readings[index].temperature_.has_value());
+    }
+}
+
+void expect_reading_error(const Ds18b20Readings& readings, std::size_t index,
+                          const OnewireDeviceId& id,
+                          TemperatureReadError error) noexcept
+{
+    TEST_ASSERT_TRUE(index < readings.size());
+    TEST_ASSERT_TRUE(readings[index].device_id_ == id);
+    const auto& actual = readings[index].temperature_;
+    TEST_ASSERT_FALSE(actual.has_value());
+    if (!actual.has_value()) {
+        TEST_ASSERT_EQUAL_INT(static_cast<int>(error),
+                              static_cast<int>(actual.error()));
     }
 }
 
@@ -486,7 +511,8 @@ TEST_CASE("espidfcpp Ds18b20 protocol: bad scratchpad CRC is per device",
 
     TEST_ASSERT_EQUAL_UINT32(2U, readings.size());
     expect_reading(readings, 0, kRomA, 2500);
-    expect_reading(readings, 1, kRomB, std::nullopt);
+    expect_reading_error(readings, 1, kRomB,
+                         TemperatureReadError::kScratchpadBadCrc);
 }
 
 TEST_CASE("espidfcpp Ds18b20 protocol: lost presence skips conversion",
@@ -500,9 +526,27 @@ TEST_CASE("espidfcpp Ds18b20 protocol: lost presence skips conversion",
     const Ds18b20Readings readings = run_protocol(line, delay);
 
     TEST_ASSERT_EQUAL_UINT32(1U, readings.size());
-    expect_reading(readings, 0, kRomA, std::nullopt);
+    expect_reading_error(readings, 0, kRomA,
+                         TemperatureReadError::kNoPresenceBeforeConversion);
     TEST_ASSERT_EQUAL_UINT32(0U, line.conversions());
     TEST_ASSERT_EQUAL_UINT32(0U, delay.calls());
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: lost scratchpad response is reported",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+    line.add({kRomA, 400, true});
+    // Resets: search (1), conversion (2), scratchpad (3, dropped).
+    line.drop_presence_after_resets(2);
+
+    const Ds18b20Readings readings = run_protocol(line, delay);
+
+    TEST_ASSERT_EQUAL_UINT32(1U, readings.size());
+    expect_reading_error(readings, 0, kRomA,
+                         TemperatureReadError::kScratchpadNoResponse);
+    TEST_ASSERT_EQUAL_UINT32(1U, line.conversions());
 }
 
 TEST_CASE("espidfcpp Ds18b20 protocol: negative raw truncates toward zero",
