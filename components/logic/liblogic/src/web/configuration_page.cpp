@@ -12,10 +12,13 @@
 
 #include <string_view>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 
 #include "espidfcpp/wifi_types.hpp"
+#include "logic/sensor_configuration.hpp"
+#include "logic/temp_format.hpp"
 #include "utility/to_string.hpp"
 
 namespace thermo::logic::configuration_page {
@@ -269,46 +272,94 @@ constexpr void append_connectivity_section(
     out += "</fieldset>\n";
 }
 
-// The ROM ID is fixed text (a `<code>` cell); only the name is editable. The
-// input name is the shared `sensor_name_` prefix plus the uppercase ROM ID, so
-// the parser can map a posted field back to its mapping. Both values are user
-// visible and the name is user input, so both are escaped.
+// The status text for one known sensor, classified against the scan.
+// The leading glyph is part of the text, so the meaning never depends
+// on colour alone.
+[[nodiscard]] constexpr std::string_view status_text(
+    SensorDetection detection) noexcept
+{
+    switch (detection) {
+        case SensorDetection::kDetected:
+            return "✓ Detected";
+        case SensorDetection::kDetectedUnreadable:
+            return "⚠ Detected — unreadable";
+        case SensorDetection::kNotDetected:
+            return "✗ Not detected";
+    }
+    return {};
+}
+
+[[nodiscard]] constexpr espidfcpp::TemperatureSensorReading const* find_reading(
+    espidfcpp::OnewireDeviceId const& device_id,
+    espidfcpp::Ds18b20Readings const& readings) noexcept
+{
+    const auto found =
+        std::ranges::find_if(readings, [&device_id](const auto& reading) {
+            return reading.device_id_ == device_id;
+        });
+    return found == readings.end() ? nullptr : &*found;
+}
+
+// The ROM ID is fixed text (a `<code>` cell); only the name is editable, for
+// detected and not-detected sensors alike — a known sensor that is absent
+// from this scan may be plugged back in and must keep its name. The input
+// name is the shared `sensor_name_` prefix plus the uppercase ROM ID, so
+// the parser can map a posted field back to its mapping. Both values are
+// user visible and the name is user input, so both are escaped. Slots no
+// known sensor has ever used render as placeholder rows with no input, so
+// they post nothing. Status and temperature come from `readings`, the
+// latest scan; the temperature shows only for a readable detection.
 constexpr void append_sensor_name_mappings_section(
     Page& out, SensorNameMappings const& data,
-    ConfigurationErrors const& errors) noexcept
+    ConfigurationErrors const& errors,
+    espidfcpp::Ds18b20Readings const& readings) noexcept
 {
     out += R"html(<fieldset>
 <legend>Temperature sensors</legend>
-)html";
-    if (data.empty()) {
-        out += R"html(<p>No sensors have been discovered yet.</p>
-)html";
-    } else {
-        out += R"html(<table>
-<thead><tr><th>ROM ID</th><th>Name</th></tr></thead>
+<table>
+<thead><tr><th>ROM ID</th><th>Name</th><th>Status</th><th>Temperature</th></tr></thead>
 <tbody>
 )html";
-        for (const auto& mapping : data) {
-            const OnewireDeviceIdText device_id =
-                format_device_id(mapping.device_id_);
-            const SensorName name = effective_sensor_name(mapping);
-            out += R"html(<tr><td><code>)html";
-            append_escaped(out, view(device_id));
-            out += R"html(</code></td><td><input id=")html";
-            append_text(out, kSensorNameFieldPrefix);
-            append_escaped(out, view(device_id));
-            out += R"html(" name=")html";
-            append_text(out, kSensorNameFieldPrefix);
-            append_escaped(out, view(device_id));
-            out += R"html(" type="text" maxlength="32" value=")html";
-            append_escaped(out, view(name));
-            out += R"html("></td></tr>
-)html";
+    for (const auto& mapping : data) {
+        const OnewireDeviceIdText device_id =
+            format_device_id(mapping.device_id_);
+        const SensorName name = effective_sensor_name(mapping);
+        const SensorDetection detection =
+            sensor_detection(mapping.device_id_, readings);
+        out += R"html(<tr><td><code>)html";
+        append_escaped(out, view(device_id));
+        out += R"html(</code></td><td><input id=")html";
+        append_text(out, kSensorNameFieldPrefix);
+        append_escaped(out, view(device_id));
+        out += R"html(" name=")html";
+        append_text(out, kSensorNameFieldPrefix);
+        append_escaped(out, view(device_id));
+        out += R"html(" type="text" maxlength="32" value=")html";
+        append_escaped(out, view(name));
+        out += R"html("></td><td>)html";
+        append_text(out, status_text(detection));
+        out += "</td><td>";
+        const auto* reading = detection == SensorDetection::kDetected
+                                  ? find_reading(mapping.device_id_, readings)
+                                  : nullptr;
+        if (reading != nullptr && reading->temperature_.has_value()) {
+            const TempText text =
+                format_temp_c_x100(reading->temperature_.value().raw());
+            append_text(out, view(text));
+            out += " °C";
+        } else {
+            out += "—";
         }
-        out += R"html(</tbody>
+        out += "</td></tr>\n";
+    }
+    for (std::size_t slot = 0; slot < empty_sensor_slots(data); ++slot) {
+        out +=
+            "<tr><td>—</td><td>(no sensor)</td><td>○ No sensor</td>"
+            "<td>—</td></tr>\n";
+    }
+    out += R"html(</tbody>
 </table>
 )html";
-    }
     append_field_error(out, errors, ConfigurationField::kSensorNames);
     out += "</fieldset>\n";
 }
@@ -555,14 +606,15 @@ std::string_view script() noexcept
 }
 
 void render_form(ConfigurationData const& data,
-                 ConfigurationErrors const& errors, Page& out) noexcept
+                 ConfigurationErrors const& errors,
+                 espidfcpp::Ds18b20Readings const& readings, Page& out) noexcept
 {
     append_document_start(out);
     append_access_point_section(out, data, errors);
     append_station_section(out, data, errors);
     append_connectivity_section(out, data, errors);
-    append_sensor_name_mappings_section(out, data.sensor_name_mappings_,
-                                        errors);
+    append_sensor_name_mappings_section(out, data.sensor_name_mappings_, errors,
+                                        readings);
     append_document_end(out);
 }
 

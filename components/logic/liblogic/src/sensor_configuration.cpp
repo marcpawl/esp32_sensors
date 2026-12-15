@@ -100,4 +100,25 @@ ConfigurationChanged update_sensor_configuration(
     return changed;
 }
 
+SensorDetection sensor_detection(
+    espidfcpp::OnewireDeviceId const& device_id,
+    espidfcpp::Ds18b20Readings const& readings) noexcept
+{
+    const auto found =
+        std::ranges::find_if(readings, [&device_id](const auto& reading) {
+            return reading.device_id_ == device_id;
+        });
+    if (found == readings.end()) {
+        return SensorDetection::kNotDetected;
+    }
+    return found->temperature_.has_value()
+               ? SensorDetection::kDetected
+               : SensorDetection::kDetectedUnreadable;
+}
+
+std::size_t empty_sensor_slots(SensorNameMappings const& mappings) noexcept
+{
+    return mappings.capacity() - mappings.size();
+}
+
 }  // namespace thermo::logic

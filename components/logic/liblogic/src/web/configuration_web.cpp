@@ -18,6 +18,7 @@
 #include "logic/configuration_data.hpp"
 #include "logic/configuration_validation.hpp"
 #include "logic/connectivity_test.hpp"
+#include "logic/sensor_configuration.hpp"
 #include "logic/web/configuration_page.hpp"
 #include "logic/web/configuration_submission.hpp"
 
@@ -37,8 +38,10 @@ ConfigurationWeb* ConfigurationWeb::active_ = nullptr;
 
 ConfigurationWeb::ConfigurationWeb(ConfigurationServer& server,
                                    ConfigurationData& data,
-                                   espidfcpp::WifiRadio& radio) noexcept
+                                   espidfcpp::WifiRadio& radio,
+                                   espidfcpp::Ds18b20& sensors) noexcept
     : data_(data),
+      sensors_(sensors),
       ntp_client_(),
       http_client_(),
       operational_data_(),
@@ -93,8 +96,9 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
                 .content_type = "text/plain"};
     }
 
+    const auto readings = active_->scan_and_merge_sensors();
     configuration_page::render_form(active_->data_, ConfigurationErrors{},
-                                    ctx.body);
+                                    readings, ctx.body);
     return {.status = espidfcpp::HttpStatus::kOk,
             .content_type = "text/html",
             .no_cache = true};
@@ -143,9 +147,12 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
         configuration_submission::apply_submission(active_->data_, ctx.request);
     if (submission.status != configuration_submission::SubmissionStatus::kOk) {
         // Re-render the form with the submitted values and per-field errors;
-        // NVS is untouched.
+        // NVS is untouched. The scan only classifies the candidate's rows
+        // for display: no merge, so nothing the user submitted is dropped
+        // or renamed, and nothing is persisted.
+        const auto readings = active_->sensors_.read();
         configuration_page::render_form(submission.candidate, submission.errors,
-                                        ctx.body);
+                                        readings, ctx.body);
         return {.status = espidfcpp::HttpStatus::kBadRequest,
                 .content_type = "text/html",
                 .no_cache = true};
@@ -211,6 +218,18 @@ void ConfigurationWeb::test_task_entry(void* arg) noexcept
         }
         espidfcpp::vTaskDelay(std::chrono::milliseconds{50});
     }
+}
+
+espidfcpp::Ds18b20Readings ConfigurationWeb::scan_and_merge_sensors() noexcept
+{
+    auto readings = sensors_.read();
+    if (update_sensor_configuration(data_.sensor_name_mappings_, readings) ==
+        ConfigurationChanged::kChanged) {
+        ConfigurationFields fields;
+        fields.push_back(ConfigurationField::kSensorNames);
+        write_configuration_fields(data_, fields);
+    }
+    return readings;
 }
 
 }  // namespace thermo::logic::web
