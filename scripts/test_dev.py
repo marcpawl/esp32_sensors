@@ -3552,6 +3552,7 @@ class SubprojectBuildTests(unittest.TestCase):
                 ("components/hal/tests/test-hal-stub", "linux"),
                 ("components/simulator/exe/donny", "linux"),
                 (dev.WIFI_HWSIM_DIR, "linux"),
+                (dev.DONNY_HWSIM_DIR, "linux"),
                 ("components/hal/tests/esp_timer/stub", "linux"),
                 ("components/hal/tests/esp_timer/board", "esp32s3"),
                 ("components/espidfcpp/tests/wifi_ap_death", "esp32s3"),
@@ -3574,6 +3575,7 @@ class SubprojectBuildTests(unittest.TestCase):
                 dev.FIRMWARE_DIR,
                 dev.DONNY_DIR,
                 dev.WIFI_HWSIM_DIR,
+                dev.DONNY_HWSIM_DIR,
                 dev.UNIT_TESTS_LINUX_DIR,
                 dev.UNIT_TESTS_ESP32_DIR,
             ],
@@ -7498,7 +7500,7 @@ class TidyConfigurationTests(unittest.TestCase):
         # Every discovered project is analyzable; a project that discovery
         # misses silently weakens the gate.
         self.assertEqual(
-            len(dev._discover_projects(dev.REPO_ROOT)), 10
+            len(dev._discover_projects(dev.REPO_ROOT)), 11
         )
 
     def test_every_discovered_project_has_a_target(self):

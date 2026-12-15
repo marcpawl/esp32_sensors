@@ -27,6 +27,11 @@ idf_component_register(
         esp_event
         esp_netif
         freertos
+    # The driver entry points are referenced only from libespidfcpp, which
+    # can sit after this archive in link order; without whole-archive the
+    # member is never pulled when `main` does not name a hal_hwsim symbol
+    # itself (donny_hwsim reuses donny's main sources).
+    WHOLE_ARCHIVE
 )
 
 # Headers are target sources so a CMake file-API client (CLion) attaches them

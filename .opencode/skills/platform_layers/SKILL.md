@@ -26,7 +26,7 @@ The host-side HAL shim layer (layer 1 below) is documented in
 | 2 | `libespidfcpp` | `libespidfcpptestcases` |
 | 3 | `liblogic` | `liblogictestcases` |
 | 4 | `libsimulator` | `libsimulatortestcases` |
-| 5 | — | `mcgowan`, `donny`, `wifi_hwsim` |
+| 5 | — | `mcgowan`, `donny`, `wifi_hwsim`, `donny_hwsim` |
 | 6 (highest) | — | `unit-tests-linux`, `unit-tests-esp32` |
 
 `libutility` is header-only. It owns the fixed-capacity containers
@@ -52,7 +52,8 @@ today and must never be required by a chip-target project.
 `mcgowan` is the ESP32-S3 firmware.
 
 `donny` is the `linux`-emulated application. `wifi_hwsim` is the opt-in
-real-radio integration executable.
+real-radio integration executable. `donny_hwsim` is the opt-in HWSIM
+variant of `donny`, reusing its `main` sources.
 
 `unit-tests/esp-idf-stability` pins the private `linux` flash-emulation API
 that persistent NVS depends on, so it must fail before any other host suite
@@ -82,7 +83,7 @@ Within layer 1 the walk order is `hal_stub`, `hal_hwsim`, `hwconfig`,
 |---|---|---|
 | ESP32-S3 (`mcgowan`, `test-esp_timer-board`, `unit-tests-esp32`) | no HAL implementation | `hal_stub`, `hal_hwsim` |
 | `linux` (`test-hal-stub`, `donny`, `unit-tests-linux`) | `hal_stub` | `hal_hwsim` |
-| `linux` opt-in (`wifi_hwsim`) | `hal_stub`, `hal_hwsim` | — |
+| `linux` opt-in (`wifi_hwsim`, `donny_hwsim`) | `hal_stub`, `hal_hwsim` | — |
 | Platform-neutral components (`libutility`, `hwconfig`, `libespidfcpp`, `liblogic`) | `hal_stub` on `linux` only | `hal_hwsim` |
 
 `libespidfcpp` and `liblogic` build for both the chip and the host. They must
@@ -124,6 +125,7 @@ the lowest layer to the highest.
 1. `mcgowan`
 2. `donny`
 3. `wifi_hwsim`
+4. `donny_hwsim`
 
 `scripts/dev.py` orders named paths and discovered targets by these layers,
 so sources are compiled, checked, and formatted from lowest to highest. For
@@ -153,6 +155,7 @@ test projects need an entry there so their place stays pinned.
 | `mcgowan` | `liblogic`, `libespidfcpp`, `libutility` |
 | `donny` | `hal_stub`, `liblogic`, `libespidfcpp`, `libsimulator`, vendored `json` |
 | `wifi_hwsim` | `hal_stub`, `hal_hwsim`, `libespidfcpp` |
+| `donny_hwsim` | `hal_stub`, `hal_hwsim`, `liblogic`, `libespidfcpp`, `libsimulator`, vendored `json` |
 | `libutilitytestcases` | `libutility` |
 | `test-hal-stub` | `hal_stub` |
 | `libespidfcpptestcases` | `libespidfcpp`, `unity`, `freertos`; `esp_driver_gpio` on chip, `hal_stub` on linux |

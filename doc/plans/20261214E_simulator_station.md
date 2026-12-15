@@ -195,7 +195,7 @@ Work the buckets in order, stopping for review after each.
     with a deliberately wrong station password never reports
     connected.
 
-- [ ] **Bucket 4 — buildable HWSIM `donny` variant.**
+- [x] **Bucket 4 — buildable HWSIM `donny` variant.**
   - Add `components/simulator/exe/donny_hwsim/` as a new ESP-IDF
     `linux` project mirroring `exe/donny/` and `exe/wifi_hwsim/`:
     - Set `THERMO_WIFI_BACKEND=HWSIM` before `project()`.
@@ -477,3 +477,20 @@ besides this entry.
   on `set_config(STA)` posts no `AP_STOP`, because the
   reconfigure path leaves the AP untouched and its
   monitor would abort on one.
+
+### Bucket 4 — hal_hwsim whole-archive link fix (2026-12-15)
+
+- What: `hal_hwsim` is registered `WHOLE_ARCHIVE`, and
+  `donny_hwsim`'s `main` requires `hal_hwsim` (as
+  `wifi_hwsim`'s does).
+- Why: the reused `donny/main/main.cpp` names no hal_hwsim
+  symbol, so `ld` never pulled the driver object from
+  `libhal_hwsim.a` (archive members are pulled only for
+  pending undefined symbols), leaving every `esp_wifi_*`
+  call undefined and letting `esp_netif_objects` in to
+  duplicate `IP_EVENT`. `wifi_hwsim` linked only because
+  its `main` references `thermo::hwsim::state()`.
+- Resolution: whole-archive on the backend component, so
+  selecting it always links the driver. Reuse of
+  `exe/donny/main/` by relative path worked as planned;
+  the stub `donny` target and sources are untouched.

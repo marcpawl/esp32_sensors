@@ -17,6 +17,9 @@ cmake_minimum_required(VERSION 3.22)
 #   components/simulator/exe/wifi_hwsim/
 #                    opt-in real-radio Linux app (hal_hwsim, `linux`)
 #                                    -> .../wifi_hwsim/build_linux/
+#   components/simulator/exe/donny_hwsim/
+#                    opt-in HWSIM donny variant (hal_hwsim, `linux`)
+#                                    -> .../donny_hwsim/build_linux/
 #   components/hal/tests/esp_timer/stub/
 #                    esp_timer host tests, `linux` target
 #                                    -> .../esp_timer/stub/build_linux/
@@ -94,11 +97,11 @@ project(esp32_sensors_subprojects NONE)
 
 # Which subprojects to build. Default: all of them.
 set(SUBPROJECTS
-    "mcgowan;test-hal-stub;donny;wifi-hwsim;test-esp_timer-stub;test-esp_timer-board;esp-idf-stability;unit-tests-linux;unit-tests-esp32"
+    "mcgowan;test-hal-stub;donny;wifi-hwsim;donny-hwsim;test-esp_timer-stub;test-esp_timer-board;esp-idf-stability;unit-tests-linux;unit-tests-esp32"
     CACHE STRING
-    "Subprojects to build: mcgowan, test-hal-stub, donny, wifi-hwsim, test-esp_timer-stub, test-esp_timer-board, esp-idf-stability, unit-tests-linux, unit-tests-esp32")
+    "Subprojects to build: mcgowan, test-hal-stub, donny, wifi-hwsim, donny-hwsim, test-esp_timer-stub, test-esp_timer-board, esp-idf-stability, unit-tests-linux, unit-tests-esp32")
 set_property(CACHE SUBPROJECTS PROPERTY STRINGS
-    mcgowan test-hal-stub donny wifi-hwsim
+    mcgowan test-hal-stub donny wifi-hwsim donny-hwsim
     test-esp_timer-stub test-esp_timer-board
     esp-idf-stability unit-tests-linux unit-tests-esp32)
 
@@ -111,7 +114,7 @@ option(THERMO_GCC_ANALYZER
     "Enable GCC's static analyzer for the C++ subprojects" OFF)
 
 set(KNOWN_SUBPROJECTS
-    mcgowan test-hal-stub donny wifi-hwsim
+    mcgowan test-hal-stub donny wifi-hwsim donny-hwsim
     test-esp_timer-stub test-esp_timer-board
     esp-idf-stability unit-tests-linux unit-tests-esp32)
 foreach(sub IN LISTS SUBPROJECTS)
@@ -213,6 +216,14 @@ endif()
 # Running it stays opt-in through `scripts/dev.py wifi`.
 if(wifi-hwsim IN_LIST SUBPROJECTS)
     _idf_subproject(wifi-hwsim components/simulator/exe/wifi_hwsim
+        build_linux "--preview|set-target|linux" "build")
+endif()
+
+# --- donny-hwsim: opt-in HWSIM donny variant (linux) -> target donny-hwsim_build --
+# Built here so the normal build and analyzer cover it; running it stays
+# opt-in through `scripts/dev.py wifi`, like wifi-hwsim.
+if(donny-hwsim IN_LIST SUBPROJECTS)
+    _idf_subproject(donny-hwsim components/simulator/exe/donny_hwsim
         build_linux "--preview|set-target|linux" "build")
 endif()
 
