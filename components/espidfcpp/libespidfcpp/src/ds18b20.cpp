@@ -23,6 +23,7 @@
 
 #include "espidfcpp/detail/ds18b20_protocol.hpp"
 #include "utility/static_string.hpp"
+#include "utility/to_string.hpp"
 
 namespace thermo::espidfcpp {
 
@@ -42,21 +43,6 @@ constexpr char kTag[] = "ds18b20";
             return "scratchpad CRC mismatch";
     }
     return "unknown error";
-}
-
-// Lowercase hex, zero-padded to two digits per byte, matching the
-// ROM ID text the config page displays.
-[[nodiscard]] utility::static_string<kOnewireDeviceIdBytes * 2>
-format_device_id_hex(OnewireDeviceId const& device_id) noexcept
-{
-    utility::static_string<kOnewireDeviceIdBytes * 2> out;
-    constexpr char kHexDigits[] = "0123456789abcdef";
-    for (std::byte const byte : device_id) {
-        const auto value = std::to_integer<std::uint8_t>(byte);
-        out.push_back(kHexDigits[value >> 4U]);
-        out.push_back(kHexDigits[value & 0x0FU]);
-    }
-    return out;
 }
 
 // Logs one line per scan attempt, plus one per unreadable device,
@@ -79,7 +65,7 @@ struct EspAttemptLogger {
                      })));
         for (const auto& reading : readings) {
             if (!reading.temperature_.has_value()) {
-                const auto id = format_device_id_hex(reading.device_id_);
+                const auto id = format_device_id(reading.device_id_);
                 const std::string_view text =
                     read_error_text(reading.temperature_.error());
                 ESP_LOGW(kTag, "  device %s: %.*s", id.c_str(),
@@ -168,6 +154,13 @@ class FreeRtosDelay {
 };
 
 }  // namespace
+
+OnewireDeviceIdText format_device_id(OnewireDeviceId const& device_id) noexcept
+{
+    OnewireDeviceIdText out;
+    utility::append_hex(out, device_id);
+    return out;
+}
 
 Ds18b20::Ds18b20(Gpio gpio) noexcept : gpio_(gpio)
 {

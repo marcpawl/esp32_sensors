@@ -40,11 +40,11 @@
 namespace {
 
 using thermo::espidfcpp::Ds18b20Readings;
+using thermo::espidfcpp::format_device_id;
 using thermo::espidfcpp::OnewireDeviceId;
 using thermo::espidfcpp::TemperatureSensorReading;
 using thermo::logic::ConfigurationChanged;
 using thermo::logic::empty_sensor_slots;
-using thermo::logic::format_device_id;
 using thermo::logic::sensor_detection;
 using thermo::logic::SensorDetection;
 using thermo::logic::SensorName;

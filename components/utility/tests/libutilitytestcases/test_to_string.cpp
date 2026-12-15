@@ -1,6 +1,8 @@
 // Tests for the number-to-text helpers.
 #include "utility/to_string.hpp"
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 #include "unity.h"
@@ -70,6 +72,15 @@ TEST_CASE("to_string: hexadecimal is lowercase and unpadded", "[to_string]")
     out.clear();
     append_hex(out, std::uint64_t{0x0123456789ABCDEFULL});
     TEST_ASSERT_EQUAL_STRING("123456789abcdef", out.c_str());
+}
+
+TEST_CASE("to_string: byte array hex is uppercase and zero-padded",
+          "[to_string]")
+{
+    static_string<32> out;
+    append_hex(out, std::array<std::byte, 4>{std::byte{0x28}, std::byte{0xFF},
+                                             std::byte{0x0A}, std::byte{0x00}});
+    TEST_ASSERT_EQUAL_STRING("28FF0A00", out.c_str());
 }
 
 TEST_CASE("to_string: appends after existing text", "[to_string]")

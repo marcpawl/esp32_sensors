@@ -19,6 +19,7 @@
 
 #include "espidfcpp/gpio.hpp"
 #include "hwconfig/hwconfig.hpp"
+#include "utility/static_string.hpp"
 #include "utility/static_vector.hpp"
 #include "utility/temperature.hpp"
 
@@ -65,6 +66,15 @@ struct TemperatureSensorReading {
 // Discovery order is the Dallas search order, not a sorted or stable order.
 using Ds18b20Readings =
     utility::static_vector<TemperatureSensorReading, kMaxDs18b20Devices>;
+
+// A ROM ID written as hex: two uppercase digits per byte, on-wire
+// order (family byte first, CRC last). This one spelling names a
+// device everywhere: log lines, the config page, and the default
+// sensor name generated from it.
+using OnewireDeviceIdText = utility::static_string<2 * kOnewireDeviceIdBytes>;
+
+[[nodiscard]] OnewireDeviceIdText format_device_id(
+    OnewireDeviceId const& device_id) noexcept;
 
 // Tuning for one `Ds18b20::read()` scan, default-member initialised
 // with the values a single scan needs on this hardware: the

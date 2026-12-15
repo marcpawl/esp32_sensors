@@ -5,6 +5,7 @@
 // or format runtime, and stay usable in a constant expression.
 #pragma once
 
+#include <array>
 #include <concepts>
 #include <limits>
 #include <type_traits>
@@ -66,6 +67,23 @@ constexpr void append_hex(Sink& out, T value) noexcept
     } while (value != 0);
     while (count > 0) {
         out.push_back(digits[--count]);
+    }
+}
+
+// Appends a byte string as hex: two uppercase digits per byte,
+// zero-padded, in array order. This overload formats identifiers
+// (a 1-Wire ROM ID is the canonical case), where every byte and
+// the case carry meaning, unlike the unpadded lowercase numeric
+// form above.
+template<CharSink Sink, std::size_t N>
+constexpr void append_hex(Sink& out,
+                          std::array<std::byte, N> const& bytes) noexcept
+{
+    constexpr char kHexDigits[] = "0123456789ABCDEF";
+    for (const std::byte byte : bytes) {
+        const unsigned int value = std::to_integer<unsigned int>(byte);
+        out.push_back(kHexDigits[value >> 4U]);
+        out.push_back(kHexDigits[value & 0x0FU]);
     }
 }
 

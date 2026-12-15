@@ -322,7 +322,7 @@ constexpr void append_sensor_name_mappings_section(
 )html";
     for (const auto& mapping : data) {
         const OnewireDeviceIdText device_id =
-            format_device_id(mapping.device_id_);
+            espidfcpp::format_device_id(mapping.device_id_);
         const SensorName name = effective_sensor_name(mapping);
         const SensorDetection detection =
             sensor_detection(mapping.device_id_, readings);

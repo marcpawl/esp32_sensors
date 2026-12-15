@@ -56,13 +56,12 @@ constexpr std::size_t max_size() noexcept
 }
 
 // A ROM ID written as hex: 16 characters, uppercase, on-wire order (family
-// byte first, CRC last).
+// byte first, CRC last). The spelling itself is
+// `espidfcpp::format_device_id`; this alias keeps the length with
+// the parsing helpers below.
 inline constexpr std::size_t kOnewireDeviceIdHexLength =
     2 * max_size<espidfcpp::OnewireDeviceId>();
-using OnewireDeviceIdText = utility::static_string<kOnewireDeviceIdHexLength>;
-
-[[nodiscard]] OnewireDeviceIdText format_device_id(
-    espidfcpp::OnewireDeviceId const& device_id) noexcept;
+using OnewireDeviceIdText = espidfcpp::OnewireDeviceIdText;
 
 // Parses exactly 16 hex characters, upper or lower case. Returns `std::nullopt`
 // for any other length or for a non-hex character.

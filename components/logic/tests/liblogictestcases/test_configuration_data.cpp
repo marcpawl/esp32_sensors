@@ -426,9 +426,9 @@ TEST_CASE("configuration data: AP settings use their NVS keys",
 
 namespace {
 
+using thermo::espidfcpp::format_device_id;
 using thermo::espidfcpp::OnewireDeviceId;
 using thermo::logic::effective_sensor_name;
-using thermo::logic::format_device_id;
 using thermo::logic::kOnewireDeviceIdHexLength;
 using thermo::logic::kSensorNameMaxLength;
 using thermo::logic::normalize_sensor_name;

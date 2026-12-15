@@ -241,4 +241,18 @@ time, stopping for review after each.
   counter is the same one Bucket 3 threads into the renderer;
   the page marker and precise per-sensor reasons remain
   Bucket 3 work, and Bucket 3 stays unticked.
+- Bucket 2 (follow-up, 2026-12-15): ROM ID formatting unified
+  into one function. What changed: `utility::append_hex`
+  gained a `std::array<std::byte, N>` overload (uppercase,
+  zero-padded), and the two hand-rolled formatters —
+  `logic::format_device_id` and the wrapper logger's
+  `format_device_id_hex` (lowercase, disagreeing with the
+  page) — merged into the single `espidfcpp::format_device_id`
+  in `ds18b20.hpp/.cpp`, which `logic` now calls for the
+  page and the default sensor name. Why: log lines, page
+  rows, and default names must spell a ROM ID identically,
+  from one implementation owned by the layer that defines
+  `OnewireDeviceId`. Resolution: the merged output is the
+  former `logic` form unchanged (its tests pin the uppercase
+  spelling); the wrapper log now matches it.
 
