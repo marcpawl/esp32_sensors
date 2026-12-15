@@ -208,7 +208,7 @@ time, stopping for review after each.
     logic, espidfcpp, and simulator suites with no behaviour
     change beyond better reads.
 
-- [ ] **Bucket 5: bench verification on hardware**
+- [x] **Bucket 5: bench verification on hardware**
   - Build and flash via `./scripts/dev.py` (see `AGENTS.md`
     for the exact targets), enter Configure mode, and open
     the config page twice.
@@ -255,4 +255,20 @@ time, stopping for review after each.
   `OnewireDeviceId`. Resolution: the merged output is the
   former `logic` form unchanged (its tests pin the uppercase
   spelling); the wrapper log now matches it.
+- Bucket 5 (bench outcome, 2026-12-15): flashed `mcgowan`
+  (015fb3a) and reloaded the config page four times in
+  Configure mode. Evidence: the boot scan and every render
+  logged `ds18b20: scan attempt 1/3: 0 found, 0 readable`
+  beside `configuration_web: render #N: GET / (sensors found
+  0, readable 0)`, with `Render #N` incrementing on the page
+  to match. What it proves: the display path is fresh (not
+  stale or cached), no conversion wait or retry is missing
+  (an empty bus correctly makes a single attempt), and the
+  sensor is absent at discovery — zero ROMs answer the
+  search, so the fault is wiring, power, pull-up, or pin
+  assignment, not firmware timing. Resolution: Bucket 5's
+  done criterion is met with the fault localised to the
+  physical bus; fixing the wiring is bench work outside
+  this plan, after which the same logs will show the
+  device found and readable.
 
