@@ -93,6 +93,11 @@ class ConfigurationWeb {
     // render statuses and temperatures from the same readings.
     [[nodiscard]] espidfcpp::Ds18b20Readings scan_and_merge_sensors() noexcept;
 
+    // Advances the render counter and returns the new number: the
+    // sequence of the page about to be served, shown on the page
+    // and written to the log for the same response.
+    [[nodiscard]] std::uint32_t next_render_sequence() noexcept;
+
     static ConfigurationWeb* active_;
 
     ConfigurationData& data_;

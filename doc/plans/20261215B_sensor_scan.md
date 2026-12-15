@@ -156,7 +156,7 @@ time, stopping for review after each.
   - Done when: the new protocol cases pass and no caller of
     `read()` in `liblogic` needed a retry loop of its own.
 
-- [ ] **Bucket 3: render marker and precise reasons (`liblogic`)**
+- [x] **Bucket 3: render marker and precise reasons (`liblogic`)**
   - `ConfigurationWeb` owns a monotonically increasing render
     counter, incremented once per full render on all three
     paths: `GET /`, rejected `POST /config`, successful
