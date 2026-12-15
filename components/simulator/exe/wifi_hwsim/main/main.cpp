@@ -99,6 +99,25 @@ extern "C" void app_main(void)
         static_cast<unsigned>(state.access_point_starts),
         static_cast<unsigned>(state.station_starts));
 
+    // Association events arrive asynchronously from `esp_wifi_connect()`, so
+    // wait until the wrapper reports the station connected, then log the
+    // same snapshot the Configure-mode connectivity test reads.
+    auto const deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds{15};
+    auto snapshot = radio.station_snapshot();
+    while (snapshot.status != thermo::espidfcpp::StationStatus::connected &&
+           std::chrono::steady_clock::now() < deadline) {
+        thermo::espidfcpp::vTaskDelay(std::chrono::milliseconds{100});
+        snapshot = radio.station_snapshot();
+    }
+    ESP_LOGI(kTag, "station snapshot: status=%d ip=%s rssi=%d",
+             static_cast<int>(snapshot.status), snapshot.ip.c_str(),
+             static_cast<int>(snapshot.received_signal_strength_indicator));
+    if (snapshot.status != thermo::espidfcpp::StationStatus::connected) {
+        ESP_LOGE(kTag, "station did not connect");
+        std::exit(EXIT_FAILURE);
+    }
+
     // The linux port keeps its scheduler alive after app_main returns. Leave
     // the daemons running, but let callers chain `iw` checks after this ELF.
     std::exit(EXIT_SUCCESS);

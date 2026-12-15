@@ -144,7 +144,7 @@ Work the buckets in order, stopping for review after each.
     above, the networking mode, the AP mechanism, and the
     measured association time. No other file changes.
 
-- [ ] **Bucket 2 — `hal_hwsim` reports a connected station.**
+- [x] **Bucket 2 — `hal_hwsim` reports a connected station.**
   - In `components/hal/hal_hwsim/src/wifi_driver_hwsim.cpp`:
     - Post `WIFI_EVENT_STA_CONNECTED` then `IP_EVENT_STA_GOT_IP`
       when `esp_wifi_connect()` sees `wpa_state=COMPLETED`. Use
@@ -419,3 +419,29 @@ Spike daemons were stopped and the leftover `wlan0.1`
 deleted; `mac80211_hwsim` stays loaded with `wlan0` and
 `wlan1` down, as after any demo run. No file changed
 besides this entry.
+
+### Bucket 2 — deferred station events (2026-12-15)
+
+- What: `STA_CONNECTED` then `GOT_IP` are posted by a
+  one-shot task 100 ms after `esp_wifi_connect()`
+  returns, not inline where `wpa_state=COMPLETED` is
+  seen.
+- Why: hal connect blocks until association completes,
+  and the first inline version raced
+  `WifiRadio::start_station()`, which stores
+  `connecting` after `esp_wifi_connect()` returns. The
+  event task processed `GOT_IP` first and that store
+  overwrote `connected`, so the snapshot stayed
+  `connecting` and the demo timed out.
+- Resolution: `deliver_station_connected()` in
+  `wifi_driver_hwsim.cpp` posts the pair after the
+  delay (the chip driver delivers asynchronously too)
+  and re-checks `wpa_state=COMPLETED` plus a running
+  station first, which drops a stale pair after a
+  disconnect. `liblogic`, `mcgowan`, and the stub
+  `donny` are untouched. Interface polling in
+  `esp_wifi_init()` implements the Bucket 1 race note.
+  RSSI comes from `wpa_cli signal_poll`; hwsim often
+  has no usable value there, so the documented
+  synthetic -50 dBm is the fallback (the demo has
+  logged both -30 and -50).
