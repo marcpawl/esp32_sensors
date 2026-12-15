@@ -16,29 +16,41 @@ upload flow below is still useful when checking a change interactively.
 
 | Part | Pin | Function |
 | --- | --- | --- |
-| MODE switch | GPIO 1 / GPIO 2 | Common to 3V3; left = CONFIG, right = RUN |
+| MODE switches | GPIO 1 / GPIO 2 | Two switches to 3V3; both left = OFF; right = CONFIG / RUN |
 | RESTORE button | GPIO 15 | Active-high input; internal pull-down |
 | Red LED | GPIO 16 | 220 Ohm series resistor to GND |
 | Green LED | GPIO 17 | 220 Ohm series resistor to GND |
 | DS18B20 sensors | GPIO 4 | Two externally powered sensors with one shared 4.7 kOhm pull-up to 3V3 |
 
-The mode switch has two positions:
+The mode switch has three positions:
 
 | Position | GPIO 1 | GPIO 2 | Mode |
 | --- | --- | --- | --- |
 | Left | HIGH | LOW | Configure |
+| Center | LOW | LOW | Off |
 | Right | LOW | HIGH | Run |
 
-The reference hardware uses one DPDT ON-OFF-ON switch. Wokwi's
-`wokwi-slide-switch` is SPDT, so the diagram uses one switch to route
-3V3 to either mode pin. The firmware enables internal pull-downs, so
-the inactive pin reads LOW. The physical center position cuts power;
-the simulated switch has no Off position.
+The reference hardware uses one DPDT CONFIG-OFF-ON switch. The
+diagram models it as two switches, as the host simulator does: one
+per mode pin. Each switch has its common wired to 3V3 and its right
+terminal wired to its GPIO. The left terminal stays unwired. Both
+switches start at their left terminal, so neither GPIO rises: that
+is the center (Off) position, and the firmware reads it as
+`Mode::kOff`. The board stays powered either way. Slide a switch
+right to select its mode.
 
-The LED returns share a vertical bus on the left, joined with
-`wokwi-junction` parts and returned once to `GND.1`. `wokwi-cli lint`
-currently reports `wokwi-junction` as an unknown part type; the simulator
-and the CI action accept it.
+The LED returns share a vertical bus on the left. The red resistor's
+return pin wires straight to the green resistor's return pin. That
+pin then runs once to `GND.1`.
+
+`wokwi-junction` is still a beta part. Junctions are banned in this
+project: do not add `wokwi-junction` parts to `diagram.json`. Wire a
+shared net pin-to-pin instead, as the LED returns do.
+
+Hand-written wire routes carry a `*` split. The segments before the
+`*` run from the first pin. The segments after it run from the
+second pin. The two halves meet, so Wokwi does not invent the last
+stretch of wire.
 
 ## 1-Wire sensors
 
