@@ -1,9 +1,20 @@
 #!/usr/bin/env python3
 """Interactive console for the `donny` linux-emulated application.
 
-Runs inside the dev container only. It starts `donny.elf`, talks to its
-line-based JSON console protocol, and lets you inspect and change the
-simulated board model with tab-completed commands.
+Two launch modes, dispatched on the dev-container marker:
+
+- Inside the dev container: starts `donny.elf` (stub driver) directly.
+- Outside it, on a real-Linux host (Linux Mint): starts the HWSIM
+  variant `donny_hwsim.elf` in the privileged `donny-wifi` compose
+  service, whose virtual radios carry the station association while
+  IP traffic leaves via the host network. Host networking binds port
+  8080 itself, so stop the long-running dev container first
+  (`scripts/dev.py down`). WSL under Docker Desktop is refused: its
+  containers cannot see the hwsim radios or bind host port 8080.
+
+Both modes talk to the ELF's line-based JSON console protocol and let
+you inspect and change the simulated board model with tab-completed
+commands.
 
 Usage:
     scripts/donny.py [--new-nvs]
@@ -33,6 +44,7 @@ import curses
 from datetime import datetime
 import json
 import os
+import platform
 import queue
 import shlex
 import struct
@@ -46,6 +58,20 @@ from typing import NoReturn, TextIO
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DONNY_ELF = REPO_ROOT / "components/simulator/exe/donny/build_linux/donny.elf"
+DONNY_HWSIM_ELF = (
+    REPO_ROOT
+    / "components/simulator/exe/donny_hwsim/build_linux/donny_hwsim.elf"
+)
+# Container-side paths inside the donny-wifi service, where the compose
+# bind mount puts this checkout at /project.
+CONTAINER_HWSIM_ELF = (
+    "/project/components/simulator/exe/donny_hwsim/build_linux/"
+    "donny_hwsim.elf"
+)
+CONTAINER_HWSIM_FLASH = (
+    "/project/components/simulator/exe/donny_hwsim/build_linux/"
+    "donny_hwsim_flash.bin"
+)
 DEV_CONTAINER_MARKER = Path("/etc/esp32-sensors-dev-container")
 MODEL_PREFIX = "MODEL "
 CONSOLE_HISTORY = 500
@@ -63,6 +89,7 @@ TEMPERATURE_MAX_CENTI = 32767
 # file so `--new-nvs` erases what the next launch will read. The environment
 # variable is the compile-time default's override in `flash_image.cpp`.
 FLASH_FILE_NAME = "donny_flash.bin"
+HWSIM_FLASH_FILE_NAME = "donny_hwsim_flash.bin"
 FLASH_FILE_ENV = "DONNY_FLASH_FILE"
 
 # On-flash partition table (see `esp_partition_info_t`): 32-byte packed
@@ -81,6 +108,28 @@ def in_container() -> bool:
     return DEV_CONTAINER_MARKER.exists()
 
 
+def is_wsl(kernel_release: str, environ: dict[str, str]) -> bool:
+    """Return True when the host is WSL2 (a Microsoft kernel). Pure."""
+    return "microsoft" in kernel_release.lower() or bool(
+        environ.get("WSL_DISTRO_NAME")
+    )
+
+
+def host_mode_argv(root: Path = REPO_ROOT) -> list[str]:
+    """Compose argv running donny_hwsim.elf in the donny-wifi service.
+
+    Pure, so host-runnable tests pin it without Docker. The project is
+    bind-mounted at /project in the container, hence the absolute ELF
+    path; the compose file path is host-side.
+    """
+    return [
+        "docker", "compose", "-f",
+        str(root / "docker/docker-compose.yml"),
+        "--profile", "donny-wifi", "run", "--rm", "-i", "donny-wifi",
+        "bash", "-l", "-c", CONTAINER_HWSIM_ELF,
+    ]
+
+
 def die(message: str, code: int = 1) -> NoReturn:
     """Print an error and exit."""
     print(f"donny.py: {message}", file=sys.stderr)
@@ -95,6 +144,15 @@ def flash_image_path(elf: Path) -> Path:
 def _child_env(image: Path) -> dict[str, str]:
     """The child's environment, pinning the image the driver erases."""
     return {**os.environ, FLASH_FILE_ENV: str(image)}
+
+
+def _host_child_env() -> dict[str, str]:
+    """Host-mode child's environment.
+
+    The flash path must be the container-side one: the bind mount makes
+    it the same file host-side `--new-nvs` erases.
+    """
+    return {**os.environ, FLASH_FILE_ENV: CONTAINER_HWSIM_FLASH}
 
 
 def nvs_partition_ranges(image: Path) -> list[tuple[int, int]]:
@@ -384,8 +442,10 @@ class DonnyConsole:
         image: Path | None = None,
         log_stream: TextIO | None = None,
         clock=None,
+        host_mode: bool = False,
     ) -> None:
         self.elf = elf
+        self.host_mode = host_mode
         self.image = image if image is not None else flash_image_path(elf)
         self.process: subprocess.Popen[str] | None = None
         self.parser = build_parser()
@@ -438,14 +498,20 @@ class DonnyConsole:
 
     def _spawn(self, initial: dict) -> None:
         """Spawn donny process and attach readers."""
+        if self.host_mode:
+            argv = host_mode_argv()
+            env = _host_child_env()
+        else:
+            argv = [str(self.elf)]
+            env = _child_env(self.image)
         process = subprocess.Popen(
-            [str(self.elf)],
+            argv,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             text=True,
             bufsize=1,
-            env=_child_env(self.image),
+            env=env,
         )
         with self._lock:
             self.process = process
@@ -525,6 +591,39 @@ class DonnyConsole:
             return
         self._record_console(text, sent=True)
 
+    def _stop_host_containers(self) -> None:
+        """Stop any donny-wifi container the compose client left behind.
+
+        Terminating `docker compose run` kills the client but not its
+        container (bash waits on the ELF and defers the signal), so
+        stop the service's running containers by label and let `--rm`
+        remove them as their main processes exit.
+        """
+        try:
+            listing = subprocess.run(
+                [
+                    "docker", "ps", "-q",
+                    "--filter",
+                    "label=com.docker.compose.service=donny-wifi",
+                    "--filter", "status=running",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=10,
+                check=False,
+            )
+            container_ids = listing.stdout.split()
+            if container_ids:
+                subprocess.run(
+                    ["docker", "stop", *container_ids],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                    check=False,
+                )
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+
     def close(self) -> None:
         """Terminate donny and release resources."""
         self._closing = True
@@ -538,6 +637,8 @@ class DonnyConsole:
                 except subprocess.TimeoutExpired:
                     process.kill()
                     process.wait(timeout=2)
+            if self.host_mode:
+                self._stop_host_containers()
         finally:
             with self._console_lock:
                 if self._log_stream is not None:
@@ -1130,10 +1231,16 @@ class DonnyTUI:
 
 
 def run_tui(
-    stdscr, elf: Path, image: Path, log_stream: TextIO | None = None
+    stdscr,
+    elf: Path,
+    image: Path,
+    log_stream: TextIO | None = None,
+    host_mode: bool = False,
 ) -> int:
     """Start console and run curses TUI."""
-    console = DonnyConsole(elf, image, log_stream=log_stream)
+    console = DonnyConsole(
+        elf, image, log_stream=log_stream, host_mode=host_mode
+    )
     console.quiet = True
     console.auto_restart = True
     try:
@@ -1151,7 +1258,9 @@ def main(argv: list[str] | None = None) -> int:
         "--elf",
         type=Path,
         default=DONNY_ELF,
-        help="Path to donny.elf (default: %(default)s)",
+        help="Path to donny.elf inside the dev container "
+             "(default: %(default)s); host mode always runs "
+             "donny_hwsim.elf",
     )
     parser.add_argument(
         "--new-nvs",
@@ -1160,20 +1269,43 @@ def main(argv: list[str] | None = None) -> int:
     )
     args = parser.parse_args(argv)
 
-    if not in_container():
-        die("must be run inside the dev container")
+    host_mode = not in_container()
+    if host_mode and is_wsl(platform.release(), os.environ):
+        die(
+            "host mode needs a real-Linux Docker host (Linux Mint): "
+            "under WSL/Docker Desktop the container runs in a cloned "
+            "network namespace, so it cannot see the mac80211_hwsim "
+            "radios and port 8080 would be unreachable. Run inside "
+            "the dev container (stub donny) or on Mint instead."
+        )
+    if host_mode and args.elf != DONNY_ELF:
+        die(
+            "--elf is only supported inside the dev container; "
+            "host mode always runs donny_hwsim.elf"
+        )
 
-    elf = args.elf
+    elf = DONNY_HWSIM_ELF if host_mode else args.elf
     if not elf.is_absolute():
         elf = (Path.cwd() / elf).resolve()
     if not elf.is_file():
+        if host_mode:
+            die(
+                f"donny_hwsim executable not found: {elf}\n"
+                "Build it with:\n"
+                "  ./scripts/dev.py build "
+                "components/simulator/exe/donny_hwsim"
+            )
         die(
             f"donny executable not found: {elf}\n"
             "Build it with:\n"
             "  ./scripts/dev.py build components/simulator/exe/donny"
         )
 
-    image = flash_image_path(elf)
+    image = (
+        elf.parent / HWSIM_FLASH_FILE_NAME
+        if host_mode
+        else flash_image_path(elf)
+    )
     if args.new_nvs:
         try:
             erased = erase_nvs_partitions(image)
@@ -1192,7 +1324,9 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         return curses.wrapper(
-            lambda stdscr: run_tui(stdscr, elf, image, log_stream)
+            lambda stdscr: run_tui(
+                stdscr, elf, image, log_stream, host_mode
+            )
         )
     finally:
         if not log_stream.closed:

@@ -10,6 +10,7 @@
 #include "esp_event.h"
 #include "esp_log.h"
 #include "esp_netif.h"
+#include "esp_netif_ip_addr.h"
 #include "esp_wifi_default.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
@@ -19,7 +20,9 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fstream>
 #include <string>
 
@@ -36,11 +39,24 @@ constexpr char kHostapdConfig[] = "/tmp/thermo-hwsim/hostapd.conf";
 constexpr char kHostapdControl[] = "/tmp/thermo-hwsim/hostapd";
 constexpr char kSupplicantConfig[] = "/tmp/thermo-hwsim/supplicant.conf";
 constexpr char kSupplicantControl[] = "/tmp/thermo-hwsim/supplicant";
-constexpr int kAssociationAttempts = 100;
+// 50 x 200 ms = 10 s of polling. Unrestricted scanning took 9.7 s from
+// supplicant start to COMPLETED on channel 6 in the Linux Mint Bucket 1
+// spike, and the supplicant has already been scanning while the config and
+// disconnect settle when this poll starts. The cap keeps the whole connect
+// inside the connectivity test's 15 s station deadline.
+constexpr int kAssociationAttempts = 50;
 constexpr int kAssociationDelayMs = 200;
-// The integration AP is fixed on channel 1. Without this the station scans
-// every band, which takes over ten seconds on mac80211_hwsim.
-constexpr char kScanFrequency[] = "2412";
+constexpr int kInterfacePollAttempts = 50;
+constexpr int kInterfacePollDelayMs = 100;
+// No DHCP runs on the virtual radios, so the station address is fixed: the
+// second address on the firmware AP subnet (172.168.99.1/24, set by
+// `WifiRadio`). The wrapper ignores a zero address, so never post 0.0.0.0.
+constexpr std::uint8_t kStationAddressLastOctet = 2;
+// Reported when `wpa_cli signal_poll` has no usable RSSI for this station.
+constexpr std::int8_t kSyntheticStationRssi = -50;
+// The connected pair is delivered this long after `esp_wifi_connect()`
+// returns; see `deliver_station_connected`.
+constexpr int kStationEventDelayMs = 100;
 
 State g_state{};
 char ap_netif{};
@@ -126,20 +142,198 @@ void post_wifi_event(std::int32_t event_id) noexcept
     }
 }
 
+// The station link comes up in the same order the chip driver delivers it:
+// association first, then the address. The wrapper clears any stale address
+// on `STA_CONNECTED` and only reports `connected` after `GOT_IP`.
+void post_station_connected() noexcept
+{
+    post_wifi_event(WIFI_EVENT_STA_CONNECTED);
+    ip_event_got_ip_t got_ip{};
+    got_ip.ip_info.ip.addr =
+        ESP_IP4TOADDR(172, 168, 99, kStationAddressLastOctet);
+    esp_err_t const err = esp_event_post(IP_EVENT, IP_EVENT_STA_GOT_IP, &got_ip,
+                                         sizeof(got_ip), 0);
+    if (err != ESP_OK) {
+        ESP_LOGW(kTag, "could not post IP event %d: %s", IP_EVENT_STA_GOT_IP,
+                 esp_err_to_name(err));
+    }
+}
+
+// A deliberate leave, never a dropout: with `WIFI_REASON_ASSOC_LEAVE` the
+// wrapper keeps its `connecting` state while the caller reconfigures or
+// restarts the station, instead of scheduling a retry.
+void post_station_disconnected() noexcept
+{
+    wifi_event_sta_disconnected_t disconnected{};
+    disconnected.reason = WIFI_REASON_ASSOC_LEAVE;
+    esp_err_t const err =
+        esp_event_post(WIFI_EVENT, WIFI_EVENT_STA_DISCONNECTED, &disconnected,
+                       sizeof(disconnected), 0);
+    if (err != ESP_OK) {
+        ESP_LOGW(kTag, "could not post WiFi event %d: %s",
+                 WIFI_EVENT_STA_DISCONNECTED, esp_err_to_name(err));
+    }
+}
+
+[[nodiscard]] Result wpa_state_completed() noexcept
+{
+    std::string const command =
+        std::string{"wpa_cli -p "} + kSupplicantControl + " -i " +
+        kStationInterface + " status | grep -q 'wpa_state=COMPLETED'";
+    return quiet_run(command);
+}
+
+void deliver_station_connected(void* argument) noexcept
+{
+    (void)argument;
+    // `esp_wifi_connect()` blocks until association completes, unlike the
+    // chip driver, which returns at once and delivers these events later.
+    // Posting inline would race `WifiRadio::start_station()`, which stores
+    // `connecting` after `esp_wifi_connect()` returns and would overwrite
+    // the `connected` state `GOT_IP` just set. Deliver after a short delay,
+    // as the chip driver effectively does, and re-check the link so a
+    // disconnect that landed in between drops the stale pair.
+    vTaskDelay(pdMS_TO_TICKS(kStationEventDelayMs));
+    State& state = mutable_state();
+    if (state.station_running == Active::active &&
+        wpa_state_completed() == Result::success) {
+        post_station_connected();
+    }
+    vTaskDelete(nullptr);
+}
+
+void post_station_connected_deferred() noexcept
+{
+    BaseType_t const created =
+        xTaskCreate(&deliver_station_connected, "hwsim_sta_evt", 3072, nullptr,
+                    tskIDLE_PRIORITY + 4, nullptr);
+    if (created != pdPASS) {
+        ESP_LOGW(kTag, "station event task creation failed; posting now");
+        post_station_connected();
+    }
+}
+
+[[nodiscard]] std::int8_t station_rssi() noexcept
+{
+    std::string const command = std::string{"wpa_cli -p "} +
+                                kSupplicantControl + " -i " +
+                                kStationInterface + " signal_poll 2>/dev/null";
+    FILE* const pipe = popen(command.c_str(), "r");
+    if (pipe == nullptr) {
+        return kSyntheticStationRssi;
+    }
+    char output[512]{};
+    std::size_t used = 0;
+    char buffer[128]{};
+    while (fgets(buffer, sizeof(buffer), pipe) != nullptr) {
+        for (char const* cursor = buffer;
+             *cursor != '\0' && used < sizeof(output) - 1; ++cursor) {
+            output[used] = *cursor;
+            ++used;
+        }
+    }
+    pclose(pipe);
+    char const* const rssi = std::strstr(output, "RSSI=");
+    if (rssi == nullptr) {
+        return kSyntheticStationRssi;
+    }
+    char const* cursor = rssi + 5;
+    bool const negative = *cursor == '-';
+    if (negative) {
+        ++cursor;
+    }
+    int magnitude = 0;
+    bool any_digit = false;
+    while (*cursor >= '0' && *cursor <= '9') {
+        any_digit = true;
+        magnitude = magnitude * 10 + (*cursor - '0');
+        ++cursor;
+        if (magnitude > 127) {
+            return kSyntheticStationRssi;
+        }
+    }
+    int const value = negative ? -magnitude : magnitude;
+    if (!any_digit || value >= 0) {
+        return kSyntheticStationRssi;
+    }
+    return static_cast<std::int8_t>(value);
+}
+
+// Stop hostapd and wait for it to release the interface. `hostapd_cli` has
+// no `terminate` command in this image's hostapd 2.10 (it replies
+// `Unknown command 'terminate'` and the daemon keeps running, holding
+// wlan0 against any relaunch), so ask with SIGTERM, which hostapd handles
+// cleanly.
+[[nodiscard]] Result terminate_hostapd() noexcept
+{
+    if (quiet_run("pkill -x hostapd") != Result::success) {
+        ESP_LOGW(kTag, "hostapd did not stop cleanly");
+    }
+    for (int attempt = 0; attempt < kInterfacePollAttempts; ++attempt) {
+        if (quiet_run("pgrep -x hostapd") != Result::success) {
+            return Result::success;
+        }
+        vTaskDelay(pdMS_TO_TICKS(kInterfacePollDelayMs));
+    }
+    ESP_LOGW(kTag, "hostapd did not stop cleanly");
+    return Result::failure;
+}
+
 [[nodiscard]] Result stop_access_point() noexcept
 {
     State& state = mutable_state();
     if (state.access_point_running == Active::inactive) {
         return Result::success;
     }
-    std::string const command = std::string{"hostapd_cli -p "} +
-                                kHostapdControl + " -i " +
-                                kAccessPointInterface + " terminate";
-    if (quiet_run(command) != Result::success) {
+    if (terminate_hostapd() != Result::success) {
         ESP_LOGW(kTag, "hostapd did not stop cleanly");
     }
     state.access_point_running = Active::inactive;
+    state.access_point_broadcasts_station = Active::inactive;
     post_wifi_event(WIFI_EVENT_AP_STOP);
+    return Result::success;
+}
+
+// Stop wpa_supplicant and wait for it to release the control interface.
+// `wpa_cli terminate` only asks the daemon to exit; launching the
+// replacement before it unlinks its socket fails the new supplicant with
+// `ctrl_iface exists and seems to be in use` (seen on the Bucket 6
+// restart-on-boot run, where the old supplicant had been scanning for a
+// long while and was slow to exit). Escalate to SIGTERM, then remove any
+// stale socket left by an unclean exit. Container-local by construction:
+// `pgrep` here only sees this container's processes.
+[[nodiscard]] Result wait_supplicant_exited() noexcept
+{
+    for (int attempt = 0; attempt < kInterfacePollAttempts; ++attempt) {
+        if (quiet_run("pgrep -x wpa_supplicant") != Result::success) {
+            return Result::success;
+        }
+        vTaskDelay(pdMS_TO_TICKS(kInterfacePollDelayMs));
+    }
+    return Result::failure;
+}
+
+[[nodiscard]] Result terminate_supplicant() noexcept
+{
+    std::string const command = std::string{"wpa_cli -p "} +
+                                kSupplicantControl + " -i " +
+                                kStationInterface + " terminate";
+    if (quiet_run(command) != Result::success) {
+        ESP_LOGW(kTag, "wpa_supplicant did not stop cleanly");
+    }
+    if (wait_supplicant_exited() != Result::success) {
+        if (quiet_run("pkill -x wpa_supplicant") != Result::success) {
+            ESP_LOGW(kTag, "wpa_supplicant did not stop cleanly");
+        }
+        if (wait_supplicant_exited() != Result::success) {
+            ESP_LOGW(kTag, "wpa_supplicant did not stop cleanly");
+            return Result::failure;
+        }
+    }
+    if (quiet_run(std::string{"rm -f "} + kSupplicantControl + "/" +
+                  kStationInterface) != Result::success) {
+        ESP_LOGW(kTag, "stale supplicant socket not removed");
+    }
     return Result::success;
 }
 
@@ -149,25 +343,33 @@ void post_wifi_event(std::int32_t event_id) noexcept
     if (state.station_running == Active::inactive) {
         return Result::success;
     }
-    std::string const command = std::string{"wpa_cli -p "} +
-                                kSupplicantControl + " -i " +
-                                kStationInterface + " terminate";
-    if (quiet_run(command) != Result::success) {
-        ESP_LOGW(kTag, "wpa_supplicant did not stop cleanly");
+    if (terminate_supplicant() != Result::success) {
+        return Result::failure;
     }
     state.station_running = Active::inactive;
+    post_station_disconnected();
     return Result::success;
 }
 
-[[nodiscard]] Result start_access_point(wifi_ap_config_t const& config) noexcept
+[[nodiscard]] Result launch_access_point(
+    wifi_ap_config_t const& config) noexcept
 {
     State& state = mutable_state();
-    if (stop_access_point() != Result::success) {
-        return Result::failure;
-    }
 
+    // Simulator-only divergence: while a station is configured, this single
+    // BSS broadcasts the fixed simulator credentials (`kStationBssSsid` /
+    // `kStationBssPassword` in `esp_wifi_hwsim.hpp`), not the AP
+    // SSID/password, on the configured AP channel. The virtual station
+    // associates only when the typed station credentials match those fixed
+    // values, so a wrong SSID or password genuinely fails to associate.
+    bool const station_bss =
+        state.station_configured == Active::active &&
+        !to_string_truncated(state.station_config.ssid,
+                             sizeof(state.station_config.ssid))
+             .empty();
     std::string const ssid =
-        to_string_truncated(config.ssid, sizeof(config.ssid));
+        station_bss ? std::string{kStationBssSsid}
+                    : to_string_truncated(config.ssid, sizeof(config.ssid));
     if (has_line_break(ssid)) {
         ESP_LOGE(kTag, "AP SSID contains a line break");
         return Result::failure;
@@ -182,9 +384,11 @@ void post_wifi_event(std::int32_t event_id) noexcept
         "\nignore_broadcast_ssid=" +
         std::to_string(config.ssid_hidden == 0 ? 0 : 1) + "\n";
 
-    if (config.password[0] != '\0') {
-        std::string const password =
-            to_string_truncated(config.password, sizeof(config.password));
+    std::string const password =
+        station_bss
+            ? std::string{kStationBssPassword}
+            : to_string_truncated(config.password, sizeof(config.password));
+    if (!password.empty()) {
         if (has_line_break(password)) {
             ESP_LOGE(kTag, "AP password contains a line break");
             return Result::failure;
@@ -203,9 +407,35 @@ void post_wifi_event(std::int32_t event_id) noexcept
     // Wait a bit to give the kernel a chance to perform the updates.
     vTaskDelay(pdMS_TO_TICKS(300));
     state.access_point_running = Active::active;
+    state.access_point_broadcasts_station =
+        station_bss ? Active::active : Active::inactive;
     ++state.access_point_starts;
     post_wifi_event(WIFI_EVENT_AP_START);
     return Result::success;
+}
+
+[[nodiscard]] Result start_access_point(wifi_ap_config_t const& config) noexcept
+{
+    if (stop_access_point() != Result::success) {
+        return Result::failure;
+    }
+    return launch_access_point(config);
+}
+
+// Terminate and relaunch hostapd onto the fixed station BSS without posting
+// `AP_STOP`: this runs from `esp_wifi_set_config(WIFI_IF_STA)` on the
+// reconfigure path, where `WifiRadio` leaves the AP untouched and its
+// monitor would abort on an unexpected `AP_STOP`. `launch_access_point()`
+// still posts `AP_START`, which the wrapper accepts while the AP is enabled.
+[[nodiscard]] Result restart_access_point_bss() noexcept
+{
+    State& state = mutable_state();
+    if (terminate_hostapd() != Result::success) {
+        return Result::failure;
+    }
+    state.access_point_running = Active::inactive;
+    state.access_point_broadcasts_station = Active::inactive;
+    return launch_access_point(state.ap_config);
 }
 
 [[nodiscard]] Result start_station(wifi_sta_config_t const& config) noexcept
@@ -235,7 +465,11 @@ void post_wifi_event(std::int32_t event_id) noexcept
     } else {
         body += "    psk=\"" + quoted(password) + "\"\n    key_mgmt=WPA-PSK\n";
     }
-    body += "    scan_freq=" + std::string{kScanFrequency} + "\n}\n";
+    // No scan_freq restriction: the station must find the BSS on the AP
+    // channel wherever it is. Unrestricted scanning took 9.7 s from
+    // supplicant start on channel 6 in the Linux Mint Bucket 1 spike,
+    // inside the poll budget at `kAssociationAttempts`.
+    body += "}\n";
 
     if (write_config(kSupplicantConfig, body) != Result::success) {
         return Result::failure;
@@ -305,10 +539,7 @@ State const& state() noexcept
 
 void simulate_access_point_death() noexcept
 {
-    std::string const command = std::string{"hostapd_cli -p "} +
-                                detail::kHostapdControl + " -i " +
-                                detail::kAccessPointInterface + " terminate";
-    if (detail::quiet_run(command) != detail::Result::success) {
+    if (detail::terminate_hostapd() != detail::Result::success) {
         ESP_LOGW(detail::kTag, "hostapd did not stop for the death test");
     }
     // Deliberately leave `access_point_running` active: only the event is
@@ -329,10 +560,31 @@ extern "C" esp_err_t esp_wifi_init(const wifi_init_config_t* config)
         thermo::hwsim::detail::Result::success) {
         return ESP_FAIL;
     }
-    // cfg80211/nl80211 are registered asynchronously with the module. Without
-    // this pause hostapd can see wlan0 through `ip` but not through netlink,
-    // and reports "Could not connect to kernel driver".
-    vTaskDelay(pdMS_TO_TICKS(500));
+    // cfg80211/nl80211 are registered asynchronously with the module:
+    // hostapd can see a radio through `ip` before netlink serves it, and
+    // the first load on the WSL spike took longer than a fixed 500 ms
+    // sleep for the radios to appear at all. Poll for both interfaces
+    // instead of sleeping once.
+    bool radios_ready = false;
+    for (int attempt = 0;
+         attempt < thermo::hwsim::detail::kInterfacePollAttempts; ++attempt) {
+        if (thermo::hwsim::detail::quiet_run(
+                std::string{"ip link show "} +
+                thermo::hwsim::detail::kAccessPointInterface) ==
+                thermo::hwsim::detail::Result::success &&
+            thermo::hwsim::detail::quiet_run(
+                std::string{"ip link show "} +
+                thermo::hwsim::detail::kStationInterface) ==
+                thermo::hwsim::detail::Result::success) {
+            radios_ready = true;
+            break;
+        }
+        vTaskDelay(pdMS_TO_TICKS(thermo::hwsim::detail::kInterfacePollDelayMs));
+    }
+    if (!radios_ready) {
+        ESP_LOGE(thermo::hwsim::detail::kTag, "hwsim radios did not appear");
+        return ESP_FAIL;
+    }
     if (thermo::hwsim::detail::run("ip link set wlan0 up") !=
             thermo::hwsim::detail::Result::success ||
         thermo::hwsim::detail::run("ip link set wlan1 up") !=
@@ -456,6 +708,22 @@ extern "C" esp_err_t esp_wifi_set_config(wifi_interface_t interface,
                                   thermo::hwsim::detail::Result::success) {
             return ESP_FAIL;
         }
+        // A newly configured station needs the fixed station BSS up before
+        // its supplicant starts. This fires with the driver running
+        // (reconfigure) and with it stopped (apply_interfaces, where the
+        // AP daemon keeps running across the stop and would otherwise
+        // keep broadcasting the AP credentials). When no AP daemon is up
+        // yet, the AP launch on start picks the station BSS up from the
+        // stored config.
+        if (state.access_point_running == thermo::hwsim::Active::active &&
+            state.access_point_configured == thermo::hwsim::Active::active &&
+            state.access_point_broadcasts_station ==
+                thermo::hwsim::Active::inactive &&
+            conf->sta.ssid[0] != '\0' &&
+            thermo::hwsim::detail::restart_access_point_bss() !=
+                thermo::hwsim::detail::Result::success) {
+            return ESP_FAIL;
+        }
     } else {
         return ESP_ERR_INVALID_ARG;
     }
@@ -480,10 +748,12 @@ extern "C" esp_err_t esp_wifi_disconnect(void)
     std::string const command =
         std::string{"wpa_cli -p "} + thermo::hwsim::detail::kSupplicantControl +
         " -i " + thermo::hwsim::detail::kStationInterface + " disconnect";
-    return thermo::hwsim::detail::quiet_run(command) ==
-                   thermo::hwsim::detail::Result::success
-               ? ESP_OK
-               : ESP_FAIL;
+    if (thermo::hwsim::detail::quiet_run(command) !=
+        thermo::hwsim::detail::Result::success) {
+        return ESP_FAIL;
+    }
+    thermo::hwsim::detail::post_station_disconnected();
+    return ESP_OK;
 }
 
 extern "C" esp_err_t esp_wifi_connect(void)
@@ -509,20 +779,33 @@ extern "C" esp_err_t esp_wifi_connect(void)
     // A fresh wpa_supplicant can still be scanning when reconnect arrives.
     // Wait for the association so callers see a connected station, as they do
     // on the chip driver.
-    std::string const status =
-        std::string{"wpa_cli -p "} + thermo::hwsim::detail::kSupplicantControl +
-        " -i " + thermo::hwsim::detail::kStationInterface +
-        " status | grep -q 'wpa_state=COMPLETED'";
     for (int attempt = 0; attempt < thermo::hwsim::detail::kAssociationAttempts;
          ++attempt) {
-        if (thermo::hwsim::detail::quiet_run(status) ==
+        if (thermo::hwsim::detail::wpa_state_completed() ==
             thermo::hwsim::detail::Result::success) {
+            thermo::hwsim::detail::post_station_connected_deferred();
             return ESP_OK;
         }
         vTaskDelay(pdMS_TO_TICKS(thermo::hwsim::detail::kAssociationDelayMs));
     }
     ESP_LOGW(thermo::hwsim::detail::kTag, "station did not associate");
     return ESP_FAIL;
+}
+
+extern "C" esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t* ap_info)
+{
+    if (ap_info == nullptr) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    auto& state = thermo::hwsim::detail::mutable_state();
+    if (state.station_running == thermo::hwsim::Active::inactive ||
+        thermo::hwsim::detail::wpa_state_completed() !=
+            thermo::hwsim::detail::Result::success) {
+        return ESP_ERR_WIFI_NOT_CONNECT;
+    }
+    *ap_info = {};
+    ap_info->rssi = thermo::hwsim::detail::station_rssi();
+    return ESP_OK;
 }
 
 extern "C" esp_netif_t* esp_netif_create_default_wifi_ap(void)

@@ -53,17 +53,28 @@ extern "C" void app_main(void)
     esp_log_level_set("*", ESP_LOG_INFO);
     ESP_LOGI(kTag, "starting mac80211_hwsim AP and station");
 
+    // Channel 6 (not the firmware default 1) proves the station finds the
+    // adopted BSS with unrestricted scanning.
     thermo::espidfcpp::AccessPointConfig const access_point{
         .ssid = kSsid,
         .password = kPassword,
-        .channel = 1,
+        .channel = 6,
         .max_connections = 4,
         .visibility = thermo::espidfcpp::SsidVisibility::visible,
     };
 
+    // The station presents the fixed simulator BSS credentials, which
+    // differ from the AP SSID/password above: association can only succeed
+    // if the backend adopted them for its BSS. The env override simulates
+    // a wrong typed password for the never-connects check; it is never
+    // logged.
     thermo::espidfcpp::StationConfig station;
-    station.ssid = kSsid;
-    station.password = kPassword;
+    station.ssid = thermo::hwsim::kStationBssSsid;
+    char const* const station_password =
+        std::getenv("THERMO_HWSIM_STATION_PASSWORD");
+    station.password = station_password != nullptr
+                           ? station_password
+                           : thermo::hwsim::kStationBssPassword;
 
     thermo::espidfcpp::WifiRadio radio;
     radio.init();
@@ -98,6 +109,25 @@ extern "C" void app_main(void)
         state.station_running == thermo::hwsim::Active::active ? 1 : 0,
         static_cast<unsigned>(state.access_point_starts),
         static_cast<unsigned>(state.station_starts));
+
+    // Association events arrive asynchronously from `esp_wifi_connect()`, so
+    // wait until the wrapper reports the station connected, then log the
+    // same snapshot the Configure-mode connectivity test reads.
+    auto const deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds{15};
+    auto snapshot = radio.station_snapshot();
+    while (snapshot.status != thermo::espidfcpp::StationStatus::connected &&
+           std::chrono::steady_clock::now() < deadline) {
+        thermo::espidfcpp::vTaskDelay(std::chrono::milliseconds{100});
+        snapshot = radio.station_snapshot();
+    }
+    ESP_LOGI(kTag, "station snapshot: status=%d ip=%s rssi=%d",
+             static_cast<int>(snapshot.status), snapshot.ip.c_str(),
+             static_cast<int>(snapshot.received_signal_strength_indicator));
+    if (snapshot.status != thermo::espidfcpp::StationStatus::connected) {
+        ESP_LOGE(kTag, "station did not connect");
+        std::exit(EXIT_FAILURE);
+    }
 
     // The linux port keeps its scheduler alive after app_main returns. Leave
     // the daemons running, but let callers chain `iw` checks after this ELF.

@@ -3552,6 +3552,7 @@ class SubprojectBuildTests(unittest.TestCase):
                 ("components/hal/tests/test-hal-stub", "linux"),
                 ("components/simulator/exe/donny", "linux"),
                 (dev.WIFI_HWSIM_DIR, "linux"),
+                (dev.DONNY_HWSIM_DIR, "linux"),
                 ("components/hal/tests/esp_timer/stub", "linux"),
                 ("components/hal/tests/esp_timer/board", "esp32s3"),
                 ("components/espidfcpp/tests/wifi_ap_death", "esp32s3"),
@@ -3574,6 +3575,7 @@ class SubprojectBuildTests(unittest.TestCase):
                 dev.FIRMWARE_DIR,
                 dev.DONNY_DIR,
                 dev.WIFI_HWSIM_DIR,
+                dev.DONNY_HWSIM_DIR,
                 dev.UNIT_TESTS_LINUX_DIR,
                 dev.UNIT_TESTS_ESP32_DIR,
             ],
@@ -5409,7 +5411,13 @@ class DevContainerUpTests(unittest.TestCase):
             self.assertEqual(dev.cmd_up(), 0)
         finally:
             dev.is_in_container, dev.run = original_in_container, original_run
-        self.assertEqual(calls, [dev._compose_command("up", "-d", "dev")])
+        self.assertEqual(
+            calls,
+            [[
+                "docker", "compose", "-f", "docker/docker-compose.yml",
+                "up", "-d", "dev",
+            ]],
+        )
 
 
 class DevContainerDownTests(unittest.TestCase):
@@ -7498,7 +7506,7 @@ class TidyConfigurationTests(unittest.TestCase):
         # Every discovered project is analyzable; a project that discovery
         # misses silently weakens the gate.
         self.assertEqual(
-            len(dev._discover_projects(dev.REPO_ROOT)), 10
+            len(dev._discover_projects(dev.REPO_ROOT)), 11
         )
 
     def test_every_discovered_project_has_a_target(self):
@@ -9135,6 +9143,7 @@ class PythonSourceDiscoveryTests(unittest.TestCase):
                 "scripts/pre_push_hook.py",
                 "scripts/test_dev.py",
                 "scripts/test_donny.py",
+                "scripts/test_donny_host.py",
                 "scripts/test_on_target_driver.py",
                 "scripts/test_pre_push_hook.py",
                 "unit-tests/unit-tests-esp32/test.py",

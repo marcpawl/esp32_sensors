@@ -32,21 +32,142 @@ import donny  # noqa: E402
 
 
 class ContainerGuardTests(unittest.TestCase):
-    """The script must run only inside the dev container."""
+    """Launch dispatch: in-container stub vs host containerised HWSIM."""
 
     def test_in_container_checks_marker_file(self):
         with mock.patch.object(donny.Path, "exists", return_value=True):
             self.assertTrue(donny.in_container())
 
-    def test_main_refuses_to_run_outside_container(self):
+    def test_is_wsl_detects_microsoft_kernel_and_env(self):
+        self.assertTrue(
+            donny.is_wsl("6.18.58.1-microsoft-standard-WSL2", {})
+        )
+        self.assertTrue(
+            donny.is_wsl("7.0.0-44-generic", {"WSL_DISTRO_NAME": "Ubuntu"})
+        )
+        self.assertFalse(donny.is_wsl("7.0.0-44-generic", {}))
+
+    def test_main_refuses_wsl_in_host_mode(self):
         err = io.StringIO()
         with mock.patch.object(donny, "in_container", return_value=False), \
+                mock.patch.object(donny, "is_wsl", return_value=True), \
+                redirect_stderr(err):
+            with self.assertRaises(SystemExit) as raised:
+                donny.main([])
+        self.assertEqual(raised.exception.code, 1)
+        message = err.getvalue()
+        self.assertIn("Linux Mint", message)
+        self.assertIn("Docker Desktop", message)
+
+    def test_main_reports_missing_hwsim_elf_in_host_mode(self):
+        err = io.StringIO()
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "donny_hwsim.elf"
+            with mock.patch.object(
+                donny, "in_container", return_value=False
+            ), mock.patch.object(donny, "is_wsl", return_value=False), \
+                    mock.patch.object(donny, "DONNY_HWSIM_ELF", missing), \
+                    redirect_stderr(err):
+                with self.assertRaises(SystemExit) as raised:
+                    donny.main([])
+        self.assertEqual(raised.exception.code, 1)
+        message = err.getvalue()
+        self.assertIn("donny_hwsim executable not found", message)
+        self.assertIn(
+            "./scripts/dev.py build components/simulator/exe/donny_hwsim",
+            message,
+        )
+
+    def test_main_rejects_elf_override_in_host_mode(self):
+        err = io.StringIO()
+        with mock.patch.object(donny, "in_container", return_value=False), \
+                mock.patch.object(donny, "is_wsl", return_value=False), \
                 redirect_stderr(err):
             with self.assertRaises(SystemExit) as raised:
                 donny.main(["--elf", "/tmp/donny.elf"])
         self.assertEqual(raised.exception.code, 1)
-        self.assertIn(
-            "must be run inside the dev container", err.getvalue()
+        self.assertIn("--elf is only supported", err.getvalue())
+
+    def test_host_mode_argv_is_the_compose_spawn(self):
+        self.assertEqual(
+            donny.host_mode_argv(Path("/repo")),
+            [
+                "docker", "compose", "-f",
+                "/repo/docker/docker-compose.yml",
+                "--profile", "donny-wifi", "run", "--rm", "-i",
+                "donny-wifi", "bash", "-l", "-c",
+                "/project/components/simulator/exe/donny_hwsim/"
+                "build_linux/donny_hwsim.elf",
+            ],
+        )
+
+    def test_host_child_env_pins_the_container_flash_path(self):
+        env = donny._host_child_env()
+        self.assertEqual(
+            env[donny.FLASH_FILE_ENV],
+            "/project/components/simulator/exe/donny_hwsim/"
+            "build_linux/donny_hwsim_flash.bin",
+        )
+        self.assertEqual(env.get("PATH"), os.environ.get("PATH"))
+
+    def test_main_dispatches_to_tui_in_host_mode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            elf = Path(tmp) / "donny_hwsim.elf"
+            elf.write_bytes(b"")
+            with mock.patch.object(
+                donny, "in_container", return_value=False
+            ), mock.patch.object(donny, "is_wsl", return_value=False), \
+                    mock.patch.object(donny, "DONNY_HWSIM_ELF", elf), \
+                    mock.patch.object(donny, "LOG_DIR", Path(tmp) / "logs"), \
+                    mock.patch.object(donny, "run_tui",
+                                      return_value=7) as run_tui, \
+                    mock.patch.object(
+                        donny.curses, "wrapper",
+                        side_effect=lambda fn: fn(None),
+                    ):
+                self.assertEqual(donny.main([]), 7)
+            run_tui.assert_called_once()
+            args = run_tui.call_args[0]
+            self.assertEqual(args[1], elf)
+            self.assertEqual(
+                args[2], elf.parent / donny.HWSIM_FLASH_FILE_NAME
+            )
+            self.assertTrue(args[4])
+
+    def test_spawn_in_host_mode_uses_compose_argv_and_env(self):
+        process = mock.MagicMock()
+        process.stdout = io.StringIO("")
+        process.stderr = io.StringIO("")
+        process.stdin = io.StringIO()
+        process.poll.return_value = None
+        console = donny.DonnyConsole(
+            Path("/x/donny_hwsim.elf"), Path("/x/img"), host_mode=True
+        )
+        with mock.patch.object(donny.subprocess, "Popen",
+                               return_value=process) as popen:
+            console.start()
+        self.assertEqual(popen.call_args[0][0], donny.host_mode_argv())
+        self.assertEqual(
+            popen.call_args[1]["env"][donny.FLASH_FILE_ENV],
+            donny.CONTAINER_HWSIM_FLASH,
+        )
+        console.close()
+
+    def test_close_in_host_mode_stops_service_containers(self):
+        console = donny.DonnyConsole(
+            Path("/x/donny_hwsim.elf"), Path("/x/img"), host_mode=True
+        )
+        process = mock.MagicMock()
+        process.poll.return_value = None
+        console.process = process
+        listing = mock.MagicMock()
+        listing.stdout = "abc123\n"
+        with mock.patch.object(donny.subprocess, "run",
+                               return_value=listing) as run:
+            console.close()
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual(
+            run.call_args_list[1][0][0], ["docker", "stop", "abc123"]
         )
 
     def test_main_reports_missing_elf_inside_container(self):

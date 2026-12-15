@@ -15,6 +15,15 @@ namespace thermo::hwsim {
 
 enum class Active : std::uint8_t { inactive = 0, active };
 
+// Fixed credentials of the simulator's own BSS. While a station is
+// configured, the backend's single BSS broadcasts these instead of the AP
+// configuration, and the virtual station associates only when the typed
+// station credentials match them exactly. No association to a real router
+// ever happens; off-radio traffic leaves via the container's network
+// namespace. The demo and the Bucket 6 page test use these values.
+inline constexpr char kStationBssSsid[] = "STASSID";
+inline constexpr char kStationBssPassword[] = "STAPASSWORD";
+
 struct State {
     Active initialized{Active::inactive};
     // `esp_wifi_start()`/`esp_wifi_stop()`. Configuration received while the
@@ -24,6 +33,9 @@ struct State {
     Active access_point_configured{Active::inactive};
     Active station_configured{Active::inactive};
     Active access_point_running{Active::inactive};
+    // True while the running BSS broadcasts the fixed simulator station
+    // credentials instead of the AP configuration.
+    Active access_point_broadcasts_station{Active::inactive};
     Active station_running{Active::inactive};
     wifi_ap_config_t ap_config{};
     wifi_sta_config_t station_config{};

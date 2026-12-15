@@ -155,6 +155,7 @@ LAYER_ORDER: tuple[tuple[str, tuple[int, int]], ...] = (
     ("mcgowan", (5, 0)),
     ("components/simulator/exe/donny", (5, 1)),
     ("components/simulator/exe/wifi_hwsim", (5, 2)),
+    ("components/simulator/exe/donny_hwsim", (5, 3)),
     ("unit-tests/unit-tests-linux", (6, 1)),
     ("unit-tests/unit-tests-esp32", (6, 2)),
     ("unit-tests", (6, 0)),
@@ -371,6 +372,7 @@ FIRMWARE_DIR = "mcgowan"
 HAL_STUB_TEST_DIR = "components/hal/tests/test-hal-stub"
 DONNY_DIR = "components/simulator/exe/donny"
 WIFI_HWSIM_DIR = "components/simulator/exe/wifi_hwsim"
+DONNY_HWSIM_DIR = "components/simulator/exe/donny_hwsim"
 ESP_TIMER_STUB_DIR = "components/hal/tests/esp_timer/stub"
 ESP_TIMER_BOARD_DIR = "components/hal/tests/esp_timer/board"
 ESP_IDF_STABILITY_DIR = "unit-tests/esp-idf-stability"
@@ -472,6 +474,7 @@ ROOT_SUBPROJECTS = (
     "test-hal-stub",
     "donny",
     "wifi-hwsim",
+    "donny-hwsim",
     "test-esp_timer-stub",
     "test-esp_timer-board",
     "esp-idf-stability",
@@ -498,7 +501,7 @@ CLION_MODULE_FILE = ".idea/esp32_sensors.iml"
 
 # CLion would launch these linux ELFs without the wifi service's privileges.
 # They are built by the root aggregator but run only through `dev.py wifi`.
-PRIVILEGED_LINUX_PROJECTS = frozenset({WIFI_HWSIM_DIR})
+PRIVILEGED_LINUX_PROJECTS = frozenset({WIFI_HWSIM_DIR, DONNY_HWSIM_DIR})
 
 # Directories never descended into while discovering projects. Build output
 # holds no sources, `.git` is not a tree of either, and the vendored trees are

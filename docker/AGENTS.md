@@ -47,6 +47,20 @@ make the container report the host's own name, so the prompt (`dev@devwifi`)
 could not be told apart from the host's or from the normal `esp32dev`
 container.
 
+The profiled `donny-wifi` service is the same shape for the simulator:
+same pinned image, root start through `wifi-entrypoint.sh` with ambient
+`NET_ADMIN`/`NET_RAW`/`SYS_MODULE`, host networking, and `/lib/modules`
+plus `/sys` read-only mounts, under a distinct hostname (`donnywifi`).
+It has no TTY and no published ports, because `scripts/donny.py` in
+host mode spawns `donny_hwsim.elf` there over line-JSON pipes and sets
+`DONNY_FLASH_FILE` (a passthrough env var) to the container-side flash
+path. Host networking binds the host's port 8080 directly, so the
+long-running `dev` container must be down while it runs. This is a
+real-Linux (Linux Mint) launch only: under WSL/Docker Desktop the
+container netns is cloned, the hwsim radios are invisible, and
+`donny.py` refuses to start. The profile keeps the privilege out of
+`dev`, CI, and CLion, exactly like `wifi`.
+
 ## SSH into the container
 
 `./scripts/dev.py ssh [CMD...]` enters the long-running container from

@@ -15,6 +15,10 @@ skill.
 - `exe/wifi_hwsim/` — the opt-in real-radio integration
   (`project(wifi_hwsim)`), built by the root aggregator and run only through
   `dev.py wifi`.
+- `exe/donny_hwsim/` — the opt-in HWSIM variant of `donny`
+  (`project(donny_hwsim)`), reusing `exe/donny/main/` sources by relative
+  path. Built by the root aggregator and not a `test-linux` suite, like
+  `wifi_hwsim`; run only through `dev.py wifi`.
 - `tests/libsimulatortestcases/` — host-only Unity cases linked WHOLE_ARCHIVE
   by `unit-tests-linux`.
 
