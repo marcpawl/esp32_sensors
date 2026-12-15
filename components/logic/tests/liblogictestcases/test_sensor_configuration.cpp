@@ -43,7 +43,10 @@ using thermo::espidfcpp::Ds18b20Readings;
 using thermo::espidfcpp::OnewireDeviceId;
 using thermo::espidfcpp::TemperatureSensorReading;
 using thermo::logic::ConfigurationChanged;
+using thermo::logic::empty_sensor_slots;
 using thermo::logic::format_device_id;
+using thermo::logic::sensor_detection;
+using thermo::logic::SensorDetection;
 using thermo::logic::SensorName;
 using thermo::logic::SensorNameMapping;
 using thermo::logic::SensorNameMappings;
@@ -350,6 +353,65 @@ TEST_CASE("sensor configuration: mappings do not depend on temperatures",
     TEST_ASSERT_EQUAL_UINT(2, mappings.size());
     assert_entry(mappings, 0, 1, "Outside");
     assert_default_entry(mappings, 1, 2);
+}
+
+// --- Detection classification ------------------------------------------------
+
+TEST_CASE("sensor detection: a readable reading is detected",
+          "[sensor_configuration]")
+{
+    Ds18b20Readings readings;
+    add_reading(readings, 1);
+    readings[0].temperature_ = CentiCelsius{2150};
+
+    TEST_ASSERT_EQUAL(SensorDetection::kDetected,
+                      sensor_detection(make_id(1), readings));
+}
+
+TEST_CASE("sensor detection: an unreadable reading is detected-unreadable",
+          "[sensor_configuration]")
+{
+    Ds18b20Readings readings;
+    add_reading(readings, 1);
+    TEST_ASSERT_FALSE(readings[0].temperature_.has_value());
+
+    TEST_ASSERT_EQUAL(SensorDetection::kDetectedUnreadable,
+                      sensor_detection(make_id(1), readings));
+}
+
+TEST_CASE("sensor detection: an absent device is not detected",
+          "[sensor_configuration]")
+{
+    Ds18b20Readings readings;
+    add_reading(readings, 2);
+
+    TEST_ASSERT_EQUAL(SensorDetection::kNotDetected,
+                      sensor_detection(make_id(1), readings));
+}
+
+TEST_CASE("sensor detection: empty readings detect nothing",
+          "[sensor_configuration]")
+{
+    const Ds18b20Readings readings;
+
+    TEST_ASSERT_EQUAL(SensorDetection::kNotDetected,
+                      sensor_detection(make_id(1), readings));
+}
+
+TEST_CASE("sensor detection: empty slots count capacity never used",
+          "[sensor_configuration]")
+{
+    SensorNameMappings mappings;
+
+    TEST_ASSERT_EQUAL_UINT(mappings.capacity(), empty_sensor_slots(mappings));
+
+    add_mapping(mappings, 1, "Outside");
+    TEST_ASSERT_EQUAL_UINT(mappings.capacity() - 1,
+                           empty_sensor_slots(mappings));
+
+    add_mapping(mappings, 2, "Garage");
+    add_mapping(mappings, 3, "Cellar");
+    TEST_ASSERT_EQUAL_UINT(0, empty_sensor_slots(mappings));
 }
 
 // --- Contract ----------------------------------------------------------------

@@ -10,6 +10,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <cstddef>
 #include <cstdint>
 
 #include "espidfcpp/ds18b20.hpp"
@@ -48,5 +49,29 @@ enum class ConfigurationChanged : std::uint8_t { kUnchanged = 0, kChanged };
 ConfigurationChanged update_sensor_configuration(
     SensorNameMappings& mappings,
     espidfcpp::Ds18b20Readings const& readings) noexcept;
+
+// Whether one device is in a bus scan, for the Configure page's
+// per-sensor status. A device discovered with an unreadable
+// scratchpad is present but gives no temperature, so it is distinct
+// from both a readable detection and an absent device.
+enum class SensorDetection : std::uint8_t {
+    kNotDetected = 0,
+    kDetected,
+    kDetectedUnreadable,
+};
+
+// Classifies `device_id` against `readings`: not detected when no
+// reading matches, detected-unreadable when the matching reading has
+// no temperature, and detected otherwise. Pure: inspects IDs and
+// temperature presence only.
+[[nodiscard]] SensorDetection sensor_detection(
+    espidfcpp::OnewireDeviceId const& device_id,
+    espidfcpp::Ds18b20Readings const& readings) noexcept;
+
+// Slots never used by a known sensor: the mappings capacity less the
+// number of known mappings. The Configure page renders these as
+// empty placeholder rows.
+[[nodiscard]] std::size_t empty_sensor_slots(
+    SensorNameMappings const& mappings) noexcept;
 
 }  // namespace thermo::logic

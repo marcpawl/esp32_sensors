@@ -120,7 +120,7 @@ Implementation follows `.opencode/skills/plan_execution/SKILL.md`:
 work one bucket at a time, tick it off, record deviations, commit,
 and stop for review.
 
-- [ ] **Bucket 1 — Sensor detection classification (pure logic).**
+- [x] **Bucket 1 — Sensor detection classification (pure logic).**
   In `components/logic/liblogic/include/logic/sensor_configuration.hpp`
   and `components/logic/liblogic/src/sensor_configuration.cpp`:
   - Add an enum (suggested name `SensorDetection`) with values for
