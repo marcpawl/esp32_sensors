@@ -521,12 +521,11 @@ TEST_CASE("espidfcpp Ds18b20 protocol: negative raw truncates toward zero",
     expect_reading(readings, 1, kRomB, -6);
 }
 
-TEST_CASE("espidfcpp Ds18b20: init releases the line high",
+TEST_CASE("espidfcpp Ds18b20: constructor releases the line high",
           "[espidfcpp_ds18b20]")
 {
     {
         Ds18b20 bus{kTestGpio};
-        bus.init();
         TEST_ASSERT_EQUAL_INT(1, gpio_get_level(kTestPin));
     }
     cleanup_pin();
@@ -537,7 +536,6 @@ TEST_CASE("espidfcpp Ds18b20: read with no sensor is empty",
 {
     {
         Ds18b20 bus{kTestGpio};
-        bus.init();
         const Ds18b20Readings readings = bus.read();
         TEST_ASSERT_TRUE(readings.empty());
     }
@@ -548,7 +546,6 @@ TEST_CASE("espidfcpp Ds18b20: scoped teardown is safe", "[espidfcpp_ds18b20]")
 {
     {
         Ds18b20 bus{kTestGpio};
-        bus.init();
 #if defined(CONFIG_IDF_TARGET_LINUX)
         TEST_ASSERT_EQUAL_INT(1, gpio_get_level(kTestPin));
 #endif
