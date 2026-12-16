@@ -964,6 +964,12 @@ TEST_CASE("espidfcpp WifiRadio: station snapshot follows the link",
     TEST_ASSERT_TRUE(snapshot.status == StationStatus::down);
     TEST_ASSERT_TRUE(snapshot.ip.empty());
     TEST_ASSERT_EQUAL_UINT8(15, snapshot.disconnect_reason);
+    TEST_ASSERT_FALSE(radio.station_ap_not_found());
+
+    thermo::wifi_stub::deliver_station_disconnected(WIFI_REASON_NO_AP_FOUND);
+    radio.handle_wifi_event_for_test(WIFI_EVENT_STA_DISCONNECTED,
+                                     WIFI_REASON_NO_AP_FOUND);
+    TEST_ASSERT_TRUE(radio.station_ap_not_found());
 }
 
 TEST_CASE("espidfcpp WifiRadio: a station restart clears the old link",

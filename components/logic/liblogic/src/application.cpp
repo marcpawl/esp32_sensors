@@ -310,12 +310,7 @@ espidfcpp::StationConfig Application::make_station_config(
 
 bool Application::station_ap_not_found(esp_err_t error) const noexcept
 {
-    if (error != ESP_ERR_TIMEOUT) {
-        return false;
-    }
-    espidfcpp::StationSnapshot const link = wifi_radio_.station_snapshot();
-    return link.status == espidfcpp::StationStatus::down &&
-           link.disconnect_reason == espidfcpp::kDisconnectReasonNoApFound;
+    return error == ESP_ERR_TIMEOUT && wifi_radio_.station_ap_not_found();
 }
 
 void Application::learn_connected_ap() noexcept
@@ -382,7 +377,7 @@ bool Application::start_station(ConnectionPolicy& policy) noexcept
     }
 }
 
-bool Application::update_system_time() noexcept
+Application::SystemTimeResult Application::update_system_time() noexcept
 {
     espidfcpp::NtpClient ntp;
 
@@ -392,10 +387,10 @@ bool Application::update_system_time() noexcept
         auto const error = result.error();
         ESP_LOGE(kTag, "NTP sync failed: %s (%s)", ntp_host.c_str(),
                  esp_err_to_name(error));
-        return false;
+        return SystemTimeResult::FAIL;
     }
     ESP_LOGI(kTag, "NTP sync: %s", ntp_host.data());
-    return true;
+    return SystemTimeResult::SUCCESS;
 }
 
 [[nodiscard]] Application::PostMeasurementsResult
@@ -429,9 +424,11 @@ Application::try_post_measurements(Payload const& payload) noexcept
     return PostMeasurementsResult::SUCCESS;
 }
 
-bool Application::post_measurements(SensorsSample const& sample) noexcept
+Application::PostMeasurementsResult Application::post_measurements(
+    SensorsSample const& sample) noexcept
 {
-    return uploader_.post(sample);
+    return uploader_.post(sample) ? PostMeasurementsResult::SUCCESS
+                                  : PostMeasurementsResult::FAIL;
 }
 
 [[noreturn]] void Application::run_state() noexcept
@@ -453,13 +450,14 @@ bool Application::post_measurements(SensorsSample const& sample) noexcept
         ESP_LOGE(kTag, "Station could not connect; rebooting");
         logic::reboot();
     }
-    if (!update_system_time()) {
+    if (update_system_time() == SystemTimeResult::FAIL) {
         if (policy.operation_failed() ==
             OperationFailureAction::kReconnectWithDhcp) {
             ESP_LOGW(kTag,
                      "NTP failed with static addressing; falling back to DHCP "
                      "and retrying NTP");
-            if (!start_station(policy) || !update_system_time()) {
+            if (!start_station(policy) ||
+                update_system_time() == SystemTimeResult::FAIL) {
                 ESP_LOGE(kTag, "NTP failed after DHCP fallback; rebooting");
                 logic::reboot();
             }
@@ -481,14 +479,15 @@ bool Application::post_measurements(SensorsSample const& sample) noexcept
     }
     sensors_sample.chip_temperature_ = maybe_temperature.value();
 
-    if (!post_measurements(sensors_sample)) {
+    if (post_measurements(sensors_sample) == PostMeasurementsResult::FAIL) {
         if (policy.operation_failed() ==
             OperationFailureAction::kReconnectWithDhcp) {
             ESP_LOGW(kTag,
                      "POST failed with static addressing; falling back to "
                      "DHCP and retrying POST: %s",
                      kDuplicatePostWarning);
-            if (!start_station(policy) || !post_measurements(sensors_sample)) {
+            if (!start_station(policy) || post_measurements(sensors_sample) ==
+                                              PostMeasurementsResult::FAIL) {
                 ESP_LOGE(kTag,
                          "Measurement POST failed after DHCP fallback; "
                          "rebooting");

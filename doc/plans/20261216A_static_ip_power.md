@@ -255,6 +255,6 @@ work the buckets in order and stop for review after each one.
 - Bucket 5: the both-toggles-off rule also gates Configure mode station starts
   and `configure_wifi()`, and `configure_wifi()` applies the persisted
   addressing, so every station start follows the same matrix. The AP-not-found
-  reason is exposed as `espidfcpp::kDisconnectReasonNoApFound` in
-  `wifi_types.hpp` so `liblogic` can classify it without depending on
-  `esp_wifi`.
+  check lives behind `WifiRadio::station_ap_not_found()`, which compares
+  against ESP-IDF's `WIFI_REASON_NO_AP_FOUND`; `hal_stub` mirrors that macro so
+  `liblogic` needs no `esp_wifi` dependency.

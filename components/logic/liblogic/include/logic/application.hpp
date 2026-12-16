@@ -79,8 +79,10 @@ class Application {
     /** True when the last station wait failed because no AP was found. */
     [[nodiscard]] bool station_ap_not_found(esp_err_t error) const noexcept;
 
-    /** Update the system time using NTP; returns false on failure. */
-    [[nodiscard]] bool update_system_time() noexcept;
+    enum class SystemTimeResult : std::uint8_t { FAIL = 0, SUCCESS };
+
+    /** Update the system time using NTP. */
+    [[nodiscard]] SystemTimeResult update_system_time() noexcept;
 
     enum class PostMeasurementsResult : std::uint8_t { FAIL = 0, SUCCESS };
 
@@ -110,7 +112,8 @@ class Application {
     // Send the measurements payload to the spreadsheet.
     // Retry on failures, but tolerate retries never succeeding loosing the
     // data sample.
-    [[nodiscard]] bool post_measurements(SensorsSample const& sample) noexcept;
+    [[nodiscard]] PostMeasurementsResult post_measurements(
+        SensorsSample const& sample) noexcept;
 
     Board& board_;
     RtcDataStore& rtc_data_store_;

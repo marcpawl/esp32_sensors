@@ -144,9 +144,6 @@ enum class StationStatus : std::uint8_t {
     connected,
 };
 
-// ESP-IDF's `WIFI_REASON_NO_AP_FOUND` disconnect reason.
-inline constexpr std::uint8_t kDisconnectReasonNoApFound = 201;
-
 // One consistent view of the station link. `ip` and
 // `received_signal_strength_indicator` are meaningful only while `status` is
 // `connected`; `disconnect_reason` is meaningful only after a disconnect

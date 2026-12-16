@@ -462,6 +462,13 @@ StationSnapshot WifiRadio::station_snapshot() const noexcept
     return snapshot;
 }
 
+bool WifiRadio::station_ap_not_found() const noexcept
+{
+    StationSnapshot const link = station_snapshot();
+    return link.status == StationStatus::down &&
+           link.disconnect_reason == WIFI_REASON_NO_AP_FOUND;
+}
+
 std::optional<CachedAp> WifiRadio::connected_ap_info() const noexcept
 {
     if (initialized_ == InterfaceState::inactive) {

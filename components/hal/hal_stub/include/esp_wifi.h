@@ -26,6 +26,8 @@ extern "C" {
 
 // The driver's reason code for a deliberate `esp_wifi_disconnect()`.
 #define WIFI_REASON_ASSOC_LEAVE 8
+// The station could not find the requested access point.
+#define WIFI_REASON_NO_AP_FOUND 201
 
 typedef enum {
     WIFI_MODE_NULL = 0,
