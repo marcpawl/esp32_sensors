@@ -5,6 +5,7 @@
 // captured body without interpreting either, so no TLS or internet is needed.
 #include "espidfcpp/http_client.hpp"
 
+#include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <mutex>
@@ -38,6 +39,19 @@ void assert_body(HttpClientResponse const& response, std::string_view expected)
                                  expected.size());
 }
 
+// The FreeRTOS linux port ticks from SIGALRM without SA_RESTART, so a signal
+// arriving during a POSIX socket call makes it fail with EINTR.
+template <typename Operation>
+auto retry_eintr(Operation operation) -> decltype(operation())
+{
+    for (;;) {
+        auto const result = operation();
+        if (result >= 0 || errno != EINTR) {
+            return result;
+        }
+    }
+}
+
 // Accepts one connection, reads whatever the client sends, writes `response`,
 // and closes. The destructor unblocks accept() before joining.
 class OneShotServer {
@@ -45,30 +59,38 @@ class OneShotServer {
     explicit OneShotServer(std::string response)
         : response_(std::move(response))
     {
-        listener_ = ::socket(AF_INET, SOCK_STREAM, 0);
+        listener_ = retry_eintr(
+            [this]() { return ::socket(AF_INET, SOCK_STREAM, 0); });
         if (listener_ < 0) {
             TEST_FAIL_MESSAGE("socket() failed");
             std::abort();
         }
 
         int reuse = 1;
-        (void)::setsockopt(listener_, SOL_SOCKET, SO_REUSEADDR, &reuse,
-                           sizeof(reuse));
+        (void)retry_eintr([this, &reuse]() {
+            return ::setsockopt(listener_, SOL_SOCKET, SO_REUSEADDR, &reuse,
+                                sizeof(reuse));
+        });
 
         sockaddr_in address{};
         address.sin_family = AF_INET;
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         address.sin_port = 0;
         TEST_ASSERT_EQUAL(
-            0, ::bind(listener_, reinterpret_cast<sockaddr*>(&address),
-                      sizeof(address)));
+            0, retry_eintr([&]() {
+                return ::bind(listener_, reinterpret_cast<sockaddr*>(&address),
+                              sizeof(address));
+            }));
 
         socklen_t length = sizeof(address);
         TEST_ASSERT_EQUAL(
-            0, ::getsockname(listener_, reinterpret_cast<sockaddr*>(&address),
-                             &length));
+            0, retry_eintr([&]() {
+                return ::getsockname(
+                    listener_, reinterpret_cast<sockaddr*>(&address), &length);
+            }));
         port_ = ntohs(address.sin_port);
-        TEST_ASSERT_EQUAL(0, ::listen(listener_, 1));
+        TEST_ASSERT_EQUAL(
+            0, retry_eintr([this]() { return ::listen(listener_, 1); }));
         worker_ = std::thread([this]() { serve(); });
     }
 
@@ -79,7 +101,9 @@ class OneShotServer {
 
     ~OneShotServer()
     {
-        (void)::shutdown(listener_, SHUT_RDWR);
+        (void)retry_eintr([this]() {
+            return ::shutdown(listener_, SHUT_RDWR);
+        });
         if (worker_.joinable()) {
             worker_.join();
         }
@@ -100,7 +124,8 @@ class OneShotServer {
   private:
     void serve() noexcept
     {
-        int const client = ::accept(listener_, nullptr, nullptr);
+        int const client = retry_eintr(
+            [this]() { return ::accept(listener_, nullptr, nullptr); });
         if (client < 0) {
             return;
         }
@@ -122,7 +147,8 @@ class OneShotServer {
                     break;
                 }
             }
-            ssize_t const received = ::read(client, buffer, sizeof(buffer));
+            ssize_t const received = retry_eintr(
+                [&]() { return ::read(client, buffer, sizeof(buffer)); });
             if (received <= 0) {
                 break;
             }
@@ -133,7 +159,9 @@ class OneShotServer {
             std::lock_guard<std::mutex> const lock(mutex_);
             request_ = std::move(request);
         }
-        (void)::write(client, response_.data(), response_.size());
+        (void)retry_eintr([&]() {
+            return ::write(client, response_.data(), response_.size());
+        });
         ::close(client);
     }
 

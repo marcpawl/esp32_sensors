@@ -53,7 +53,7 @@ Follow `.opencode/skills/plan_execution/SKILL.md` for delivery.
     evidence, and the responsible layer (test server, test setup, or
     production `HttpClient`) is named.
 
-- [ ] **2. Fix the proven root cause**
+- [x] **2. Fix the proven root cause**
   - Apply the smallest change at the layer proven faulty in bucket 1.
   - If the cause is a test-server race (for example a response-write short
     write, lifetime/cleanup race, or handshake ordering issue), fix
