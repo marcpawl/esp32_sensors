@@ -66,7 +66,7 @@ Follow `.opencode/skills/plan_execution/SKILL.md` for delivery.
     consistent with repository C++ and CMake standards, and no unrelated code
     is modified.
 
-- [ ] **3. Verify with stress and quality gates**
+- [x] **3. Verify with stress and quality gates**
   - Run a stress loop of the HTTP client host cases (many repetitions) through
     the Docker dev environment with zero failures.
   - Run the relevant host suite and then all quality gates documented in
