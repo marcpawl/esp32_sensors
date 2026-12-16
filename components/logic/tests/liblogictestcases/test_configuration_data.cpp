@@ -56,6 +56,12 @@ constexpr char kApMaxConnections[] = "ap_max_clients";
 constexpr char kApVisibility[] = "ap_visibility";
 constexpr char kStaSsid[] = "sta_ssid";
 constexpr char kStaPass[] = "sta_pass";
+constexpr char kStaticIpEnabledKey[] = "static_en";
+constexpr char kDhcpEnabledKey[] = "dhcp_en";
+constexpr char kStaticIpKey[] = "static_ip";
+constexpr char kStaticGatewayKey[] = "static_gw";
+constexpr char kStaticNetmaskKey[] = "static_mask";
+constexpr char kStaticDnsKey[] = "static_dns";
 constexpr char kNtpHostKey[] = "ntp_host";
 constexpr char kDestinationKey[] = "dest_url";
 constexpr char kDefaultApSsid[] = "thermo";
@@ -101,6 +107,12 @@ TEST_CASE("configuration data: an empty namespace reads the factory defaults",
     TEST_ASSERT_TRUE(data.wifi_.station_.ssid_presence() ==
                      SsidPresence::absent);
     TEST_ASSERT_EQUAL_STRING("", data.wifi_.station_.password.data());
+    TEST_ASSERT_FALSE(data.addressing_.static_ip_enabled_);
+    TEST_ASSERT_TRUE(data.addressing_.dhcp_enabled_);
+    TEST_ASSERT_TRUE(data.addressing_.static_ip_.empty());
+    TEST_ASSERT_TRUE(data.addressing_.static_gateway_.empty());
+    TEST_ASSERT_TRUE(data.addressing_.static_netmask_.empty());
+    TEST_ASSERT_TRUE(data.addressing_.static_dns_.empty());
     TEST_ASSERT_EQUAL_STRING("time.nrc.ca",
                              data.connectivity_.ntp_host.c_str());
     TEST_ASSERT_EQUAL_STRING(thermo::logic::kDefaultDestination,
@@ -120,6 +132,18 @@ TEST_CASE("configuration data: an empty namespace reads the factory defaults",
                              verify.read<32>(kStaSsid, "fallback").c_str());
     TEST_ASSERT_EQUAL_STRING("fallback",
                              verify.read<64>(kStaPass, "fallback").c_str());
+    TEST_ASSERT_EQUAL_UINT8(
+        2, verify.read<std::uint8_t>(kStaticIpEnabledKey, std::uint8_t{2}));
+    TEST_ASSERT_EQUAL_UINT8(
+        2, verify.read<std::uint8_t>(kDhcpEnabledKey, std::uint8_t{2}));
+    TEST_ASSERT_EQUAL_STRING("fallback",
+                             verify.read<15>(kStaticIpKey, "fallback").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "fallback", verify.read<15>(kStaticGatewayKey, "fallback").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "fallback", verify.read<15>(kStaticNetmaskKey, "fallback").c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "fallback", verify.read<15>(kStaticDnsKey, "fallback").c_str());
     TEST_ASSERT_EQUAL_STRING("fallback",
                              verify.read<64>(kNtpHostKey, "fallback").c_str());
     TEST_ASSERT_EQUAL_STRING(
@@ -138,6 +162,12 @@ TEST_CASE("configuration data: write and read round trip", "[configuration]")
     written.wifi_.access_point_.channel = 6;
     written.wifi_.access_point_.visibility = SsidVisibility::hidden;
     set_station_credentials(written, "HomeNetwork", "station1234");
+    written.addressing_.static_ip_enabled_ = true;
+    written.addressing_.dhcp_enabled_ = false;
+    written.addressing_.static_ip_ = "192.168.1.50";
+    written.addressing_.static_gateway_ = "192.168.1.1";
+    written.addressing_.static_netmask_ = "255.255.255.0";
+    written.addressing_.static_dns_ = "8.8.8.8";
     written.connectivity_.ntp_host = "pool.example.org";
     written.connectivity_.destination =
         "https://script.google.com/macros/s/ROUNDTRIP/exec";
@@ -156,6 +186,16 @@ TEST_CASE("configuration data: write and read round trip", "[configuration]")
                              read_back.wifi_.station_.ssid.data());
     TEST_ASSERT_EQUAL_STRING("station1234",
                              read_back.wifi_.station_.password.data());
+    TEST_ASSERT_TRUE(read_back.addressing_.static_ip_enabled_);
+    TEST_ASSERT_FALSE(read_back.addressing_.dhcp_enabled_);
+    TEST_ASSERT_EQUAL_STRING("192.168.1.50",
+                             read_back.addressing_.static_ip_.c_str());
+    TEST_ASSERT_EQUAL_STRING("192.168.1.1",
+                             read_back.addressing_.static_gateway_.c_str());
+    TEST_ASSERT_EQUAL_STRING("255.255.255.0",
+                             read_back.addressing_.static_netmask_.c_str());
+    TEST_ASSERT_EQUAL_STRING("8.8.8.8",
+                             read_back.addressing_.static_dns_.c_str());
     TEST_ASSERT_EQUAL_STRING("pool.example.org",
                              read_back.connectivity_.ntp_host.c_str());
     TEST_ASSERT_EQUAL_STRING(
@@ -348,6 +388,62 @@ TEST_CASE("configuration data: connectivity targets use their NVS keys",
                              read_back.connectivity_.ntp_host.c_str());
     TEST_ASSERT_EQUAL_STRING("https://seed.example/upload",
                              read_back.connectivity_.destination.c_str());
+}
+
+TEST_CASE("configuration data: addressing settings use their NVS keys",
+          "[configuration]")
+{
+    erase_configuration_keys();
+
+    ConfigurationData written;
+    written.addressing_.static_ip_enabled_ = true;
+    written.addressing_.dhcp_enabled_ = false;
+    written.addressing_.static_ip_ = "10.0.0.20";
+    written.addressing_.static_gateway_ = "10.0.0.1";
+    written.addressing_.static_netmask_ = "255.255.255.0";
+    written.addressing_.static_dns_ = "10.0.0.2";
+    write_configuration_data(written);
+
+    {
+        Nvs<NvsMode::Read> verify{kNamespace};
+        TEST_ASSERT_EQUAL_UINT8(
+            1, verify.read<std::uint8_t>(kStaticIpEnabledKey, std::uint8_t{9}));
+        TEST_ASSERT_EQUAL_UINT8(
+            0, verify.read<std::uint8_t>(kDhcpEnabledKey, std::uint8_t{9}));
+        TEST_ASSERT_EQUAL_STRING(
+            "10.0.0.20", verify.read<15>(kStaticIpKey, "missing").c_str());
+        TEST_ASSERT_EQUAL_STRING(
+            "10.0.0.1", verify.read<15>(kStaticGatewayKey, "missing").c_str());
+        TEST_ASSERT_EQUAL_STRING(
+            "255.255.255.0",
+            verify.read<15>(kStaticNetmaskKey, "missing").c_str());
+        TEST_ASSERT_EQUAL_STRING(
+            "10.0.0.2", verify.read<15>(kStaticDnsKey, "missing").c_str());
+    }
+
+    // Seed the keys through NVS directly: the reader must find them without
+    // going through write_configuration_data().
+    {
+        Nvs<NvsMode::ReadWrite> seed{kNamespace};
+        seed.write(kStaticIpEnabledKey, false);
+        seed.write(kDhcpEnabledKey, true);
+        seed.write(kStaticIpKey, static_string<15>{"172.16.0.5"});
+        seed.write(kStaticGatewayKey, static_string<15>{"172.16.0.1"});
+        seed.write(kStaticNetmaskKey, static_string<15>{"255.255.0.0"});
+        seed.write(kStaticDnsKey, static_string<15>{"172.16.0.2"});
+    }
+
+    const auto read_back = read_configuration_data();
+    TEST_ASSERT_FALSE(read_back.addressing_.static_ip_enabled_);
+    TEST_ASSERT_TRUE(read_back.addressing_.dhcp_enabled_);
+    TEST_ASSERT_EQUAL_STRING("172.16.0.5",
+                             read_back.addressing_.static_ip_.c_str());
+    TEST_ASSERT_EQUAL_STRING("172.16.0.1",
+                             read_back.addressing_.static_gateway_.c_str());
+    TEST_ASSERT_EQUAL_STRING("255.255.0.0",
+                             read_back.addressing_.static_netmask_.c_str());
+    TEST_ASSERT_EQUAL_STRING("172.16.0.2",
+                             read_back.addressing_.static_dns_.c_str());
 }
 
 TEST_CASE("configuration data: station credentials use their NVS keys",

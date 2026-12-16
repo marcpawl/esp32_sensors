@@ -103,7 +103,7 @@ Implementation follows `.opencode/skills/plan_execution/SKILL.md`.
 **Stop gate.** Wait for plan review before starting Bucket 1. After review,
 work the buckets in order and stop for review after each one.
 
-- [ ] **Bucket 1 — persist and validate the new configuration fields.**
+- [x] **Bucket 1 — persist and validate the new configuration fields.**
   - Add to `ConfigurationData`: `static_ip_enabled_ = false`,
     `dhcp_enabled_ = true`, and four dotted-quad strings for static IP,
     gateway, netmask, and DNS. Use `espidfcpp::Ipv4AddressText` or an

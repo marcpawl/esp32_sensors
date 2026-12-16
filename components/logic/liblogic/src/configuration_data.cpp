@@ -30,6 +30,12 @@ constexpr char kAccessPointChannel[] = "ap_channel";
 constexpr char kAccessPointVisibility[] = "ap_visibility";
 constexpr char kStationSsid[] = "sta_ssid";
 constexpr char kStationPassword[] = "sta_pass";
+constexpr char kStaticIpEnabled[] = "static_en";
+constexpr char kDhcpEnabled[] = "dhcp_en";
+constexpr char kStaticIp[] = "static_ip";
+constexpr char kStaticGateway[] = "static_gw";
+constexpr char kStaticNetmask[] = "static_mask";
+constexpr char kStaticDns[] = "static_dns";
 constexpr char kNtpHost[] = "ntp_host";
 constexpr char kDestination[] = "dest_url";
 constexpr char kSensorNames[] = "sensor_names";
@@ -222,6 +228,18 @@ ConfigurationData read_configuration_data() noexcept
         nvs.read<espidfcpp::kMaxSsidLength>(kStationSsid, "");
     data.wifi_.station_.password =
         nvs.read<espidfcpp::kMaxPasswordLength + 1>(kStationPassword, "");
+    data.addressing_.static_ip_enabled_ =
+        nvs.read<bool>(kStaticIpEnabled, data.addressing_.static_ip_enabled_);
+    data.addressing_.dhcp_enabled_ =
+        nvs.read<bool>(kDhcpEnabled, data.addressing_.dhcp_enabled_);
+    data.addressing_.static_ip_ =
+        nvs.read<espidfcpp::kMaxIpv4TextLength>(kStaticIp, "");
+    data.addressing_.static_gateway_ =
+        nvs.read<espidfcpp::kMaxIpv4TextLength>(kStaticGateway, "");
+    data.addressing_.static_netmask_ =
+        nvs.read<espidfcpp::kMaxIpv4TextLength>(kStaticNetmask, "");
+    data.addressing_.static_dns_ =
+        nvs.read<espidfcpp::kMaxIpv4TextLength>(kStaticDns, "");
     data.connectivity_.ntp_host =
         nvs.read<kMaxNtpHostLength>(kNtpHost, kDefaultNtpHost);
     data.connectivity_.destination =
@@ -258,6 +276,25 @@ void write_configuration_fields(const ConfigurationData& data,
                 break;
             case ConfigurationField::kStationPassword:
                 nvs.write(kStationPassword, data.wifi_.station_.password);
+                break;
+            case ConfigurationField::kStaticIpEnabled:
+                nvs.write(kStaticIpEnabled,
+                          data.addressing_.static_ip_enabled_);
+                break;
+            case ConfigurationField::kDhcpEnabled:
+                nvs.write(kDhcpEnabled, data.addressing_.dhcp_enabled_);
+                break;
+            case ConfigurationField::kStaticIp:
+                nvs.write(kStaticIp, data.addressing_.static_ip_);
+                break;
+            case ConfigurationField::kStaticGateway:
+                nvs.write(kStaticGateway, data.addressing_.static_gateway_);
+                break;
+            case ConfigurationField::kStaticNetmask:
+                nvs.write(kStaticNetmask, data.addressing_.static_netmask_);
+                break;
+            case ConfigurationField::kStaticDns:
+                nvs.write(kStaticDns, data.addressing_.static_dns_);
                 break;
             case ConfigurationField::kNtpHost:
                 nvs.write(kNtpHost, data.connectivity_.ntp_host);

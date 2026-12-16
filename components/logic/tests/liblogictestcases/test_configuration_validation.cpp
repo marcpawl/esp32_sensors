@@ -263,6 +263,101 @@ TEST_CASE("configuration validation: a full-length station SSID is accepted",
     TEST_ASSERT_TRUE(validate_configuration(data).ok());
 }
 
+// --- Static addressing -------------------------------------------------------
+
+TEST_CASE(
+    "configuration validation: the IPv4 parser accepts strict dotted quads",
+    "[configuration_validation]")
+{
+    using thermo::logic::parse_ipv4_address;
+
+    const auto parsed = parse_ipv4_address("192.168.1.50");
+    TEST_ASSERT_TRUE(parsed.has_value());
+    TEST_ASSERT_EQUAL_UINT8(192, (*parsed)[0]);
+    TEST_ASSERT_EQUAL_UINT8(168, (*parsed)[1]);
+    TEST_ASSERT_EQUAL_UINT8(1, (*parsed)[2]);
+    TEST_ASSERT_EQUAL_UINT8(50, (*parsed)[3]);
+
+    const auto extremes = parse_ipv4_address("0.0.0.0");
+    TEST_ASSERT_TRUE(extremes.has_value());
+    TEST_ASSERT_EQUAL_UINT8(0, (*extremes)[3]);
+
+    const auto maximum = parse_ipv4_address("255.255.255.255");
+    TEST_ASSERT_TRUE(maximum.has_value());
+    TEST_ASSERT_EQUAL_UINT8(255, (*maximum)[0]);
+
+    for (char const* const rejected :
+         {"", "1.2.3", "1.2.3.4.5", "1.2.3.", ".1.2.3", "1..2.3", "256.1.1.1",
+          "1.2.3.256", "01.2.3.4", "1.02.3.4", "1.2.3.04", "1.2.3.-4",
+          "1.2.3.+4", " 1.2.3.4", "1.2.3.4 ", "1. 2.3.4", "0000.1.1.1",
+          "1.2.3.4a"}) {
+        TEST_ASSERT_FALSE_MESSAGE(parse_ipv4_address(rejected).has_value(),
+                                  rejected);
+    }
+}
+
+TEST_CASE("configuration validation: static addresses are required when on",
+          "[configuration_validation]")
+{
+    auto data = make_valid();
+    data.addressing_.static_ip_enabled_ = true;
+    data.addressing_.static_ip_ = "192.168.1.50";
+    data.addressing_.static_gateway_ = "192.168.1.1";
+    data.addressing_.static_netmask_ = "255.255.255.0";
+    data.addressing_.static_dns_ = "8.8.8.8";
+    TEST_ASSERT_TRUE(validate_configuration(data).ok());
+
+    data.addressing_.static_ip_ = "";
+    TEST_ASSERT_TRUE(
+        has_error(validate_configuration(data), ConfigurationField::kStaticIp));
+
+    data = make_valid();
+    data.addressing_.static_ip_enabled_ = true;
+    data.addressing_.static_gateway_ = "192.168.1.1";
+    data.addressing_.static_netmask_ = "255.255.255.0";
+    data.addressing_.static_dns_ = "8.8.8.8";
+    TEST_ASSERT_FALSE(validate_configuration(data).ok());
+
+    data.addressing_.static_ip_ = "192.168.1.50";
+    data.addressing_.static_gateway_ = "192.168.1.256";
+    TEST_ASSERT_TRUE(has_error(validate_configuration(data),
+                               ConfigurationField::kStaticGateway));
+
+    data.addressing_.static_gateway_ = "192.168.1.1";
+    data.addressing_.static_netmask_ = "prefix24";
+    TEST_ASSERT_TRUE(has_error(validate_configuration(data),
+                               ConfigurationField::kStaticNetmask));
+
+    data.addressing_.static_netmask_ = "255.255.255.0";
+    data.addressing_.static_dns_ = "8.8.8";
+    TEST_ASSERT_TRUE(has_error(validate_configuration(data),
+                               ConfigurationField::kStaticDns));
+}
+
+TEST_CASE("configuration validation: stale static values do not block DHCP",
+          "[configuration_validation]")
+{
+    auto data = make_valid();
+    data.addressing_.static_ip_enabled_ = false;
+    data.addressing_.dhcp_enabled_ = true;
+    data.addressing_.static_ip_ = "not-an-address";
+    data.addressing_.static_gateway_ = "";
+    data.addressing_.static_netmask_ = "999.999.999.999";
+    data.addressing_.static_dns_ = "stale";
+    TEST_ASSERT_TRUE(validate_configuration(data).ok());
+}
+
+TEST_CASE("configuration validation: both toggles off is valid",
+          "[configuration_validation]")
+{
+    auto data = make_valid();
+    data.wifi_.station_.ssid = "OfficeWiFi";
+    data.wifi_.station_.password = "station12";
+    data.addressing_.static_ip_enabled_ = false;
+    data.addressing_.dhcp_enabled_ = false;
+    TEST_ASSERT_TRUE(validate_configuration(data).ok());
+}
+
 // --- Connectivity targets ----------------------------------------------------
 
 TEST_CASE("configuration validation: an empty or malformed NTP host fails",

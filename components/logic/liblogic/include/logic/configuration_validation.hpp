@@ -40,6 +40,15 @@ inline constexpr std::string_view kPasswordMessage =
 inline constexpr std::string_view kChannelMessage = "Channel must be 1-13";
 inline constexpr std::string_view kVisibilityMessage =
     "Visibility must be visible or hidden";
+inline constexpr std::string_view kBooleanMessage = "Must be true or false";
+inline constexpr std::string_view kStaticIpMessage =
+    "Static IP must be a dotted-quad IPv4 address";
+inline constexpr std::string_view kStaticGatewayMessage =
+    "Gateway must be a dotted-quad IPv4 address";
+inline constexpr std::string_view kStaticNetmaskMessage =
+    "Netmask must be a dotted-quad IPv4 address";
+inline constexpr std::string_view kStaticDnsMessage =
+    "DNS server must be a dotted-quad IPv4 address";
 inline constexpr std::string_view kNtpHostMessage =
     "NTP host must be 1-64 characters without spaces or ':'";
 inline constexpr std::string_view kDestinationMessage =
@@ -189,6 +198,8 @@ constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
 //   * station SSID: 0-32 characters (empty means "no station");
 //   * station password: 8-63 characters, or empty when the station SSID is
 //     empty (the password is then optional);
+//   * static addressing: when static IP is enabled, all four addresses must be
+//     valid dotted-quad IPv4 text; when it is off, stale values are ignored;
 //   * NTP host: 1-64 characters, no spaces or ':' (the SNTP port is fixed);
 //   * destination: empty ("not configured"), or an
 //     `https://script.google.com/.../exec` Apps Script URL, with no spaces or
@@ -240,6 +251,28 @@ constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
             detail::add_error(result.errors,
                               ConfigurationField::kStationPassword,
                               kPasswordMessage);
+        }
+    }
+
+    // The static addresses are required only while static addressing is on;
+    // values left over from an earlier static setup must not block DHCP mode.
+    const auto& addressing = data.addressing_;
+    if (addressing.static_ip_enabled_) {
+        if (!parse_ipv4_address(detail::text_of(addressing.static_ip_))) {
+            detail::add_error(result.errors, ConfigurationField::kStaticIp,
+                              kStaticIpMessage);
+        }
+        if (!parse_ipv4_address(detail::text_of(addressing.static_gateway_))) {
+            detail::add_error(result.errors, ConfigurationField::kStaticGateway,
+                              kStaticGatewayMessage);
+        }
+        if (!parse_ipv4_address(detail::text_of(addressing.static_netmask_))) {
+            detail::add_error(result.errors, ConfigurationField::kStaticNetmask,
+                              kStaticNetmaskMessage);
+        }
+        if (!parse_ipv4_address(detail::text_of(addressing.static_dns_))) {
+            detail::add_error(result.errors, ConfigurationField::kStaticDns,
+                              kStaticDnsMessage);
         }
     }
 
