@@ -714,6 +714,26 @@ class CompleterTests(unittest.TestCase):
         self.assertEqual(
             ["unknown"], self._complete("sensor set 23 to u", "u"))
 
+    def test_sensor_add_completion_hint(self):
+        hint = "usage: sensor add NUMBER (one or two hex digits)"
+        self.assertEqual(
+            self.console.completion_hint("sensor add ", 11), hint)
+        self.assertEqual(
+            self.console.completion_hint("sensor add 2", 11), hint)
+        self.assertIsNone(
+            self.console.completion_hint("sensor ", 7))
+        self.assertIsNone(
+            self.console.completion_hint("power ", 6))
+
+    def test_sensor_add_tab_shows_hint_in_tui(self):
+        tui = donny.DonnyTUI(mock.Mock(), self.console)
+        tui.input_buf = "sensor add "
+        tui._handle_key(ord("\t"))
+        self.assertEqual(tui.input_buf, "sensor add ")
+        self.assertEqual(
+            tui.status,
+            "usage: sensor add NUMBER (one or two hex digits)")
+
 
 class ModelParsingTests(unittest.TestCase):
     """MODEL protocol lines update the displayed state."""
