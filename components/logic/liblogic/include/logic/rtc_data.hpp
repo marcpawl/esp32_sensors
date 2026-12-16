@@ -12,51 +12,41 @@
 // NOLINTEND
 
 #include <cstdint>
+#include <optional>
 #include <type_traits>
 
 #include "espidfcpp/wifi_types.hpp"
 
 namespace thermo::logic {
 
-// The access point learned on the last successful association. An invalid
-// cache means the station must perform a full scan; that is the default so a
-// fresh boot behaves exactly as before the cache existed.
+// The access point learned on the last successful association. Stores expose
+// `std::optional<RtcData>`: an empty optional means the cache is invalid and
+// the station must perform a full scan, which is the default so a fresh boot
+// behaves exactly as before the cache existed.
 struct RtcData {
     espidfcpp::Bssid bssid{};
     std::uint8_t channel = 0;
-    bool valid = false;
 
     friend constexpr bool operator==(RtcData const&, RtcData const&) = default;
 };
 
 static_assert(std::is_trivially_copyable_v<RtcData>);
+static_assert(std::is_trivially_copyable_v<std::optional<RtcData>>);
 
 // Storage for the retained cache. The firmware implementation backs this with
-// a retained-memory block; the simulator uses the volatile implementation
-// below and preserves its contents outside the flash image.
+// a retained-memory block; the simulator supplies a volatile implementation
+// and preserves its contents outside the flash image.
 class RtcDataStore {
   public:
     RtcDataStore(RtcDataStore const&) = delete;
     RtcDataStore& operator=(RtcDataStore const&) = delete;
     virtual ~RtcDataStore() = default;
 
-    [[nodiscard]] virtual RtcData load() const noexcept = 0;
-    virtual void store(RtcData const& data) noexcept = 0;
+    [[nodiscard]] virtual std::optional<RtcData> load() const noexcept = 0;
+    virtual void store(std::optional<RtcData> const& data) noexcept = 0;
 
   protected:
     RtcDataStore() noexcept = default;
-};
-
-// An in-memory store with no retention across process restart. Starts with the
-// default invalid cache.
-class VolatileRtcDataStore final : public RtcDataStore {
-  public:
-    [[nodiscard]] RtcData load() const noexcept override { return data_; }
-
-    void store(RtcData const& data) noexcept override { data_ = data; }
-
-  private:
-    RtcData data_{};
 };
 
 }  // namespace thermo::logic

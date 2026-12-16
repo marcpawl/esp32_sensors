@@ -247,3 +247,8 @@ work the buckets in order and stop for review after each one.
   hwsim backend reports a fixed synthetic BSSID and the configured AP channel
   so a learned cache stays stable across simulator restarts, without changing
   its association timing.
+- Bucket 3: `RtcData` has no `valid` flag; `RtcDataStore::load()` returns
+  `std::optional<RtcData>` and `store()` takes `std::optional<RtcData> const&`,
+  with an empty optional meaning an invalid cache. `VolatileRtcDataStore`
+  lives in the simulator layer (`simulator/volatile_rtc_data_store.hpp`)
+  rather than `liblogic`.

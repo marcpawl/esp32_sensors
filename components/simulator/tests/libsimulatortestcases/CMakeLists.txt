@@ -19,6 +19,7 @@ idf_component_register(
         "test_console_task.cpp"
         "test_ds18b20_bus.cpp"
         "test_restore_hardware.cpp"
+        "test_volatile_rtc_data_store.cpp"
     INCLUDE_DIRS
         "."
     REQUIRES

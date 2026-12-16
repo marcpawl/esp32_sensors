@@ -44,4 +44,5 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/simulator/console_protocol.hpp"
     "include/simulator/console_task.hpp"
     "include/simulator/restore_hardware.hpp"
+    "include/simulator/volatile_rtc_data_store.hpp"
 )

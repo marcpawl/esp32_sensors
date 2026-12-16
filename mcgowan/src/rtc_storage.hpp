@@ -6,6 +6,8 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <optional>
+
 #include "logic/rtc_data.hpp"
 
 namespace thermo::logic {
@@ -14,8 +16,8 @@ namespace thermo::logic {
 // deep sleep on the ESP32-S3.
 class RtcStorage final : public RtcDataStore {
   public:
-    [[nodiscard]] RtcData load() const noexcept override;
-    void store(RtcData const& data) noexcept override;
+    [[nodiscard]] std::optional<RtcData> load() const noexcept override;
+    void store(std::optional<RtcData> const& data) noexcept override;
 };
 
 }  // namespace thermo::logic

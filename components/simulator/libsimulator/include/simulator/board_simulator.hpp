@@ -5,7 +5,7 @@
 #include "espidfcpp/softled.hpp"
 #include "espidfcpp/softswitch.hpp"
 #include "logic/board.hpp"
-#include "logic/rtc_data.hpp"
+#include "simulator/volatile_rtc_data_store.hpp"
 
 namespace thermo::simulator {
 
@@ -40,7 +40,7 @@ class BoardSimulator : public logic::Board {
 
     // Retained across a simulated restart only by donny.py preserving the
     // protocol fields, never by the emulated flash image.
-    logic::VolatileRtcDataStore rtc_data_store;
+    VolatileRtcDataStore rtc_data_store;
 };
 
 }  // namespace thermo::simulator
