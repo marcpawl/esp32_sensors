@@ -16,7 +16,8 @@ idf_component_register(
         liblogictestcases
 )
 
-# Attach the shared runner header to the target so CLion's file API sees it.
+# Attach the shared headers to the target so CLion's file API sees them.
 target_sources(${COMPONENT_LIB} PRIVATE
     "${CMAKE_CURRENT_LIST_DIR}/../../ordered_runner.hpp"
+    "${CMAKE_CURRENT_LIST_DIR}/../../unity_fail_fast.h"
 )
