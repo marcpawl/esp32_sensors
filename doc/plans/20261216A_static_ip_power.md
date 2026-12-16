@@ -203,7 +203,7 @@ work the buckets in order and stop for review after each one.
     invalid store, and a donny.py restart restores the values even though
     donny itself never persists them.
 
-- [ ] **Bucket 5 — connection policy and fallback in `Application`.**
+- [x] **Bucket 5 — connection policy and fallback in `Application`.**
   - Add a pure policy in `liblogic` that turns the two toggles, the cached
     AP, and operation results into the ordered attempts from the matrix:
     cached AP, full-scan retry, then DHCP fallback when enabled. Make the
@@ -252,3 +252,9 @@ work the buckets in order and stop for review after each one.
   with an empty optional meaning an invalid cache. `VolatileRtcDataStore`
   lives in the simulator layer (`simulator/volatile_rtc_data_store.hpp`)
   rather than `liblogic`.
+- Bucket 5: the both-toggles-off rule also gates Configure mode station starts
+  and `configure_wifi()`, and `configure_wifi()` applies the persisted
+  addressing, so every station start follows the same matrix. The AP-not-found
+  reason is exposed as `espidfcpp::kDisconnectReasonNoApFound` in
+  `wifi_types.hpp` so `liblogic` can classify it without depending on
+  `esp_wifi`.

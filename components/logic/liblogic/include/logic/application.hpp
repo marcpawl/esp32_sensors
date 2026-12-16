@@ -25,6 +25,7 @@
 #include "espidfcpp/wifi.hpp"
 #include "logic/board.hpp"
 #include "logic/configuration_data.hpp"
+#include "logic/connection_policy.hpp"
 #include "logic/led_task.hpp"
 #include "logic/measurement_uploader.hpp"
 #include "logic/mode.hpp"
@@ -65,11 +66,21 @@ class Application {
     [[noreturn]] void run_state() noexcept;
     [[noreturn]] void off_state() noexcept;
 
-    /** Connect the radio as a station. */
-    void start_station() noexcept;
+    /** Build the station config for one policy attempt from stored settings. */
+    [[nodiscard]] espidfcpp::StationConfig make_station_config(
+        StationAttempt const& attempt) noexcept;
 
-    /** Update the system time using NTP. */
-    void update_system_time() noexcept;
+    /** Connect the radio as a station, applying the policy's fallbacks. */
+    [[nodiscard]] bool start_station(ConnectionPolicy& policy) noexcept;
+
+    /** Cache the AP info reported after a successful association. */
+    void learn_connected_ap() noexcept;
+
+    /** True when the last station wait failed because no AP was found. */
+    [[nodiscard]] bool station_ap_not_found(esp_err_t error) const noexcept;
+
+    /** Update the system time using NTP; returns false on failure. */
+    [[nodiscard]] bool update_system_time() noexcept;
 
     enum class PostMeasurementsResult : std::uint8_t { FAIL = 0, SUCCESS };
 
@@ -99,7 +110,7 @@ class Application {
     // Send the measurements payload to the spreadsheet.
     // Retry on failures, but tolerate retries never succeeding loosing the
     // data sample.
-    void post_measurements(SensorsSample const& sample) noexcept;
+    [[nodiscard]] bool post_measurements(SensorsSample const& sample) noexcept;
 
     Board& board_;
     RtcDataStore& rtc_data_store_;

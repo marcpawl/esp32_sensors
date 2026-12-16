@@ -11,6 +11,7 @@
 #include <cstdint>
 
 #include "espidfcpp/wifi_types.hpp"
+#include "logic/connection_policy.hpp"
 
 namespace thermo::logic {
 namespace {
@@ -65,11 +66,27 @@ esp_err_t configure_wifi(espidfcpp::WifiRadio& radio,
     }
 
     auto const& station = data.wifi_.station_;
-    if (station.ssid_presence() == espidfcpp::SsidPresence::absent) {
+    ConnectionSettings const settings{
+        .static_ip_enabled = data.addressing_.static_ip_enabled_,
+        .dhcp_enabled = data.addressing_.dhcp_enabled_,
+    };
+    if (!station_should_start(
+            station.ssid_presence() == espidfcpp::SsidPresence::present,
+            settings)) {
         return ESP_OK;
     }
 
-    err = radio.start_station(station);
+    espidfcpp::StationConfig station_config = station;
+    station_config.addressing = {};
+    if (settings.static_ip_enabled) {
+        station_config.addressing.mode = espidfcpp::AddressingMode::static_ip;
+        station_config.addressing.ip = data.addressing_.static_ip_;
+        station_config.addressing.gateway = data.addressing_.static_gateway_;
+        station_config.addressing.netmask = data.addressing_.static_netmask_;
+        station_config.addressing.dns = data.addressing_.static_dns_;
+    }
+
+    err = radio.start_station(station_config);
     if (err != ESP_OK) {
         log_failure("start_station", err);
     }

@@ -62,6 +62,7 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/board.hpp"
     "include/logic/configuration_data.hpp"
     "include/logic/configuration_validation.hpp"
+    "include/logic/connection_policy.hpp"
     "include/logic/connectivity_test.hpp"
     "include/logic/interrupt_handle.hpp"
     "include/logic/led_manager.hpp"
