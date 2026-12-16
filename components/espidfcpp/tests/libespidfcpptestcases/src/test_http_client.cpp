@@ -41,7 +41,7 @@ void assert_body(HttpClientResponse const& response, std::string_view expected)
 
 // The FreeRTOS linux port ticks from SIGALRM without SA_RESTART, so a signal
 // arriving during a POSIX socket call makes it fail with EINTR.
-template <typename Operation>
+template<typename Operation>
 auto retry_eintr(Operation operation) -> decltype(operation())
 {
     for (;;) {
@@ -59,8 +59,8 @@ class OneShotServer {
     explicit OneShotServer(std::string response)
         : response_(std::move(response))
     {
-        listener_ = retry_eintr(
-            [this]() { return ::socket(AF_INET, SOCK_STREAM, 0); });
+        listener_ =
+            retry_eintr([this]() { return ::socket(AF_INET, SOCK_STREAM, 0); });
         if (listener_ < 0) {
             TEST_FAIL_MESSAGE("socket() failed");
             std::abort();
@@ -101,9 +101,8 @@ class OneShotServer {
 
     ~OneShotServer()
     {
-        (void)retry_eintr([this]() {
-            return ::shutdown(listener_, SHUT_RDWR);
-        });
+        (void)retry_eintr(
+            [this]() { return ::shutdown(listener_, SHUT_RDWR); });
         if (worker_.joinable()) {
             worker_.join();
         }
