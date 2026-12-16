@@ -54,6 +54,12 @@ constexpr int kInterfacePollDelayMs = 100;
 constexpr std::uint8_t kStationAddressLastOctet = 2;
 // Reported when `wpa_cli signal_poll` has no usable RSSI for this station.
 constexpr std::int8_t kSyntheticStationRssi = -50;
+// Synthetic BSSID/channel reported for the simulator's fixed BSS so a learned
+// AP cache has stable values across restarts. hwsim ignores the cached hint
+// when associating, so it never changes connection timing.
+constexpr std::uint8_t kSyntheticStationBssid[6]{0x02, 0x00, 0x00,
+                                                 0x00, 0x00, 0x01};
+constexpr std::uint8_t kDefaultStationChannel = 6;
 // The connected pair is delivered this long after `esp_wifi_connect()`
 // returns; see `deliver_station_connected`.
 constexpr int kStationEventDelayMs = 100;
@@ -805,6 +811,12 @@ extern "C" esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t* ap_info)
     }
     *ap_info = {};
     ap_info->rssi = thermo::hwsim::detail::station_rssi();
+    std::memcpy(ap_info->bssid, thermo::hwsim::detail::kSyntheticStationBssid,
+                6);
+    std::uint8_t const ap_channel = state.ap_config.channel;
+    ap_info->primary = ap_channel == 0
+                           ? thermo::hwsim::detail::kDefaultStationChannel
+                           : ap_channel;
     return ESP_OK;
 }
 
@@ -834,16 +846,69 @@ extern "C" esp_err_t esp_netif_dhcps_stop(esp_netif_t* esp_netif)
     return ESP_OK;
 }
 
+extern "C" esp_err_t esp_netif_dhcpc_stop(esp_netif_t* esp_netif)
+{
+    if (esp_netif !=
+        reinterpret_cast<esp_netif_t*>(&thermo::hwsim::detail::station_netif)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    auto& state = thermo::hwsim::detail::mutable_state();
+    ++state.dhcpc_stop_calls;
+    if (state.station_dhcpc_status == ESP_NETIF_DHCP_STOPPED) {
+        return ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED;
+    }
+    state.station_dhcpc_status = ESP_NETIF_DHCP_STOPPED;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_netif_dhcpc_start(esp_netif_t* esp_netif)
+{
+    if (esp_netif !=
+        reinterpret_cast<esp_netif_t*>(&thermo::hwsim::detail::station_netif)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    auto& state = thermo::hwsim::detail::mutable_state();
+    ++state.dhcpc_start_calls;
+    if (state.station_dhcpc_status == ESP_NETIF_DHCP_STARTED) {
+        return ESP_ERR_ESP_NETIF_DHCP_ALREADY_STARTED;
+    }
+    state.station_dhcpc_status = ESP_NETIF_DHCP_STARTED;
+    return ESP_OK;
+}
+
 extern "C" esp_err_t esp_netif_set_ip_info(esp_netif_t* esp_netif,
                                            const esp_netif_ip_info_t* ip_info)
 {
     if (ip_info == nullptr) {
         return ESP_ERR_INVALID_ARG;
     }
+    auto& state = thermo::hwsim::detail::mutable_state();
     if (esp_netif ==
         reinterpret_cast<esp_netif_t*>(&thermo::hwsim::detail::ap_netif)) {
         thermo::hwsim::detail::g_ap_ip_info = *ip_info;
+        return ESP_OK;
     }
+    if (esp_netif ==
+        reinterpret_cast<esp_netif_t*>(&thermo::hwsim::detail::station_netif)) {
+        ++state.set_station_ip_info_calls;
+        state.station_ip_info = *ip_info;
+        return ESP_OK;
+    }
+    return ESP_ERR_INVALID_ARG;
+}
+
+extern "C" esp_err_t esp_netif_set_dns_info(esp_netif_t* esp_netif,
+                                            esp_netif_dns_type_t type,
+                                            esp_netif_dns_info_t* dns)
+{
+    if (dns == nullptr || type != ESP_NETIF_DNS_MAIN ||
+        esp_netif != reinterpret_cast<esp_netif_t*>(
+                         &thermo::hwsim::detail::station_netif)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    auto& state = thermo::hwsim::detail::mutable_state();
+    ++state.set_station_dns_info_calls;
+    state.station_dns_info = *dns;
     return ESP_OK;
 }
 
@@ -861,6 +926,7 @@ extern "C" esp_err_t esp_netif_get_ip_info(esp_netif_t* esp_netif,
     }
     if (esp_netif ==
         reinterpret_cast<esp_netif_t*>(&thermo::hwsim::detail::station_netif)) {
+        *ip_info = thermo::hwsim::state().station_ip_info;
         return ESP_OK;
     }
     return ESP_ERR_INVALID_ARG;

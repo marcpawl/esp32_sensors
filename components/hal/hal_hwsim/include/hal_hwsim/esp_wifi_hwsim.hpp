@@ -5,6 +5,7 @@
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "esp_netif.h"
 #include "esp_wifi.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
@@ -39,6 +40,13 @@ struct State {
     Active station_running{Active::inactive};
     wifi_ap_config_t ap_config{};
     wifi_sta_config_t station_config{};
+    esp_netif_ip_info_t station_ip_info{};
+    esp_netif_dns_info_t station_dns_info{};
+    esp_netif_dhcp_status_t station_dhcpc_status{ESP_NETIF_DHCP_INIT};
+    std::uint32_t dhcpc_stop_calls{0};
+    std::uint32_t dhcpc_start_calls{0};
+    std::uint32_t set_station_ip_info_calls{0};
+    std::uint32_t set_station_dns_info_calls{0};
     std::uint32_t access_point_starts{0};
     std::uint32_t station_starts{0};
 };

@@ -28,6 +28,9 @@
 namespace {
 
 using thermo::espidfcpp::AccessPointConfig;
+using thermo::espidfcpp::AddressingMode;
+using thermo::espidfcpp::Bssid;
+using thermo::espidfcpp::CachedAp;
 using thermo::espidfcpp::SsidPresence;
 using thermo::espidfcpp::SsidVisibility;
 using thermo::espidfcpp::StationConfig;
@@ -50,6 +53,17 @@ StationConfig make_station_config()
     StationConfig config;
     config.ssid = "home-net";
     config.password = "hunter2hunter2";
+    return config;
+}
+
+StationConfig make_static_station_config()
+{
+    StationConfig config = make_station_config();
+    config.addressing.mode = AddressingMode::static_ip;
+    config.addressing.ip = "192.168.1.50";
+    config.addressing.gateway = "192.168.1.1";
+    config.addressing.netmask = "255.255.255.0";
+    config.addressing.dns = "192.168.1.53";
     return config;
 }
 
@@ -252,6 +266,135 @@ TEST_CASE("espidfcpp WifiRadio: start_station maps the configuration",
         reinterpret_cast<char const*>(state.station_config.password));
     TEST_ASSERT_EQUAL_UINT32(1, state.connect_calls);
     TEST_ASSERT_EQUAL_INT(WIFI_MODE_STA, state.mode);
+}
+
+TEST_CASE("espidfcpp WifiRadio: a cached AP reaches the driver",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    StationConfig config = make_station_config();
+    Bssid const bssid{0x10, 0x20, 0x30, 0x40, 0x50, 0x60};
+    config.cached_ap = CachedAp{bssid, 6, true};
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(config));
+    auto const& state = thermo::wifi_stub::state();
+    TEST_ASSERT_EQUAL_UINT8(1, state.station_config.bssid_set);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(bssid.data(), state.station_config.bssid,
+                                  bssid.size());
+    TEST_ASSERT_EQUAL_UINT8(6, state.station_config.channel);
+
+    // Reconfiguring passes the cache through the same path.
+    Bssid const next_bssid{0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff};
+    config.cached_ap = CachedAp{next_bssid, 11, true};
+    TEST_ASSERT_EQUAL(ESP_OK, radio.reconfigure_station(config));
+    TEST_ASSERT_EQUAL_UINT8(1, state.station_config.bssid_set);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(next_bssid.data(), state.station_config.bssid,
+                                  next_bssid.size());
+    TEST_ASSERT_EQUAL_UINT8(11, state.station_config.channel);
+}
+
+TEST_CASE("espidfcpp WifiRadio: no cached AP leaves a full scan",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    StationConfig const config = make_station_config();
+    TEST_ASSERT_FALSE(config.cached_ap.valid);
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(config));
+    auto const& state = thermo::wifi_stub::state();
+    TEST_ASSERT_EQUAL_UINT8(0, state.station_config.bssid_set);
+    TEST_ASSERT_EQUAL_UINT8(0, state.station_config.channel);
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.reconfigure_station(config));
+    TEST_ASSERT_EQUAL_UINT8(0, state.station_config.bssid_set);
+    TEST_ASSERT_EQUAL_UINT8(0, state.station_config.channel);
+}
+
+TEST_CASE("espidfcpp WifiRadio: Static addressing stops DHCP and sets the IP",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    StationConfig const config = make_static_station_config();
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(config));
+    auto const& state = thermo::wifi_stub::state();
+    TEST_ASSERT_EQUAL_UINT32(1, state.dhcpc_stop_calls);
+    TEST_ASSERT_EQUAL_UINT32(0, state.dhcpc_start_calls);
+    TEST_ASSERT_EQUAL_UINT32(1, state.set_station_ip_info_calls);
+    TEST_ASSERT_EQUAL_UINT32(1, state.set_station_dns_info_calls);
+    TEST_ASSERT_TRUE(state.dhcpc_stop_order < state.connect_order);
+    TEST_ASSERT_TRUE(state.set_station_ip_info_order < state.connect_order);
+    TEST_ASSERT_TRUE(state.set_station_dns_info_order < state.connect_order);
+    TEST_ASSERT_EQUAL_UINT32(ESP_IP4TOADDR(192, 168, 1, 50),
+                             state.station_ip_info.ip.addr);
+    TEST_ASSERT_EQUAL_UINT32(ESP_IP4TOADDR(192, 168, 1, 1),
+                             state.station_ip_info.gw.addr);
+    TEST_ASSERT_EQUAL_UINT32(ESP_IP4TOADDR(255, 255, 255, 0),
+                             state.station_ip_info.netmask.addr);
+    TEST_ASSERT_EQUAL_UINT8(ESP_IPADDR_TYPE_V4, state.station_dns_info.ip.type);
+    TEST_ASSERT_EQUAL_UINT32(ESP_IP4TOADDR(192, 168, 1, 53),
+                             state.station_dns_info.ip.u_addr.ip4.addr);
+
+    // Reconfiguring also applies static addressing before reconnecting.
+    TEST_ASSERT_EQUAL(ESP_OK, radio.reconfigure_station(config));
+    TEST_ASSERT_EQUAL_UINT32(2, state.dhcpc_stop_calls);
+    TEST_ASSERT_EQUAL_UINT32(2, state.set_station_ip_info_calls);
+    TEST_ASSERT_EQUAL_UINT32(2, state.set_station_dns_info_calls);
+}
+
+TEST_CASE("espidfcpp WifiRadio: DHCP addressing leaves the static IP alone",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    StationConfig const config = make_station_config();
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(config));
+    auto const& state = thermo::wifi_stub::state();
+    TEST_ASSERT_EQUAL_UINT32(0, state.dhcpc_stop_calls);
+    TEST_ASSERT_EQUAL_UINT32(1, state.dhcpc_start_calls);
+    TEST_ASSERT_EQUAL_UINT32(0, state.set_station_ip_info_calls);
+    TEST_ASSERT_EQUAL_UINT32(0, state.set_station_dns_info_calls);
+    TEST_ASSERT_EQUAL_UINT32(0, state.station_ip_info.ip.addr);
+
+    // Reconfiguring with DHCP does not install a static address either.
+    TEST_ASSERT_EQUAL(ESP_OK, radio.reconfigure_station(config));
+    TEST_ASSERT_EQUAL_UINT32(0, state.dhcpc_stop_calls);
+    TEST_ASSERT_EQUAL_UINT32(2, state.dhcpc_start_calls);
+    TEST_ASSERT_EQUAL_UINT32(0, state.set_station_ip_info_calls);
+    TEST_ASSERT_EQUAL_UINT32(0, state.set_station_dns_info_calls);
+}
+
+TEST_CASE("espidfcpp WifiRadio: connected_ap_info reads the associated AP",
+          "[espidfcpp_wifi]")
+{
+    thermo::wifi_stub::reset();
+    WifiRadio radio;
+    radio.init();
+    Bssid const bssid{0x02, 0x11, 0x22, 0x33, 0x44, 0x55};
+    thermo::wifi_stub::set_station_ap_info(bssid, 11);
+
+    // Not associated yet: no AP info is reported.
+    TEST_ASSERT_FALSE(radio.connected_ap_info().has_value());
+
+    TEST_ASSERT_EQUAL(ESP_OK, radio.start_station(make_station_config()));
+    thermo::wifi_stub::deliver_station_connected();
+    thermo::wifi_stub::deliver_station_got_ip(192, 168, 1, 60);
+    radio.handle_ip_event_for_test(192, 168, 1, 60);
+
+    auto const info = radio.connected_ap_info();
+    TEST_ASSERT_TRUE(info.has_value());
+    TEST_ASSERT_TRUE(info->valid);
+    TEST_ASSERT_EQUAL_UINT8_ARRAY(bssid.data(), info->bssid.data(),
+                                  bssid.size());
+    TEST_ASSERT_EQUAL_UINT8(11, info->channel);
 }
 
 TEST_CASE("espidfcpp WifiRadio: an empty station SSID is rejected",

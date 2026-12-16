@@ -132,7 +132,7 @@ work the buckets in order and stop for review after each one.
     passes, no existing field name or NVS key changed, and a fresh NVS
     namespace reads as static off / DHCP on.
 
-- [ ] **Bucket 2 — radio support for cached AP and static addressing.**
+- [x] **Bucket 2 — radio support for cached AP and static addressing.**
   - Extend `espidfcpp::StationConfig` with a `CachedAp` value holding a
     six-byte BSSID, a channel, and a validity flag. Keep the existing
     SSID/password semantics and default to "no cached AP".
@@ -239,3 +239,11 @@ work the buckets in order and stop for review after each one.
     present.
 
 ## Deviations
+
+- Bucket 2: the strict IPv4 parser moved into `espidfcpp/wifi_types.hpp`
+  (with `logic::parse_ipv4_address` delegating) so the radio layer can
+  validate static addresses without depending on `liblogic`.
+- Bucket 2: `connected_ap_info()` returns `std::optional<CachedAp>`; the
+  hwsim backend reports a fixed synthetic BSSID and the configured AP channel
+  so a learned cache stays stable across simulator restarts, without changing
+  its association timing.

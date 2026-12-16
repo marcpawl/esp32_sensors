@@ -12,6 +12,8 @@
 
 // NOLINTEND
 
+#include <cstring>
+
 namespace thermo::wifi_stub {
 namespace {
 
@@ -112,6 +114,14 @@ void deliver_station_got_ip(std::uint8_t a, std::uint8_t b, std::uint8_t c,
 void set_station_rssi(std::int8_t rssi) noexcept
 {
     mutable_state().station_rssi = rssi;
+}
+
+void set_station_ap_info(std::array<std::uint8_t, 6> const& bssid,
+                         std::uint8_t channel) noexcept
+{
+    State& state = mutable_state();
+    state.station_bssid = bssid;
+    state.station_channel = channel;
 }
 
 void reset() noexcept
@@ -320,6 +330,7 @@ extern "C" esp_err_t esp_wifi_connect(void)
 {
     auto& state = thermo::wifi_stub::mutable_state();
     ++state.connect_calls;
+    state.connect_order = ++state.order;
     return state.connect_fails ? ESP_FAIL : ESP_OK;
 }
 
@@ -334,6 +345,9 @@ extern "C" esp_err_t esp_wifi_sta_get_ap_info(wifi_ap_record_t* ap_info)
         return ESP_ERR_WIFI_NOT_CONNECT;
     }
     ap_info->rssi = state.station_rssi;
+    std::memcpy(ap_info->bssid, state.station_bssid.data(),
+                state.station_bssid.size());
+    ap_info->primary = state.station_channel;
     return ESP_OK;
 }
 
@@ -394,16 +408,74 @@ extern "C" esp_err_t esp_netif_dhcps_stop(esp_netif_t* esp_netif)
     return ESP_OK;
 }
 
-extern "C" esp_err_t esp_netif_set_ip_info(esp_netif_t* esp_netif,
-                                           const esp_netif_ip_info_t* ip_info)
+extern "C" esp_err_t esp_netif_dhcpc_stop(esp_netif_t* esp_netif)
 {
-    if (ip_info == nullptr || esp_netif != reinterpret_cast<esp_netif_t*>(
-                                               &thermo::wifi_stub::ap_netif)) {
+    if (esp_netif !=
+        reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::station_netif)) {
         return ESP_ERR_INVALID_ARG;
     }
     auto& state = thermo::wifi_stub::mutable_state();
-    ++state.set_ap_ip_info_calls;
-    state.ap_ip_info = *ip_info;
+    ++state.dhcpc_stop_calls;
+    state.dhcpc_stop_order = ++state.order;
+    if (state.station_dhcpc_status == ESP_NETIF_DHCP_STOPPED) {
+        return ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED;
+    }
+    state.station_dhcpc_status = ESP_NETIF_DHCP_STOPPED;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_netif_dhcpc_start(esp_netif_t* esp_netif)
+{
+    if (esp_netif !=
+        reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::station_netif)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.dhcpc_start_calls;
+    state.dhcpc_start_order = ++state.order;
+    if (state.station_dhcpc_status == ESP_NETIF_DHCP_STARTED) {
+        return ESP_ERR_ESP_NETIF_DHCP_ALREADY_STARTED;
+    }
+    state.station_dhcpc_status = ESP_NETIF_DHCP_STARTED;
+    return ESP_OK;
+}
+
+extern "C" esp_err_t esp_netif_set_ip_info(esp_netif_t* esp_netif,
+                                           const esp_netif_ip_info_t* ip_info)
+{
+    if (ip_info == nullptr) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    auto& state = thermo::wifi_stub::mutable_state();
+    if (esp_netif ==
+        reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::ap_netif)) {
+        ++state.set_ap_ip_info_calls;
+        state.ap_ip_info = *ip_info;
+        return ESP_OK;
+    }
+    if (esp_netif ==
+        reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::station_netif)) {
+        ++state.set_station_ip_info_calls;
+        state.set_station_ip_info_order = ++state.order;
+        state.station_ip_info = *ip_info;
+        return ESP_OK;
+    }
+    return ESP_ERR_INVALID_ARG;
+}
+
+extern "C" esp_err_t esp_netif_set_dns_info(esp_netif_t* esp_netif,
+                                            esp_netif_dns_type_t type,
+                                            esp_netif_dns_info_t* dns)
+{
+    if (dns == nullptr || type != ESP_NETIF_DNS_MAIN ||
+        esp_netif !=
+            reinterpret_cast<esp_netif_t*>(&thermo::wifi_stub::station_netif)) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    auto& state = thermo::wifi_stub::mutable_state();
+    ++state.set_station_dns_info_calls;
+    state.set_station_dns_info_order = ++state.order;
+    state.station_dns_info = *dns;
     return ESP_OK;
 }
 

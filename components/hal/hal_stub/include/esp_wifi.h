@@ -81,6 +81,9 @@ typedef struct {
 typedef struct {
     uint8_t ssid[32];
     uint8_t password[64];
+    uint8_t bssid_set;
+    uint8_t bssid[6];
+    uint8_t channel;
 } wifi_sta_config_t;
 
 typedef union {
@@ -92,6 +95,8 @@ typedef union {
 // structures have many more fields; only the ones the wrapper inspects are
 // mirrored here.
 typedef struct {
+    uint8_t bssid[6];
+    uint8_t primary;
     int8_t rssi;
 } wifi_ap_record_t;
 

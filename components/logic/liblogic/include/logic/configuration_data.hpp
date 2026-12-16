@@ -70,52 +70,14 @@ using OnewireDeviceIdText = espidfcpp::OnewireDeviceIdText;
     std::string_view text) noexcept;
 
 // The four octets of an IPv4 address, in wire order (first octet first).
-inline constexpr std::size_t kIpv4OctetCount = 4;
-using Ipv4Octets = std::array<std::uint8_t, kIpv4OctetCount>;
+inline constexpr std::size_t kIpv4OctetCount = espidfcpp::kIpv4OctetCount;
+using Ipv4Octets = espidfcpp::Ipv4Octets;
 
-// Parses a strict IPv4 dotted quad: exactly four decimal octets of 0-255
-// separated by '.'. Signs, spaces, empty octets, and leading zeros other than
-// a lone "0" are rejected. IPv6 is deliberately out of scope.
+// Parses a strict IPv4 dotted quad; see `espidfcpp::parse_ipv4_address`.
 [[nodiscard]] constexpr std::optional<Ipv4Octets> parse_ipv4_address(
     std::string_view text) noexcept
 {
-    if (text.empty() || text.size() > espidfcpp::kMaxIpv4TextLength) {
-        return std::nullopt;
-    }
-
-    Ipv4Octets octets{};
-    std::size_t position = 0;
-    for (std::size_t octet = 0; octet < kIpv4OctetCount; ++octet) {
-        if (octet != 0) {
-            if (position >= text.size() || text[position] != '.') {
-                return std::nullopt;
-            }
-            ++position;
-        }
-
-        const std::size_t start = position;
-        unsigned int value = 0;
-        while (position < text.size() && text[position] >= '0' &&
-               text[position] <= '9') {
-            value =
-                value * 10U + static_cast<unsigned int>(text[position] - '0');
-            ++position;
-            if (position - start > 3) {
-                return std::nullopt;
-            }
-        }
-
-        const std::size_t digits = position - start;
-        if (digits == 0 || (digits > 1 && text[start] == '0') || value > 255U) {
-            return std::nullopt;
-        }
-        octets[octet] = static_cast<std::uint8_t>(value);
-    }
-
-    if (position != text.size()) {
-        return std::nullopt;
-    }
-    return octets;
+    return espidfcpp::parse_ipv4_address(text);
 }
 
 // Removes leading and trailing ASCII spaces (0x20), and nothing else.
