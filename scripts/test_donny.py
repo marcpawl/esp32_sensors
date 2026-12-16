@@ -783,6 +783,21 @@ class ModelParsingTests(unittest.TestCase):
         self.assertLess(
             rendered.index('"led_red"'), rendered.index('"sensors"'))
 
+    def test_render_model_places_rtc_fields_after_sensors(self):
+        payload = {
+            "rtc_valid": True,
+            "rtc_channel": 6,
+            "rtc_bssid": "AA:BB:CC:DD:EE:FF",
+            "sensors": [],
+        }
+        rendered = donny.render_model(payload)
+        self.assertLess(
+            rendered.index('"sensors"'), rendered.index('"rtc_bssid"'))
+        self.assertLess(
+            rendered.index('"rtc_bssid"'), rendered.index('"rtc_channel"'))
+        self.assertLess(
+            rendered.index('"rtc_channel"'), rendered.index('"rtc_valid"'))
+
     def test_board_segments_bold_only_device_id_number(self):
         payload = {
             "power": "off",
@@ -863,6 +878,54 @@ class SendTests(unittest.TestCase):
                 ],
             },
         )
+
+    def test_preserved_state_carries_rtc_fields(self):
+        console = donny.DonnyConsole(Path("/tmp/donny.elf"))
+        console.model = {
+            "power": "on",
+            "rtc_bssid": "AA:BB:CC:DD:EE:FF",
+            "rtc_channel": 6,
+            "rtc_valid": True,
+        }
+        self.assertEqual(
+            console._preserved_state(),
+            {
+                "power": "on",
+                "rtc_bssid": "AA:BB:CC:DD:EE:FF",
+                "rtc_channel": 6,
+                "rtc_valid": True,
+            },
+        )
+
+    def test_restart_sends_preserved_rtc_fields_first(self):
+        console = donny.DonnyConsole(Path("/tmp/donny.elf"))
+        console.auto_restart = True
+        console.model = {
+            "power": "on",
+            "rtc_bssid": "AA:BB:CC:DD:EE:FF",
+            "rtc_channel": 6,
+            "rtc_valid": True,
+        }
+        process = mock.MagicMock()
+        process.stdout = io.StringIO("")
+        process.stderr = io.StringIO("")
+        process.stdin = io.StringIO()
+        process.poll.return_value = None
+
+        def stop_restart(_seconds):
+            console.auto_restart = False
+
+        with mock.patch.object(
+            donny.subprocess, "Popen", return_value=process
+        ) as popen, mock.patch.object(
+            donny.time, "sleep", side_effect=stop_restart
+        ):
+            console._read_stdout(io.StringIO(""))
+        popen.assert_called_once()
+        sent = json.loads(process.stdin.getvalue())
+        self.assertEqual(sent["rtc_bssid"], "AA:BB:CC:DD:EE:FF")
+        self.assertEqual(sent["rtc_channel"], 6)
+        self.assertIs(sent["rtc_valid"], True)
 
 
 class ConsoleTranscriptTests(unittest.TestCase):

@@ -1,16 +1,17 @@
 // Internal pieces shared by the simulator console's translation units.
 //
-// The wire format is a flat object: power, the two switches, and the sensor
-// list are settable on input; snapshots also render both LED outputs and the
-// simulated DS18B20 devices. These plain structs keep JSON parsing, board
-// mutation, and rendering in separate translation units without pulling the
-// vendored JSON library into any of them.
+// The wire format is a flat object: power, the two switches, the RTC cache,
+// and the sensor list are settable on input; snapshots also render both LED
+// outputs and the simulated DS18B20 devices. These plain structs keep JSON
+// parsing, board mutation, and rendering in separate translation units without
+// pulling the vendored JSON library into any of them.
 #pragma once
 
 #include <cstdint>
 #include <optional>
 #include <string_view>
 
+#include "espidfcpp/wifi_types.hpp"
 #include "hal_stub/ds18b20_stub.hpp"
 #include "simulator/board_simulator.hpp"
 #include "simulator/console_protocol.hpp"
@@ -29,6 +30,7 @@ enum class ParseError : std::uint8_t {
     kDocumentNotObject,
     kInvalidPower,
     kInvalidSensors,
+    kInvalidRtcData,
 };
 
 enum class Presence : std::uint8_t {
@@ -63,9 +65,22 @@ struct SensorFields {
         entries{};
 };
 
+// The three RTC keys are all-or-nothing: `presence` records that any of them
+// appeared, and each per-field presence is set only when that value parsed.
+struct RtcFields {
+    Presence presence{Presence::kAbsent};
+    Presence bssid_presence{Presence::kAbsent};
+    Presence channel_presence{Presence::kAbsent};
+    Presence valid_presence{Presence::kAbsent};
+    espidfcpp::Bssid bssid{};
+    std::uint8_t channel{};
+    bool valid{false};
+};
+
 struct ParsedLine {
     SwitchFields fields;
     SensorFields sensors;
+    RtcFields rtc;
     std::string_view sensors_text{};
     ParseError error{ParseError::kNone};
 };
@@ -75,6 +90,7 @@ struct ParsedLine {
 // Applies one line's fields and reports whether the board requested a reboot.
 [[nodiscard]] RebootRequest apply_fields(const SwitchFields& fields,
                                          const SensorFields& sensors,
+                                         const RtcFields& rtc,
                                          BoardSimulator& board) noexcept;
 
 [[nodiscard]] ConsoleDocument snapshot_document(

@@ -176,7 +176,7 @@ work the buckets in order and stop for review after each one.
     `RTC_DATA_ATTR` appears outside `mcgowan/src/`, and all host suites
     pass with both existing `Application` call sites updated.
 
-- [ ] **Bucket 4 — donny's JSON round-trip for the RTC contents.**
+- [x] **Bucket 4 — donny's JSON round-trip for the RTC contents.**
   - Add three flat fields to the console protocol: `rtc_bssid`,
     `rtc_channel`, and `rtc_valid`. Render them in every snapshot,
     including `error_with_state_document`, so donny.py always sees the

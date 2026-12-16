@@ -312,7 +312,7 @@ def render_model(payload: dict) -> str:
     """Format a model/state payload for display.
 
     Keys are ordered for readability: power first, then config/run switches,
-    LEDs, and sensors, followed by any remaining fields.
+    LEDs, sensors, and the RTC cache, followed by any remaining fields.
     """
     ordered: dict[str, object] = {}
     preferred = (
@@ -323,6 +323,9 @@ def render_model(payload: dict) -> str:
         "led_green",
         "leds",
         "sensors",
+        "rtc_bssid",
+        "rtc_channel",
+        "rtc_valid",
     )
     for key in preferred:
         if key in payload:
@@ -672,7 +675,14 @@ class DonnyConsole:
         """Return model fields to restore on simulator restart."""
         model = self.model if isinstance(self.model, dict) else {}
         preserved = {}
-        for key in ("power", "switch_config", "switch_run"):
+        for key in (
+            "power",
+            "switch_config",
+            "switch_run",
+            "rtc_bssid",
+            "rtc_channel",
+            "rtc_valid",
+        ):
             if key in model:
                 preserved[key] = model[key]
         if "sensors" in model:

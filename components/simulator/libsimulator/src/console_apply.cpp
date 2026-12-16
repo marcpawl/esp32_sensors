@@ -12,6 +12,7 @@
 // NOLINTEND
 
 #include <cassert>
+#include <optional>
 
 #include "espidfcpp/nvs.hpp"
 #include "espidfcpp/softswitch.hpp"
@@ -36,6 +37,7 @@ constexpr char const* const kTag = "console";
 
 [[nodiscard]] RebootRequest apply_fields(const SwitchFields& fields,
                                          const SensorFields& sensors,
+                                         const RtcFields& rtc,
                                          BoardSimulator& board) noexcept
 {
     espidfcpp::Nvs<espidfcpp::NvsMode::ReadWrite> nvs(kSwitchNamespace);
@@ -56,6 +58,18 @@ constexpr char const* const kTag = "console";
     if (reboot_needed) {
         ESP_LOGI(kTag, "Powering off, rebooting.");
         return RebootRequest::kYes;
+    }
+
+    if (rtc.presence == Presence::kPresent) {
+        if (rtc.valid) {
+            logic::RtcData data;
+            data.bssid = rtc.bssid;
+            data.channel = rtc.channel;
+            board.rtc_data_store.store(data);
+        } else {
+            board.rtc_data_store.store(std::nullopt);
+        }
+        ESP_LOGI(kTag, "rtc_valid %d", rtc.valid ? 1 : 0);
     }
 
     if (fields.config.presence == Presence::kPresent) {

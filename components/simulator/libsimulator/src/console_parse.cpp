@@ -263,9 +263,11 @@ struct JsonValue {
         return status;
     }
     if (text[pos] == '-' || (text[pos] >= '0' && text[pos] <= '9')) {
+        const std::size_t start = pos;
         const ParseStatus status = skip_number(text, pos);
         if (status == ParseStatus::kSucceeded) {
             value.kind = ValueKind::kOther;
+            value.text = text.substr(start, pos - start);
         }
         return status;
     }
@@ -382,6 +384,60 @@ struct JsonValue {
         return ParseStatus::kFailed;
     }
     out = static_cast<std::int16_t>(signed_centi);
+    return ParseStatus::kSucceeded;
+}
+
+[[nodiscard]] ParseStatus parse_bssid(std::string_view text,
+                                      espidfcpp::Bssid& out) noexcept
+{
+    constexpr std::size_t kBssidTextLength = 17;
+    if (text.size() != kBssidTextLength) {
+        return ParseStatus::kFailed;
+    }
+    for (std::size_t i = 0; i < out.size(); ++i) {
+        const std::size_t offset = i * 3;
+        if (i != 0 && text[offset - 1] != ':') {
+            return ParseStatus::kFailed;
+        }
+        std::uint8_t octet = 0;
+        for (std::size_t digit = 0; digit < 2; ++digit) {
+            const char character = text[offset + digit];
+            std::uint8_t value = 0;
+            if (character >= '0' && character <= '9') {
+                value = static_cast<std::uint8_t>(character - '0');
+            } else if (character >= 'a' && character <= 'f') {
+                value = static_cast<std::uint8_t>(character - 'a' + 10);
+            } else if (character >= 'A' && character <= 'F') {
+                value = static_cast<std::uint8_t>(character - 'A' + 10);
+            } else {
+                return ParseStatus::kFailed;
+            }
+            octet = static_cast<std::uint8_t>(octet * 16U + value);
+        }
+        out[i] = octet;
+    }
+    return ParseStatus::kSucceeded;
+}
+
+[[nodiscard]] ParseStatus parse_rtc_channel(const JsonValue& value,
+                                            std::uint8_t& out) noexcept
+{
+    if (value.kind != ValueKind::kOther || value.text.empty() ||
+        value.text.size() > 2) {
+        return ParseStatus::kFailed;
+    }
+    std::uint8_t channel = 0;
+    for (const char character : value.text) {
+        if (!is_digit(character)) {
+            return ParseStatus::kFailed;
+        }
+        channel = static_cast<std::uint8_t>(
+            channel * 10U + static_cast<std::uint8_t>(character - '0'));
+        if (channel > 13) {
+            return ParseStatus::kFailed;
+        }
+    }
+    out = channel;
     return ParseStatus::kSucceeded;
 }
 
@@ -560,6 +616,25 @@ ParsedLine parse_line(std::string_view line) noexcept
                 static_cast<void>(to_switch_field(value, parsed.fields.config));
             } else if (key == "switch_run") {
                 static_cast<void>(to_switch_field(value, parsed.fields.run));
+            } else if (key == "rtc_bssid") {
+                parsed.rtc.presence = Presence::kPresent;
+                if (value.kind == ValueKind::kString &&
+                    parse_bssid(value.text, parsed.rtc.bssid) ==
+                        ParseStatus::kSucceeded) {
+                    parsed.rtc.bssid_presence = Presence::kPresent;
+                }
+            } else if (key == "rtc_channel") {
+                parsed.rtc.presence = Presence::kPresent;
+                if (parse_rtc_channel(value, parsed.rtc.channel) ==
+                    ParseStatus::kSucceeded) {
+                    parsed.rtc.channel_presence = Presence::kPresent;
+                }
+            } else if (key == "rtc_valid") {
+                parsed.rtc.presence = Presence::kPresent;
+                if (value.kind == ValueKind::kBool) {
+                    parsed.rtc.valid = value.boolean == SwitchValue::kOn;
+                    parsed.rtc.valid_presence = Presence::kPresent;
+                }
             } else if (key == "sensors") {
                 parsed.sensors.presence = Presence::kPresent;
                 parsed.sensors_text =
@@ -596,6 +671,14 @@ ParsedLine parse_line(std::string_view line) noexcept
             parsed.error == ParseError::kNone) {
             parsed.error = ParseError::kInvalidSensors;
         }
+    }
+    if (parsed.error != ParseError::kMalformedJson &&
+        parsed.rtc.presence == Presence::kPresent &&
+        (parsed.rtc.bssid_presence != Presence::kPresent ||
+         parsed.rtc.channel_presence != Presence::kPresent ||
+         parsed.rtc.valid_presence != Presence::kPresent) &&
+        parsed.error == ParseError::kNone) {
+        parsed.error = ParseError::kInvalidRtcData;
     }
     return parsed;
 }
