@@ -20,6 +20,10 @@ alongside the existing empty-station-SSID rule.
   a cached channel. Only the addressing/AP-cache part is in scope; NTP
   cadence is unchanged. Host tests, not hardware current measurements, are
   the agreed verification gate.
+- Static addressing is deliberately IPv4-only: the form accepts an IPv4
+  dotted-quad address, netmask, gateway, and DNS server. IPv6 address forms,
+  prefix lengths, router-advertisement routing, and IPv6 DNS belong to a
+  separate issue and are out of scope here.
 - `ConfigurationData` in
   `components/logic/liblogic/include/logic/configuration_data.hpp` owns the
   persisted fields. `ConfigurationField` indexes the page, the form field
@@ -112,11 +116,12 @@ work the buckets in order and stop for review after each one.
     `components/logic/liblogic/src/configuration_data.cpp`. Missing keys
     must yield the defaults above.
   - Extend `validate_configuration()` and the submission parser. A strict
-    dotted-quad parser accepts four decimal octets of 0–255 and rejects
-    signs, spaces, empty octets, and leading zeros other than `0`. Static
-    fields are required only when `static_ip_enabled_` is true; stale
-    values from a previous static setup must not block DHCP mode. Both
-    toggles off is valid and means no station.
+    IPv4 dotted-quad parser accepts four decimal octets of 0–255 and
+    rejects signs, spaces, empty octets, and leading zeros other than `0`.
+    Do not add family auto-detection or IPv6 syntax here. Static fields
+    are required only when `static_ip_enabled_` is true; stale values from
+    a previous static setup must not block DHCP mode. Both toggles off is
+    valid and means no station.
   - Render the two toggles and four text fields on the config page, with
     short help text saying the static address must be reserved or excluded
     from the router's DHCP pool. Keep HTML escaping of all values.
