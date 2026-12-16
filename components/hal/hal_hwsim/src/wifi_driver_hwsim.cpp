@@ -24,12 +24,20 @@
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
-#include <string>
+
+#include "utility/static_string.hpp"
+#include "utility/to_string.hpp"
 
 namespace thermo::hwsim {
 namespace detail {
 
 enum class Result : std::uint8_t { failure = 0, success };
+
+// Longest generated command or config file (hostapd/supplicant) with room
+// for escaped credentials; fixed capacity keeps the analyzer and the host
+// build free of heap allocation.
+constexpr std::size_t kTextCapacity = 512;
+using Text = utility::static_string<kTextCapacity>;
 
 constexpr char kTag[] = "wifi_hwsim";
 constexpr char kAccessPointInterface[] = "wlan0";
@@ -74,7 +82,7 @@ State& mutable_state() noexcept
     return g_state;
 }
 
-[[nodiscard]] Result run(std::string const& command) noexcept
+[[nodiscard]] Result run(Text const& command) noexcept
 {
     int const status = std::system(command.c_str());
     if (status != 0) {
@@ -84,52 +92,57 @@ State& mutable_state() noexcept
     return Result::success;
 }
 
-[[nodiscard]] Result quiet_run(std::string const& command) noexcept
+[[nodiscard]] Result quiet_run(Text const& command) noexcept
 {
-    std::string const redirected = command + " >/dev/null 2>&1";
+    Text redirected{command};
+    redirected += " >/dev/null 2>&1";
     return std::system(redirected.c_str()) == 0 ? Result::success
                                                 : Result::failure;
 }
 
-[[nodiscard]] Result write_config(std::string const& path,
-                                  std::string const& body) noexcept
+[[nodiscard]] Result write_config(char const* path, Text const& body) noexcept
 {
     std::ofstream output{path, std::ios::out | std::ios::trunc};
     if (!output) {
-        ESP_LOGE(kTag, "cannot write %s", path.c_str());
+        ESP_LOGE(kTag, "cannot write %s", path);
         return Result::failure;
     }
-    output << body;
+    output << body.c_str();
     output.close();
     if (!output) {
-        ESP_LOGE(kTag, "cannot finish writing %s", path.c_str());
+        ESP_LOGE(kTag, "cannot finish writing %s", path);
         return Result::failure;
     }
     return Result::success;
 }
 
-[[nodiscard]] std::string to_string_truncated(std::uint8_t const* data,
-                                              std::size_t maximum) noexcept
+[[nodiscard]] Text to_string_truncated(std::uint8_t const* data,
+                                       std::size_t maximum) noexcept
 {
+    Text result;
     if (data == nullptr || maximum == 0) {
-        return {};
+        return result;
     }
 
     auto const* begin = reinterpret_cast<char const*>(data);
     auto const* end = std::find(begin, begin + maximum, '\0');
-    return std::string(begin, end);
+    result.append(begin, static_cast<std::size_t>(end - begin));
+    return result;
 }
 
-[[nodiscard]] constexpr bool has_line_break(std::string const& value) noexcept
+[[nodiscard]] constexpr bool has_line_break(Text const& value) noexcept
 {
-    return value.find('\n') != std::string::npos ||
-           value.find('\r') != std::string::npos;
+    for (char const character : value) {
+        if (character == '\n' || character == '\r') {
+            return true;
+        }
+    }
+    return false;
 }
 
-[[nodiscard]] constexpr std::string quoted(std::string const& value) noexcept
+[[nodiscard]] constexpr Text quoted(Text const& value) noexcept
 {
-    std::string result;
-    result.reserve(value.size() + 2);
+    Text result;
     for (char const character : value) {
         if (character == '\\' || character == '"') {
             result.push_back('\\');
@@ -137,6 +150,24 @@ State& mutable_state() noexcept
         result.push_back(character);
     }
     return result;
+}
+
+[[nodiscard]] Text wpa_cli_command(char const* suffix) noexcept
+{
+    Text command{"wpa_cli -p "};
+    command += kSupplicantControl;
+    command += " -i ";
+    command += kStationInterface;
+    command += ' ';
+    command += suffix;
+    return command;
+}
+
+[[nodiscard]] Text ip_link_command(char const* interface_name) noexcept
+{
+    Text command{"ip link show "};
+    command += interface_name;
+    return command;
 }
 
 void post_wifi_event(std::int32_t event_id) noexcept
@@ -183,10 +214,7 @@ void post_station_disconnected() noexcept
 
 [[nodiscard]] Result wpa_state_completed() noexcept
 {
-    std::string const command =
-        std::string{"wpa_cli -p "} + kSupplicantControl + " -i " +
-        kStationInterface + " status | grep -q 'wpa_state=COMPLETED'";
-    return quiet_run(command);
+    return quiet_run(wpa_cli_command("status | grep -q 'wpa_state=COMPLETED'"));
 }
 
 void deliver_station_connected(void* argument) noexcept
@@ -221,9 +249,7 @@ void post_station_connected_deferred() noexcept
 
 [[nodiscard]] std::int8_t station_rssi() noexcept
 {
-    std::string const command = std::string{"wpa_cli -p "} +
-                                kSupplicantControl + " -i " +
-                                kStationInterface + " signal_poll 2>/dev/null";
+    Text const command = wpa_cli_command("signal_poll 2>/dev/null");
     FILE* const pipe = popen(command.c_str(), "r");
     if (pipe == nullptr) {
         return kSyntheticStationRssi;
@@ -321,10 +347,7 @@ void post_station_connected_deferred() noexcept
 
 [[nodiscard]] Result terminate_supplicant() noexcept
 {
-    std::string const command = std::string{"wpa_cli -p "} +
-                                kSupplicantControl + " -i " +
-                                kStationInterface + " terminate";
-    if (quiet_run(command) != Result::success) {
+    if (quiet_run(wpa_cli_command("terminate")) != Result::success) {
         ESP_LOGW(kTag, "wpa_supplicant did not stop cleanly");
     }
     if (wait_supplicant_exited() != Result::success) {
@@ -336,8 +359,11 @@ void post_station_connected_deferred() noexcept
             return Result::failure;
         }
     }
-    if (quiet_run(std::string{"rm -f "} + kSupplicantControl + "/" +
-                  kStationInterface) != Result::success) {
+    Text remove_socket{"rm -f "};
+    remove_socket += kSupplicantControl;
+    remove_socket += '/';
+    remove_socket += kStationInterface;
+    if (quiet_run(remove_socket) != Result::success) {
         ESP_LOGW(kTag, "stale supplicant socket not removed");
     }
     return Result::success;
@@ -373,41 +399,49 @@ void post_station_connected_deferred() noexcept
         !to_string_truncated(state.station_config.ssid,
                              sizeof(state.station_config.ssid))
              .empty();
-    std::string const ssid =
-        station_bss ? std::string{kStationBssSsid}
+    Text const ssid =
+        station_bss ? Text{kStationBssSsid}
                     : to_string_truncated(config.ssid, sizeof(config.ssid));
     if (has_line_break(ssid)) {
         ESP_LOGE(kTag, "AP SSID contains a line break");
         return Result::failure;
     }
 
-    std::string body =
-        std::string{"interface="} + kAccessPointInterface +
-        "\ndriver=nl80211\nctrl_interface=" + kHostapdControl +
-        "\nssid=" + ssid +
-        "\nhw_mode=g\nchannel=" + std::to_string(config.channel) +
-        "\nmax_num_sta=" + std::to_string(config.max_connection) +
-        "\nignore_broadcast_ssid=" +
-        std::to_string(config.ssid_hidden == 0 ? 0 : 1) + "\n";
+    Text body{"interface="};
+    body += kAccessPointInterface;
+    body += "\ndriver=nl80211\nctrl_interface=";
+    body += kHostapdControl;
+    body += "\nssid=";
+    body += ssid.c_str();
+    body += "\nhw_mode=g\nchannel=";
+    utility::append_uint(body, config.channel);
+    body += "\nmax_num_sta=";
+    utility::append_uint(body, config.max_connection);
+    body += "\nignore_broadcast_ssid=";
+    utility::append_uint(
+        body, config.ssid_hidden == 0 ? std::uint8_t{0} : std::uint8_t{1});
+    body += "\n";
 
-    std::string const password =
+    Text const password =
         station_bss
-            ? std::string{kStationBssPassword}
+            ? Text{kStationBssPassword}
             : to_string_truncated(config.password, sizeof(config.password));
     if (!password.empty()) {
         if (has_line_break(password)) {
             ESP_LOGE(kTag, "AP password contains a line break");
             return Result::failure;
         }
-        body += "wpa=2\nwpa_passphrase=" + password +
-                "\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\n";
+        body += "wpa=2\nwpa_passphrase=";
+        body += password.c_str();
+        body += "\nwpa_key_mgmt=WPA-PSK\nrsn_pairwise=CCMP\n";
     }
 
     if (write_config(kHostapdConfig, body) != Result::success) {
         return Result::failure;
     }
-    if (run(std::string{"hostapd -B -t "} + kHostapdConfig) !=
-        Result::success) {
+    Text hostapd_command{"hostapd -B -t "};
+    hostapd_command += kHostapdConfig;
+    if (run(hostapd_command) != Result::success) {
         return Result::failure;
     }
     // Wait a bit to give the kernel a chance to perform the updates.
@@ -451,9 +485,8 @@ void post_station_connected_deferred() noexcept
         return Result::failure;
     }
 
-    std::string const ssid =
-        to_string_truncated(config.ssid, sizeof(config.ssid));
-    std::string const password =
+    Text const ssid = to_string_truncated(config.ssid, sizeof(config.ssid));
+    Text const password =
         to_string_truncated(config.password, sizeof(config.password));
     if (has_line_break(ssid) || has_line_break(password)) {
         ESP_LOGE(kTag, "station credentials contain a line break");
@@ -463,13 +496,19 @@ void post_station_connected_deferred() noexcept
     // No `ctrl_interface_group`: the hwsim flow runs as the work tree's owner,
     // so wpa_supplicant cannot chown the control socket to group 0. Left
     // unset, it keeps the caller's group, which wpa_cli shares.
-    std::string body = std::string{"ctrl_interface="} + kSupplicantControl +
-                       "\nupdate_config=1\nnetwork={\n    ssid=\"" +
-                       quoted(ssid) + "\"\n";
+    Text body{"ctrl_interface="};
+    body += kSupplicantControl;
+    body += "\nupdate_config=1\nnetwork={\n    ssid=\"";
+    Text const escaped_ssid = quoted(ssid);
+    body += escaped_ssid.c_str();
+    body += "\"\n";
     if (password.empty()) {
         body += "    key_mgmt=NONE\n";
     } else {
-        body += "    psk=\"" + quoted(password) + "\"\n    key_mgmt=WPA-PSK\n";
+        Text const escaped_password = quoted(password);
+        body += "    psk=\"";
+        body += escaped_password.c_str();
+        body += "\"\n    key_mgmt=WPA-PSK\n";
     }
     // No scan_freq restriction: the station must find the BSS on the AP
     // channel wherever it is. Unrestricted scanning took 9.7 s from
@@ -480,8 +519,11 @@ void post_station_connected_deferred() noexcept
     if (write_config(kSupplicantConfig, body) != Result::success) {
         return Result::failure;
     }
-    if (run(std::string{"wpa_supplicant -B -i "} + kStationInterface +
-            " -D nl80211 -c " + kSupplicantConfig) != Result::success) {
+    Text supplicant_command{"wpa_supplicant -B -i "};
+    supplicant_command += kStationInterface;
+    supplicant_command += " -D nl80211 -c ";
+    supplicant_command += kSupplicantConfig;
+    if (run(supplicant_command) != Result::success) {
         return Result::failure;
     }
     // wpa_supplicant needs a moment to open its control socket before the
@@ -575,12 +617,12 @@ extern "C" esp_err_t esp_wifi_init(const wifi_init_config_t* config)
     for (int attempt = 0;
          attempt < thermo::hwsim::detail::kInterfacePollAttempts; ++attempt) {
         if (thermo::hwsim::detail::quiet_run(
-                std::string{"ip link show "} +
-                thermo::hwsim::detail::kAccessPointInterface) ==
+                thermo::hwsim::detail::ip_link_command(
+                    thermo::hwsim::detail::kAccessPointInterface)) ==
                 thermo::hwsim::detail::Result::success &&
             thermo::hwsim::detail::quiet_run(
-                std::string{"ip link show "} +
-                thermo::hwsim::detail::kStationInterface) ==
+                thermo::hwsim::detail::ip_link_command(
+                    thermo::hwsim::detail::kStationInterface)) ==
                 thermo::hwsim::detail::Result::success) {
             radios_ready = true;
             break;
@@ -597,9 +639,12 @@ extern "C" esp_err_t esp_wifi_init(const wifi_init_config_t* config)
             thermo::hwsim::detail::Result::success) {
         return ESP_FAIL;
     }
-    if (thermo::hwsim::detail::quiet_run(
-            std::string{"mkdir -p "} + thermo::hwsim::detail::kScratchDir +
-            "/hostapd " + thermo::hwsim::detail::kScratchDir + "/supplicant") !=
+    thermo::hwsim::detail::Text mkdir_command{"mkdir -p "};
+    mkdir_command += thermo::hwsim::detail::kScratchDir;
+    mkdir_command += "/hostapd ";
+    mkdir_command += thermo::hwsim::detail::kScratchDir;
+    mkdir_command += "/supplicant";
+    if (thermo::hwsim::detail::quiet_run(mkdir_command) !=
         thermo::hwsim::detail::Result::success) {
         return ESP_FAIL;
     }
@@ -751,11 +796,8 @@ extern "C" esp_err_t esp_wifi_disconnect(void)
     if (state.station_running == thermo::hwsim::Active::inactive) {
         return ESP_OK;
     }
-    std::string const command =
-        std::string{"wpa_cli -p "} + thermo::hwsim::detail::kSupplicantControl +
-        " -i " + thermo::hwsim::detail::kStationInterface + " disconnect";
-    if (thermo::hwsim::detail::quiet_run(command) !=
-        thermo::hwsim::detail::Result::success) {
+    if (thermo::hwsim::detail::quiet_run(thermo::hwsim::detail::wpa_cli_command(
+            "disconnect")) != thermo::hwsim::detail::Result::success) {
         return ESP_FAIL;
     }
     thermo::hwsim::detail::post_station_disconnected();
@@ -775,11 +817,8 @@ extern "C" esp_err_t esp_wifi_connect(void)
     // ignores a reconnect sent in the same instant as the disconnect, so let
     // it settle into the DISCONNECTED state first.
     vTaskDelay(pdMS_TO_TICKS(1000));
-    std::string const command =
-        std::string{"wpa_cli -p "} + thermo::hwsim::detail::kSupplicantControl +
-        " -i " + thermo::hwsim::detail::kStationInterface + " reconnect";
-    if (thermo::hwsim::detail::quiet_run(command) !=
-        thermo::hwsim::detail::Result::success) {
+    if (thermo::hwsim::detail::quiet_run(thermo::hwsim::detail::wpa_cli_command(
+            "reconnect")) != thermo::hwsim::detail::Result::success) {
         return ESP_FAIL;
     }
     // A fresh wpa_supplicant can still be scanning when reconnect arrives.

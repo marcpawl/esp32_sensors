@@ -23,6 +23,7 @@ idf_component_register(
         "include"
     REQUIRES
         hal_stub
+        libutility
     PRIV_REQUIRES
         esp_event
         esp_netif
