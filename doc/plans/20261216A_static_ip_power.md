@@ -5,11 +5,14 @@ two opt-in controls on the existing config page — Static-IP enable and DHCP
 enable — plus an auto-learned BSSID/channel cache that falls back to a full AP
 scan and re-learns on success.
 
-**Core decision.** The toggles, the static address fields, and the learned AP
-cache live in the existing NVS-backed configuration page and storage, not in
-Kconfig or a new endpoint. Static is tried first; DHCP is the fallback when
-its toggle is on; a static-only failure fails the wake; both toggles off
-means no station, alongside the existing empty-station-SSID rule.
+**Core decision.** The toggles and the static address fields live in the
+existing NVS-backed configuration page and storage, not in Kconfig or a new
+endpoint. The learned AP cache is an injected `RtcDataStore`: mcgowan injects
+the `RTC_DATA_ATTR` implementation, donny injects an in-memory one whose
+contents donny.py preserves in the model JSON and sends back on restart.
+Static is tried first; DHCP is the fallback when its toggle is on; a
+static-only failure fails the wake; both toggles off means no station,
+alongside the existing empty-station-SSID rule.
 
 ## Background
 
@@ -45,7 +48,19 @@ means no station, alongside the existing empty-station-SSID rule.
   learn after a successful association.
 - `RTC_DATA_ATTR` does not compile on `linux` and the deep-sleep API is
   unlinkable there, so the retained cache must live in firmware-only files
-  under `mcgowan/src/`, as `components/logic/AGENTS.md` requires.
+  under `mcgowan/src/`, as `components/logic/AGENTS.md` requires. `liblogic`
+  owns only the value type and the store interface, so both `mcgowan` and
+  `donny` can inject an implementation into `Application`.
+- `Application` is constructed in exactly two places:
+  `mcgowan/src/main.cpp` and
+  `components/simulator/exe/donny/main/main.cpp`. `donny_hwsim` reuses the
+  donny main sources, so it follows the same injection path.
+- The donny console protocol in `components/simulator/libsimulator/src/`
+  is a flat JSON object. `console_parse.cpp` builds `ParsedLine`,
+  `console_apply.cpp` mutates `BoardSimulator`, and `console_render.cpp`
+  writes the snapshot. `scripts/donny.py` reads each `MODEL <json>` line,
+  and `_preserved_state()` selects fields to send when it restarts donny;
+  `_spawn()` already sends that dictionary as the first console line.
 - The router keeps DHCP enabled for other clients. The static address must
   be reserved for, or excluded from the pool for, the sensor; otherwise the
   device gets an address conflict. The config page must say this.
@@ -134,22 +149,56 @@ work the buckets in order and stop for review after each one.
   - **Done when:** host tests assert all five behaviours and
     `./scripts/dev.py build mcgowan` passes for the ESP32-S3 target.
 
-- [ ] **Bucket 3 — RTC-backed AP cache and dependency injection.**
-  - Define a small pure cache interface and `CachedAp` value in
-    `liblogic` (for example `logic/ApCache.hpp`) with `load()` and
-    `store()`; no `RTC_DATA_ATTR` in `liblogic`.
-  - Create `mcgowan/src/rtc_storage.hpp` and `rtc_storage.cpp` with an
-    `RTC_DATA_ATTR` block holding the BSSID, channel, and validity flag,
-    plus a `liblogic` cache implementation that reads and writes it. List
-    both files in `mcgowan/main/CMakeLists.txt`.
-  - Give `logic::Application` a cache reference and pass the firmware
-    implementation from `mcgowan/src/main.cpp`. Pass an in-memory or no-op
-    implementation from the `donny` application so `linux` stays buildable.
-    Use a fake cache in tests.
-  - **Done when:** the cache survives a simulated deep sleep on the chip
-    path, `mcgowan` and `donny` both build, and all host suites pass.
+- [ ] **Bucket 3 — RTC data API and injection into `Application`.**
+  - Add `logic/rtc_data.hpp` in `liblogic`: a trivially copyable `RtcData`
+    value with a six-byte BSSID, channel, and validity flag; an
+    `RtcDataStore` interface with `load()` and `store()`; and a
+    `VolatileRtcDataStore` implementation with a plain in-memory member.
+    No `RTC_DATA_ATTR` or deep-sleep call in `liblogic`.
+  - Change `Application` to take `RtcDataStore&` in addition to `Board&`,
+    and use that reference instead of owning the cache. Keep the default
+    `RtcData` invalid so existing behaviour is unchanged.
+  - Create `mcgowan/src/rtc_storage.hpp` and `rtc_storage.cpp`: an
+    `RTC_DATA_ATTR` `RtcData` block and a `liblogic` store implementation
+    that reads and writes it. List both files in
+    `mcgowan/main/CMakeLists.txt` and inject the store in
+    `mcgowan/src/main.cpp`.
+  - Give `BoardSimulator` a public `VolatileRtcDataStore` and pass it from
+    `components/simulator/exe/donny/main/main.cpp` into `Application`.
+    `donny_hwsim` reuses that main and needs no separate change. Do not
+    write the volatile store to NVS or the flash image.
+  - **Done when:** `mcgowan`, `donny`, and `donny_hwsim` build, no
+    `RTC_DATA_ATTR` appears outside `mcgowan/src/`, and all host suites
+    pass with both existing `Application` call sites updated.
 
-- [ ] **Bucket 4 — connection policy and fallback in `Application`.**
+- [ ] **Bucket 4 — donny's JSON round-trip for the RTC contents.**
+  - Add three flat fields to the console protocol: `rtc_bssid`,
+    `rtc_channel`, and `rtc_valid`. Render them in every snapshot,
+    including `error_with_state_document`, so donny.py always sees the
+    current store. Use the same colon-separated uppercase hex BSSID text
+    already used for sensor IDs.
+  - Extend `ParsedLine` with an `RtcFields` value and parse the three keys
+    in `console_parse.cpp`. Treat them as all-or-nothing: if any appears,
+    all three must be present and well formed — BSSID of six octets,
+    channel 0–13, boolean validity. Add `ParseError::kInvalidRtcData`.
+  - In `console_apply.cpp`, write the parsed values through
+    `BoardSimulator`'s store when all three are present; otherwise leave
+    the store untouched. Keep the existing power-off reboot ordering.
+  - In `scripts/donny.py`, add the three keys to `_preserved_state()` so a
+    restart sends them back through `_spawn()`, and include them in
+    `render_model()`'s preferred key order. Python treats the values as
+    opaque and does no BSSID parsing.
+  - Add cases in `components/simulator/tests/libsimulatortestcases/` for a
+    read/edit/write round trip, partial-field rejection, invalid BSSID and
+    channel rejection, and state included in an error document. Add cases
+    in `scripts/test_donny.py` that assert `_preserved_state()` carries the
+    three keys and that a restart's first sent document contains them.
+  - **Done when:** a snapshot can be sent back unchanged with a byte-
+    identical result, a fresh donny without the fields starts with an
+    invalid store, and a donny.py restart restores the values even though
+    donny itself never persists them.
+
+- [ ] **Bucket 5 — connection policy and fallback in `Application`.**
   - Add a pure policy in `liblogic` that turns the two toggles, the cached
     AP, and operation results into the ordered attempts from the matrix:
     cached AP, full-scan retry, then DHCP fallback when enabled. Make the
@@ -158,11 +207,12 @@ work the buckets in order and stop for review after each one.
     and let `try_post_measurements()` report the failure already available.
   - In `Application::start_station()` and `run_state()`, apply the policy:
     do not start the station when either the SSID is empty or both toggles
-    are off; build `StationConfig` with the cached AP; on an AP-not-found
-    failure retry with no cached AP and store the newly learned AP info on
-    success; on any Static failure with DHCP enabled, switch the station
-    to DHCP and retry the failed step once; with DHCP disabled, fail the
-    wake as today. Log every fallback and re-learn.
+    are off; build `StationConfig` from the injected store's `load()`;
+    on an AP-not-found failure retry with no cached AP and call `store()`
+    with the newly learned AP info on success; on any Static failure with
+    DHCP enabled, switch the station to DHCP and retry the failed step
+    once; with DHCP disabled, fail the wake as today. Log every fallback
+    and re-learn.
   - Keep one attempt per fallback stage; do not loop indefinitely. Keep
     the existing reboot-on-unrecoverable-failure behaviour.
   - Add cases for all five matrix rows, AP re-learn, no re-learn after a
@@ -173,7 +223,7 @@ work the buckets in order and stop for review after each one.
     still aborts/reboots only on unrecoverable failures, and no NTP
     cadence behaviour changed.
 
-- [ ] **Bucket 5 — verify and document the deployment requirement.**
+- [ ] **Bucket 6 — verify and document the deployment requirement.**
   - Run `./scripts/dev.py qc` from the repository root and fix what it
     reports. Record in the issue or a closing comment that NTP cadence was
     deliberately left out and that verification is host tests only.
