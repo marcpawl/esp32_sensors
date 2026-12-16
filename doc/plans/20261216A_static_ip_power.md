@@ -154,7 +154,7 @@ work the buckets in order and stop for review after each one.
   - **Done when:** host tests assert all five behaviours and
     `./scripts/dev.py build mcgowan` passes for the ESP32-S3 target.
 
-- [ ] **Bucket 3 — RTC data API and injection into `Application`.**
+- [x] **Bucket 3 — RTC data API and injection into `Application`.**
   - Add `logic/rtc_data.hpp` in `liblogic`: a trivially copyable `RtcData`
     value with a six-byte BSSID, channel, and validity flag; an
     `RtcDataStore` interface with `load()` and `store()`; and a

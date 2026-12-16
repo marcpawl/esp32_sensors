@@ -29,6 +29,7 @@
 #include "logic/measurement_uploader.hpp"
 #include "logic/mode.hpp"
 #include "logic/payload.hpp"
+#include "logic/rtc_data.hpp"
 #include "logic/web/configuration_page.hpp"
 
 namespace thermo::logic {
@@ -41,7 +42,7 @@ class Application {
     constexpr static char const* const kTag = "Application";
 
   public:
-    explicit Application(Board& board) noexcept;
+    explicit Application(Board& board, RtcDataStore& rtc_data_store) noexcept;
     Application(Application const&) = delete;
     Application(Application&&) = delete;
     ~Application() = default;
@@ -101,6 +102,7 @@ class Application {
     void post_measurements(SensorsSample const& sample) noexcept;
 
     Board& board_;
+    RtcDataStore& rtc_data_store_;
     Mode mode_{Mode::kInvalid};
     ConfigurationData configuration_data_;
     espidfcpp::ChipTemperature chip_temperature_;

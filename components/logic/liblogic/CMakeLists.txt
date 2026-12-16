@@ -76,6 +76,7 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/receiver_response.hpp"
     "include/logic/reboot.hpp"
     "include/logic/reset_gesture.hpp"
+    "include/logic/rtc_data.hpp"
     "include/logic/self_signed_cert.hpp"
     "include/logic/sensor_configuration.hpp"
     "include/logic/temp_format.hpp"

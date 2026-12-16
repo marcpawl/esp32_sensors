@@ -48,8 +48,9 @@ bool reset_button_pressed(Board& board) noexcept
 
 }  // namespace
 
-Application::Application(Board& board) noexcept
+Application::Application(Board& board, RtcDataStore& rtc_data_store) noexcept
     : board_(board),
+      rtc_data_store_(rtc_data_store),
       uploader_(UploadAttempt{*this}, task_delay_),
       led_task_(board)
 {

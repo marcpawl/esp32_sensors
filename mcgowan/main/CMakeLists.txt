@@ -9,6 +9,7 @@ set(mcgowan_src "${CMAKE_CURRENT_LIST_DIR}/../src")
 idf_component_register(
     SRCS
         "${mcgowan_src}/main.cpp"
+        "${mcgowan_src}/rtc_storage.cpp"
     REQUIRES
         liblogic
         libutility
@@ -31,5 +32,6 @@ idf_component_register(
 # Headers are target sources so a CMake file-API client (CLion) attaches them
 # to this target; CMake adds no compile step for a header.
 target_sources(${COMPONENT_LIB} PRIVATE
+    "${mcgowan_src}/rtc_storage.hpp"
 )
 

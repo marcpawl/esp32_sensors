@@ -96,7 +96,7 @@ extern "C" void app_main(void)
 
     ESP_LOGD(kTag, "Console task started: %s", console.name());
 
-    thermo::logic::Application app(board);
+    thermo::logic::Application app(board, board.rtc_data_store);
 
     ESP_LOGD(kTag, "Application constructed: %p", &app);
 
