@@ -228,7 +228,7 @@ work the buckets in order and stop for review after each one.
     still aborts/reboots only on unrecoverable failures, and no NTP
     cadence behaviour changed.
 
-- [ ] **Bucket 6 — verify and document the deployment requirement.**
+- [x] **Bucket 6 — verify and document the deployment requirement.**
   - Run `./scripts/dev.py qc` from the repository root and fix what it
     reports. Record in the issue or a closing comment that NTP cadence was
     deliberately left out and that verification is host tests only.
