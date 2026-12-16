@@ -736,6 +736,17 @@ class DonnyConsole:
             return []
         return []
 
+    def completion_hint(self, buffer: str, begidx: int) -> str | None:
+        """Return a help hint for a position with no completions, or None.
+
+        `sensor add` takes a free-form hex number, so there is nothing to
+        complete; Tab shows what to type instead of doing nothing.
+        """
+        parts = buffer[:begidx].split()
+        if parts == ["sensor", "add"]:
+            return "usage: sensor add NUMBER (one or two hex digits)"
+        return None
+
     def completer(self, text: str, state: int) -> str | None:
         """Readline completer for commands and power states."""
         import readline
@@ -1170,6 +1181,10 @@ class DonnyTUI:
                     self.status = ""
                 else:
                     self.status = " ".join(matches)
+            else:
+                hint = self.console.completion_hint(buf, begidx)
+                if hint is not None:
+                    self.status = hint
             self.command_dirty = True
             return
         if ch == curses.KEY_RESIZE:
