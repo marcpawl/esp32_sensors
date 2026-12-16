@@ -65,6 +65,7 @@ constexpr void apply_text(ConfigurationData& candidate,
 {
     auto& access_point = candidate.wifi_.access_point_;
     auto& station = candidate.wifi_.station_;
+    auto& addressing = candidate.addressing_;
     auto& connectivity = candidate.connectivity_;
     switch (field) {
         case ConfigurationField::kAccessPointSsid:
@@ -82,6 +83,22 @@ constexpr void apply_text(ConfigurationData& candidate,
             assign_text(station.password, value, field, kPasswordMessage,
                         errors);
             break;
+        case ConfigurationField::kStaticIp:
+            assign_text(addressing.static_ip_, value, field, kStaticIpMessage,
+                        errors);
+            break;
+        case ConfigurationField::kStaticGateway:
+            assign_text(addressing.static_gateway_, value, field,
+                        kStaticGatewayMessage, errors);
+            break;
+        case ConfigurationField::kStaticNetmask:
+            assign_text(addressing.static_netmask_, value, field,
+                        kStaticNetmaskMessage, errors);
+            break;
+        case ConfigurationField::kStaticDns:
+            assign_text(addressing.static_dns_, value, field, kStaticDnsMessage,
+                        errors);
+            break;
         case ConfigurationField::kNtpHost:
             assign_text(connectivity.ntp_host, value, field, kNtpHostMessage,
                         errors);
@@ -92,6 +109,8 @@ constexpr void apply_text(ConfigurationData& candidate,
             break;
         case ConfigurationField::kAccessPointChannel:
         case ConfigurationField::kAccessPointVisibility:
+        case ConfigurationField::kStaticIpEnabled:
+        case ConfigurationField::kDhcpEnabled:
         case ConfigurationField::kSensorNames:
             // Not plain text inputs: handled by `apply_value` or the sensor
             // name parser, so unreachable here.
@@ -104,7 +123,24 @@ constexpr void apply_value(ConfigurationData& candidate,
                            ConfigurationErrors& errors) noexcept
 {
     auto& access_point = candidate.wifi_.access_point_;
+    auto& addressing = candidate.addressing_;
     switch (field) {
+        case ConfigurationField::kStaticIpEnabled:
+        case ConfigurationField::kDhcpEnabled: {
+            bool enabled = false;
+            if (value == "true") {
+                enabled = true;
+            } else if (value != "false") {
+                add_error(errors, field, kBooleanMessage);
+                return;
+            }
+            if (field == ConfigurationField::kStaticIpEnabled) {
+                addressing.static_ip_enabled_ = enabled;
+            } else {
+                addressing.dhcp_enabled_ = enabled;
+            }
+            return;
+        }
         case ConfigurationField::kAccessPointChannel: {
             const auto channel = espidfcpp::parse_int<std::uint8_t>(value);
             if (!channel) {
@@ -127,6 +163,10 @@ constexpr void apply_value(ConfigurationData& candidate,
         case ConfigurationField::kAccessPointPassword:
         case ConfigurationField::kStationSsid:
         case ConfigurationField::kStationPassword:
+        case ConfigurationField::kStaticIp:
+        case ConfigurationField::kStaticGateway:
+        case ConfigurationField::kStaticNetmask:
+        case ConfigurationField::kStaticDns:
         case ConfigurationField::kNtpHost:
         case ConfigurationField::kDestination:
             apply_text(candidate, field, value, errors);

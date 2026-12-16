@@ -7,6 +7,7 @@
 
 // NOLINTEND
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -68,6 +69,17 @@ using OnewireDeviceIdText = espidfcpp::OnewireDeviceIdText;
 [[nodiscard]] std::optional<espidfcpp::OnewireDeviceId> parse_device_id(
     std::string_view text) noexcept;
 
+// The four octets of an IPv4 address, in wire order (first octet first).
+inline constexpr std::size_t kIpv4OctetCount = espidfcpp::kIpv4OctetCount;
+using Ipv4Octets = espidfcpp::Ipv4Octets;
+
+// Parses a strict IPv4 dotted quad; see `espidfcpp::parse_ipv4_address`.
+[[nodiscard]] constexpr std::optional<Ipv4Octets> parse_ipv4_address(
+    std::string_view text) noexcept
+{
+    return espidfcpp::parse_ipv4_address(text);
+}
+
 // Removes leading and trailing ASCII spaces (0x20), and nothing else.
 [[nodiscard]] std::string_view trim_ascii_spaces(
     std::string_view text) noexcept;
@@ -92,6 +104,17 @@ struct ConfigurationData {
         Station station_;
     } wifi_;
 
+    // Addressing choice for the station. The toggles are independent: both
+    // off means "no station" even when a station SSID is stored.
+    struct Addressing {
+        bool static_ip_enabled_ = false;
+        bool dhcp_enabled_ = true;
+        espidfcpp::Ipv4AddressText static_ip_;
+        espidfcpp::Ipv4AddressText static_gateway_;
+        espidfcpp::Ipv4AddressText static_netmask_;
+        espidfcpp::Ipv4AddressText static_dns_;
+    } addressing_;
+
     // Connectivity targets used by the test button and, later, RUN-mode
     // uploads and time sync.
     struct Connectivity {
@@ -113,6 +136,12 @@ enum class ConfigurationField : std::uint8_t {
     kAccessPointVisibility,
     kStationSsid,
     kStationPassword,
+    kStaticIpEnabled,
+    kDhcpEnabled,
+    kStaticIp,
+    kStaticGateway,
+    kStaticNetmask,
+    kStaticDns,
     kNtpHost,
     kDestination,
     // Marker for the sensor name mappings, which are stored as one NVS blob.
@@ -120,7 +149,7 @@ enum class ConfigurationField : std::uint8_t {
 };
 
 // Number of values in `ConfigurationField`.
-inline constexpr std::size_t kConfigurationFieldCount = 9;
+inline constexpr std::size_t kConfigurationFieldCount = 15;
 
 // A set of fields, at most one entry per field.
 using ConfigurationFields =

@@ -12,6 +12,7 @@
 #pragma GCC diagnostic pop
 // NOLINTEND
 
+#include <array>
 #include <cstdint>
 
 namespace thermo::wifi_stub {
@@ -37,6 +38,10 @@ struct State {
     std::uint32_t set_ap_ip_info_calls{};
     std::uint32_t dhcps_start_calls{};
     std::uint32_t get_ap_ip_info_calls{};
+    std::uint32_t dhcpc_stop_calls{};
+    std::uint32_t dhcpc_start_calls{};
+    std::uint32_t set_station_ip_info_calls{};
+    std::uint32_t set_station_dns_info_calls{};
     std::uint32_t ap_start_events{};
     std::uint32_t ap_stop_events{};
     std::uint32_t sta_connected_events{};
@@ -53,6 +58,11 @@ struct State {
     std::uint32_t set_station_config_order{};
     std::uint32_t set_storage_order{};
     std::uint32_t init_order{};
+    std::uint32_t dhcpc_stop_order{};
+    std::uint32_t dhcpc_start_order{};
+    std::uint32_t set_station_ip_info_order{};
+    std::uint32_t set_station_dns_info_order{};
+    std::uint32_t connect_order{};
 
     wifi_mode_t mode = WIFI_MODE_NULL;
     wifi_storage_t storage = WIFI_STORAGE_FLASH;
@@ -60,12 +70,16 @@ struct State {
     wifi_sta_config_t station_config{};
     esp_netif_ip_info_t ap_ip_info{};
     esp_netif_ip_info_t station_ip_info{};
+    esp_netif_dns_info_t station_dns_info{};
     DriverState driver_state = DriverState::stopped;
     esp_netif_dhcp_status_t dhcps_status = ESP_NETIF_DHCP_STOPPED;
+    esp_netif_dhcp_status_t station_dhcpc_status = ESP_NETIF_DHCP_INIT;
     bool initialized = false;
     bool ap_netif_up = false;
     bool station_netif_up = false;
     std::int8_t station_rssi = -57;
+    std::array<std::uint8_t, 6> station_bssid{};
+    std::uint8_t station_channel = 0;
     std::uint8_t station_disconnect_reason = 0;
     // Failure injection for the abort cases: each makes the matching call fail
     // without changing the stub's bookkeeping.
@@ -120,6 +134,8 @@ void deliver_station_disconnected(std::uint8_t reason) noexcept;
 void deliver_station_got_ip(std::uint8_t a, std::uint8_t b, std::uint8_t c,
                             std::uint8_t d) noexcept;
 void set_station_rssi(std::int8_t rssi) noexcept;
+void set_station_ap_info(std::array<std::uint8_t, 6> const& bssid,
+                         std::uint8_t channel) noexcept;
 
 // Clears the injected failures while keeping the observed call counters.
 void clear_failures() noexcept;

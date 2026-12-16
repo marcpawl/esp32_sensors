@@ -128,6 +128,28 @@ TEST_CASE("wifi configuration: an empty station SSID leaves an idle station",
                      thermo::espidfcpp::StationStatus::down);
 }
 
+TEST_CASE(
+    "wifi configuration: both addressing toggles off leave an idle station",
+    "[wifi_configuration]")
+{
+    thermo::wifi_stub::reset();
+
+    ConfigurationData data;
+    data.wifi_.access_point_.ssid = kApSsid;
+    data.wifi_.access_point_.password = kApPassword;
+    set_station_credentials(data, kStationSsid, kStationPassword);
+    data.addressing_.static_ip_enabled_ = false;
+    data.addressing_.dhcp_enabled_ = false;
+    WifiRadio radio;
+
+    TEST_ASSERT_EQUAL(ESP_OK, configure_wifi(radio, data));
+
+    auto const& state = thermo::wifi_stub::state();
+    TEST_ASSERT_EQUAL_UINT32(0, state.set_station_config_calls);
+    TEST_ASSERT_EQUAL_UINT32(0, state.connect_calls);
+    TEST_ASSERT_EQUAL_INT(WIFI_MODE_APSTA, state.mode);
+}
+
 TEST_CASE("wifi configuration: an oversized password is rejected",
           "[wifi_configuration]")
 {

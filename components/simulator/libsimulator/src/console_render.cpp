@@ -57,6 +57,9 @@ constexpr void append_quoted(ConsoleDocument& out,
             return "power must be \"on\" or \"off\"";
         case ParseError::kInvalidSensors:
             return "sensors must be a list of {\"number\", \"temperature\"}";
+        case ParseError::kInvalidRtcData:
+            return "rtc_bssid, rtc_channel, and rtc_valid must be present and "
+                   "valid";
         case ParseError::kNone:
             break;
     }
@@ -186,6 +189,31 @@ void append_snapshot_sensors(ConsoleDocument& out) noexcept
     out.push_back(']');
 }
 
+void append_snapshot_rtc(ConsoleDocument& out,
+                         BoardSimulator const& board) noexcept
+{
+    espidfcpp::Bssid bssid{};
+    std::uint8_t channel = 0;
+    bool valid = false;
+    const std::optional<logic::RtcData> data = board.rtc_data_store.load();
+    if (data.has_value()) {
+        bssid = data->bssid;
+        channel = data->channel;
+        valid = true;
+    }
+    out.append(",\"rtc_bssid\":\"");
+    for (std::size_t i = 0; i < bssid.size(); ++i) {
+        if (i != 0) {
+            out.push_back(':');
+        }
+        append_hex_byte(out, bssid[i]);
+    }
+    out.append("\",\"rtc_channel\":");
+    utility::append_uint(out, channel);
+    out.append(",\"rtc_valid\":");
+    out.append(valid ? "true" : "false");
+}
+
 void append_snapshot(ConsoleDocument& out, const BoardSimulator& board) noexcept
 {
     out.append("{");
@@ -195,6 +223,7 @@ void append_snapshot(ConsoleDocument& out, const BoardSimulator& board) noexcept
     out.append(",");
     append_snapshot_leds(out, board);
     append_snapshot_sensors(out);
+    append_snapshot_rtc(out, board);
     out.push_back('}');
 }
 

@@ -154,6 +154,30 @@ constexpr void append_input_field(Page& out, ConfigurationErrors const& errors,
     }
 }
 
+// Emits one checkbox row and its inline error. The page script posts the
+// checkbox state as the literal "true" or "false" when it changes.
+constexpr void append_toggle_field(Page& out, ConfigurationErrors const& errors,
+                                   ConfigurationField field,
+                                   std::string_view name,
+                                   std::string_view label,
+                                   bool checked) noexcept
+{
+    out += R"html(<label for=")html";
+    append_text(out, name);
+    out += R"html("><input id=")html";
+    append_text(out, name);
+    out += R"html(" name=")html";
+    append_text(out, name);
+    out += R"html(" type="checkbox" value="true")html";
+    if (checked) {
+        out += " checked";
+    }
+    out += '>';
+    append_text(out, label);
+    out += "</label>\n";
+    append_field_error(out, errors, field);
+}
+
 constexpr void append_channel_field(Page& out,
                                     ConfigurationErrors const& errors,
                                     std::uint8_t channel) noexcept
@@ -182,6 +206,7 @@ constexpr void append_document_start(Page& out) noexcept
 body{font-family:system-ui,sans-serif;margin:2rem;max-width:40rem}
 label{display:block;margin-top:.75rem}
 input,select{width:100%;padding:.4rem;box-sizing:border-box}
+input[type=checkbox]{width:auto;margin-right:.4rem}
 .error{color:#b00020;margin:.25rem 0 0}
 .fixed{margin:.5rem 0 0;color:#555}
 fieldset{margin-top:1rem}
@@ -238,6 +263,31 @@ constexpr void append_station_section(
                        "sta_password", "Password", "password",
                        R"(minlength="8" maxlength="63")",
                        view(station.password), /*reveal=*/true);
+    out += "</fieldset>\n";
+
+    const auto& addressing = data.addressing_;
+    out += R"html(<fieldset>
+<legend>Addressing</legend>
+<p>Both toggles off means no Wi-Fi station. A static address must be reserved for this device or excluded from the router's DHCP pool; falling back to DHCP can change the sensor's source IP address.</p>
+)html";
+    append_toggle_field(out, errors, ConfigurationField::kStaticIpEnabled,
+                        "static_enabled", "Use a static IP address",
+                        addressing.static_ip_enabled_);
+    append_toggle_field(out, errors, ConfigurationField::kDhcpEnabled,
+                        "dhcp_enabled", "Enable DHCP",
+                        addressing.dhcp_enabled_);
+    append_input_field(out, errors, ConfigurationField::kStaticIp, "static_ip",
+                       "Static IP", "text", R"(maxlength="15")",
+                       view(addressing.static_ip_));
+    append_input_field(out, errors, ConfigurationField::kStaticGateway,
+                       "static_gateway", "Gateway", "text", R"(maxlength="15")",
+                       view(addressing.static_gateway_));
+    append_input_field(out, errors, ConfigurationField::kStaticNetmask,
+                       "static_netmask", "Netmask", "text", R"(maxlength="15")",
+                       view(addressing.static_netmask_));
+    append_input_field(out, errors, ConfigurationField::kStaticDns,
+                       "static_dns", "DNS server", "text", R"(maxlength="15")",
+                       view(addressing.static_dns_));
     out += "</fieldset>\n";
 }
 
@@ -552,14 +602,15 @@ constexpr std::string_view kScript = R"js((function () {
     for (var i = 0; i < form.elements.length; ++i) {
       var field = form.elements[i];
       if (!field.name) { continue; }
-      var initial = field.type === 'checkbox' ? field.defaultChecked
-                                               : field.defaultValue;
-      var current = field.type === 'checkbox' ? field.checked : field.value;
+      var isCheckbox = field.type === 'checkbox';
+      var initial = isCheckbox ? field.defaultChecked : field.defaultValue;
+      var current = isCheckbox ? field.checked : field.value;
       if (current === initial) { continue; }
       var hidden = document.createElement('input');
       hidden.type = 'hidden';
       hidden.name = field.name;
-      hidden.value = field.value;
+      hidden.value = isCheckbox ? (field.checked ? 'true' : 'false')
+                                : field.value;
       changedForm.appendChild(hidden);
       changed += 1;
     }

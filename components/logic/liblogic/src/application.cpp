@@ -48,8 +48,9 @@ bool reset_button_pressed(Board& board) noexcept
 
 }  // namespace
 
-Application::Application(Board& board) noexcept
+Application::Application(Board& board, RtcDataStore& rtc_data_store) noexcept
     : board_(board),
+      rtc_data_store_(rtc_data_store),
       uploader_(UploadAttempt{*this}, task_delay_),
       led_task_(board)
 {
@@ -136,10 +137,21 @@ void Application::initialize_state() noexcept
         logic::reboot();
     }
     // Try to have the station connect, failure is acceptable since the remote
-    // device might not be available.
-    if (configuration_data_.wifi_.station_.ssid_presence() ==
-        espidfcpp::SsidPresence::present) {
-        error = wifi_radio_.start_station(configuration_data_.wifi_.station_);
+    // device might not be available. An empty SSID or both addressing toggles
+    // off means no station.
+    ConnectionSettings const settings{
+        .static_ip_enabled = configuration_data_.addressing_.static_ip_enabled_,
+        .dhcp_enabled = configuration_data_.addressing_.dhcp_enabled_,
+    };
+    ConnectionPolicy configure_policy{
+        settings,
+        configuration_data_.wifi_.station_.ssid_presence() ==
+            espidfcpp::SsidPresence::present,
+        rtc_data_store_.load().has_value(),
+    };
+    if (configure_policy.station_enabled()) {
+        error = wifi_radio_.start_station(
+            make_station_config(configure_policy.attempt()));
         if (error == ESP_OK) {
             ESP_LOGI(kTag, "Wifi station started %s",
                      configuration_data_.wifi_.station_.ssid.c_str());
@@ -269,21 +281,103 @@ void Application::initialize_state() noexcept
     }
 }
 
-void Application::start_station() noexcept
+espidfcpp::StationConfig Application::make_station_config(
+    StationAttempt const& attempt) noexcept
 {
-    esp_err_t error =
-        wifi_radio_.start_station(configuration_data_.wifi_.station_);
-    if (error != ESP_OK) {
-        char err_buf[64];
-        ESP_LOGE(kTag, "Failed to start station %d %s", error,
-                 esp_err_to_name_r(error, err_buf, sizeof(err_buf)));
-        logic::reboot();
+    espidfcpp::StationConfig config = configuration_data_.wifi_.station_;
+    config.addressing = {};
+    if (attempt.addressing == StationAddressingChoice::kStaticIp) {
+        config.addressing.mode = espidfcpp::AddressingMode::static_ip;
+        config.addressing.ip = configuration_data_.addressing_.static_ip_;
+        config.addressing.gateway =
+            configuration_data_.addressing_.static_gateway_;
+        config.addressing.netmask =
+            configuration_data_.addressing_.static_netmask_;
+        config.addressing.dns = configuration_data_.addressing_.static_dns_;
     }
-    error = wifi_radio_.wait_until_station_ready();
-    ESP_ERROR_CHECK(error);
+
+    config.cached_ap = {};
+    if (attempt.scan == StationScan::kCachedAp) {
+        const std::optional<RtcData> cached = rtc_data_store_.load();
+        if (cached.has_value()) {
+            config.cached_ap.bssid = cached->bssid;
+            config.cached_ap.channel = cached->channel;
+            config.cached_ap.valid = true;
+        }
+    }
+    return config;
 }
 
-void Application::update_system_time() noexcept
+bool Application::station_ap_not_found(esp_err_t error) const noexcept
+{
+    return error == ESP_ERR_TIMEOUT && wifi_radio_.station_ap_not_found();
+}
+
+void Application::learn_connected_ap() noexcept
+{
+    std::optional<espidfcpp::CachedAp> const connected =
+        wifi_radio_.connected_ap_info();
+    if (!connected.has_value() || !connected->valid) {
+        ESP_LOGW(kTag, "Station connected but AP info is unavailable");
+        return;
+    }
+    std::optional<RtcData> const updated =
+        learned_ap_update(rtc_data_store_.load(), connected);
+    if (!updated.has_value()) {
+        ESP_LOGW(kTag, "Cached AP update produced no data");
+        return;
+    }
+    rtc_data_store_.store(updated);
+    ESP_LOGI(kTag, "Cached AP learned on channel %u", updated->channel);
+}
+
+bool Application::start_station(ConnectionPolicy& policy) noexcept
+{
+    if (!policy.station_enabled()) {
+        ESP_LOGW(kTag, "Wi-Fi station disabled by SSID or addressing toggles");
+        return false;
+    }
+
+    for (;;) {
+        StationAttempt const attempt = policy.attempt();
+        espidfcpp::StationConfig const config = make_station_config(attempt);
+        ESP_LOGI(
+            kTag, "Starting station (%s, %s)",
+            attempt.addressing == StationAddressingChoice::kStaticIp
+                ? "static IP"
+                : "DHCP",
+            attempt.scan == StationScan::kCachedAp ? "cached AP" : "full scan");
+        esp_err_t error = wifi_radio_.start_station(config);
+        if (error == ESP_OK) {
+            error = wifi_radio_.wait_until_station_ready();
+        }
+        if (error == ESP_OK) {
+            learn_connected_ap();
+            return true;
+        }
+
+        char err_buf[64];
+        ESP_LOGE(kTag, "Station attempt failed %d %s", error,
+                 esp_err_to_name_r(error, err_buf, sizeof(err_buf)));
+        ConnectionFailure const failure =
+            station_ap_not_found(error) ? ConnectionFailure::kApNotFound
+                                        : ConnectionFailure::kConnectivity;
+        ConnectionAction const action = policy.station_failed(failure);
+        if (action == ConnectionAction::kRetryFullScan) {
+            ESP_LOGW(kTag, "AP not found with cached AP; retrying full scan");
+            continue;
+        }
+        if (action == ConnectionAction::kRetryWithDhcp) {
+            ESP_LOGW(kTag,
+                     "Static addressing failed; falling back to DHCP and "
+                     "retrying the station");
+            continue;
+        }
+        return false;
+    }
+}
+
+Application::SystemTimeResult Application::update_system_time() noexcept
 {
     espidfcpp::NtpClient ntp;
 
@@ -291,11 +385,12 @@ void Application::update_system_time() noexcept
     auto const result = ntp.sync(ntp_host.c_str());
     if (!result.has_value()) {
         auto const error = result.error();
-        ESP_LOGE(kTag, "NTP sync failed: %s", ntp_host.c_str());
-        ESP_ERROR_CHECK(error);
-        std::unreachable();
+        ESP_LOGE(kTag, "NTP sync failed: %s (%s)", ntp_host.c_str(),
+                 esp_err_to_name(error));
+        return SystemTimeResult::FAIL;
     }
     ESP_LOGI(kTag, "NTP sync: %s", ntp_host.data());
+    return SystemTimeResult::SUCCESS;
 }
 
 [[nodiscard]] Application::PostMeasurementsResult
@@ -329,9 +424,11 @@ Application::try_post_measurements(Payload const& payload) noexcept
     return PostMeasurementsResult::SUCCESS;
 }
 
-void Application::post_measurements(SensorsSample const& sample) noexcept
+Application::PostMeasurementsResult Application::post_measurements(
+    SensorsSample const& sample) noexcept
 {
-    (void)uploader_.post(sample);
+    return uploader_.post(sample) ? PostMeasurementsResult::SUCCESS
+                                  : PostMeasurementsResult::FAIL;
 }
 
 [[noreturn]] void Application::run_state() noexcept
@@ -339,8 +436,36 @@ void Application::post_measurements(SensorsSample const& sample) noexcept
     ESP_LOGI(kTag, "run_state");
     led_task_.set_state(LedState::kRun);
 
-    start_station();
-    update_system_time();
+    ConnectionSettings const settings{
+        .static_ip_enabled = configuration_data_.addressing_.static_ip_enabled_,
+        .dhcp_enabled = configuration_data_.addressing_.dhcp_enabled_,
+    };
+    ConnectionPolicy policy{
+        settings,
+        configuration_data_.wifi_.station_.ssid_presence() ==
+            espidfcpp::SsidPresence::present,
+        rtc_data_store_.load().has_value(),
+    };
+    if (!start_station(policy)) {
+        ESP_LOGE(kTag, "Station could not connect; rebooting");
+        logic::reboot();
+    }
+    if (update_system_time() == SystemTimeResult::FAIL) {
+        if (policy.operation_failed() ==
+            OperationFailureAction::kReconnectWithDhcp) {
+            ESP_LOGW(kTag,
+                     "NTP failed with static addressing; falling back to DHCP "
+                     "and retrying NTP");
+            if (!start_station(policy) ||
+                update_system_time() == SystemTimeResult::FAIL) {
+                ESP_LOGE(kTag, "NTP failed after DHCP fallback; rebooting");
+                logic::reboot();
+            }
+        } else {
+            ESP_LOGE(kTag, "NTP failed; rebooting");
+            logic::reboot();
+        }
+    }
 
     // Get the measurements
     SensorsSample sensors_sample;
@@ -354,7 +479,25 @@ void Application::post_measurements(SensorsSample const& sample) noexcept
     }
     sensors_sample.chip_temperature_ = maybe_temperature.value();
 
-    post_measurements(sensors_sample);
+    if (post_measurements(sensors_sample) == PostMeasurementsResult::FAIL) {
+        if (policy.operation_failed() ==
+            OperationFailureAction::kReconnectWithDhcp) {
+            ESP_LOGW(kTag,
+                     "POST failed with static addressing; falling back to "
+                     "DHCP and retrying POST: %s",
+                     kDuplicatePostWarning);
+            if (!start_station(policy) || post_measurements(sensors_sample) ==
+                                              PostMeasurementsResult::FAIL) {
+                ESP_LOGE(kTag,
+                         "Measurement POST failed after DHCP fallback; "
+                         "rebooting");
+                logic::reboot();
+            }
+        } else {
+            ESP_LOGE(kTag, "Measurement POST failed; rebooting");
+            logic::reboot();
+        }
+    }
 
     espidfcpp::deep_sleep(std::chrono::seconds{3600});
     std::unreachable();

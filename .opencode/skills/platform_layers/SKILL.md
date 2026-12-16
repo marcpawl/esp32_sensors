@@ -147,7 +147,7 @@ test projects need an entry there so their place stays pinned.
 |---|---|
 | `libutility` | none |
 | `hal_stub` | none (ESP-IDF only) |
-| `hal_hwsim` | `hal_stub` for the mirrored WiFi headers |
+| `hal_hwsim` | `hal_stub` for the mirrored WiFi headers, `libutility` for fixed strings |
 | `hwconfig` | `hal_stub` on `linux`; ESP-IDF `esp_driver_gpio` on chip |
 | `libespidfcpp` | `libutility`, `hwconfig`; ESP-IDF `esp_http_server` only; `hal_stub` or `hal_hwsim` on `linux` for the GPIO/TSens/SNTP/WiFi mocks |
 | `liblogic` | `libespidfcpp`, `libutility`, `hwconfig`, `sml`; privately `hal_stub` on `linux` for the GPIO mock |

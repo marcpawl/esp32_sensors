@@ -20,6 +20,7 @@
 #include <cassert>
 #include <chrono>
 #include <cstring>
+#include <string_view>
 
 #include "espidfcpp/task.hpp"
 
@@ -71,6 +72,66 @@ constexpr std::uint8_t kApAddressLastOctet = 1;
     return esp_netif_dhcps_start(netif);
 }
 
+[[nodiscard]] constexpr esp_ip4_addr_t make_ipv4(
+    Ipv4Octets const& octets) noexcept
+{
+    esp_ip4_addr_t address{};
+    address.addr = ESP_IP4TOADDR(octets[0], octets[1], octets[2], octets[3]);
+    return address;
+}
+
+// Applies the station's addressing choice to its netif before the driver
+// connects. Static addressing stops the DHCP client and installs the address
+// and DNS server; DHCP (re)starts the client and leaves any static address
+// alone. An invalid dotted quad is rejected before touching the netif.
+[[nodiscard]] esp_err_t apply_station_addressing(
+    esp_netif_t* netif, StationAddressing const& addressing) noexcept
+{
+    if (netif == nullptr) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (addressing.mode == AddressingMode::static_ip) {
+        auto const view = [](Ipv4AddressText const& text) noexcept {
+            return std::string_view{text.data(), text.size()};
+        };
+        std::optional<Ipv4Octets> const ip =
+            parse_ipv4_address(view(addressing.ip));
+        std::optional<Ipv4Octets> const gateway =
+            parse_ipv4_address(view(addressing.gateway));
+        std::optional<Ipv4Octets> const netmask =
+            parse_ipv4_address(view(addressing.netmask));
+        std::optional<Ipv4Octets> const dns =
+            parse_ipv4_address(view(addressing.dns));
+        if (!ip.has_value() || !gateway.has_value() || !netmask.has_value() ||
+            !dns.has_value()) {
+            return ESP_ERR_INVALID_ARG;
+        }
+
+        esp_err_t err = esp_netif_dhcpc_stop(netif);
+        if (err != ESP_OK && err != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STOPPED) {
+            return err;
+        }
+        esp_netif_ip_info_t ip_info{};
+        ip_info.ip = make_ipv4(*ip);
+        ip_info.gw = make_ipv4(*gateway);
+        ip_info.netmask = make_ipv4(*netmask);
+        err = esp_netif_set_ip_info(netif, &ip_info);
+        if (err != ESP_OK) {
+            return err;
+        }
+        esp_netif_dns_info_t dns_info{};
+        dns_info.ip.type = ESP_IPADDR_TYPE_V4;
+        dns_info.ip.u_addr.ip4 = make_ipv4(*dns);
+        return esp_netif_set_dns_info(netif, ESP_NETIF_DNS_MAIN, &dns_info);
+    }
+
+    esp_err_t const err = esp_netif_dhcpc_start(netif);
+    if (err != ESP_OK && err != ESP_ERR_ESP_NETIF_DHCP_ALREADY_STARTED) {
+        return err;
+    }
+    return ESP_OK;
+}
+
 [[nodiscard]] constexpr wifi_auth_mode_t ap_auth_mode(
     AccessPointConfig const& config) noexcept
 {
@@ -105,6 +166,11 @@ void make_station_config(StationConfig const& config,
                  sizeof(out.sta.ssid) - 1);
     std::strncpy(reinterpret_cast<char*>(out.sta.password),
                  config.password.data(), sizeof(out.sta.password) - 1);
+    if (config.cached_ap.valid) {
+        out.sta.bssid_set = 1;
+        std::memcpy(out.sta.bssid, config.cached_ap.bssid.data(), kBssidLength);
+        out.sta.channel = config.cached_ap.channel;
+    }
 }
 
 // Packs the four address octets into one value, so the snapshot can publish
@@ -396,6 +462,29 @@ StationSnapshot WifiRadio::station_snapshot() const noexcept
     return snapshot;
 }
 
+bool WifiRadio::station_ap_not_found() const noexcept
+{
+    StationSnapshot const link = station_snapshot();
+    return link.status == StationStatus::down &&
+           link.disconnect_reason == WIFI_REASON_NO_AP_FOUND;
+}
+
+std::optional<CachedAp> WifiRadio::connected_ap_info() const noexcept
+{
+    if (initialized_ == InterfaceState::inactive) {
+        return std::nullopt;
+    }
+    wifi_ap_record_t record{};
+    if (esp_wifi_sta_get_ap_info(&record) != ESP_OK) {
+        return std::nullopt;
+    }
+    CachedAp info;
+    std::memcpy(info.bssid.data(), record.bssid, kBssidLength);
+    info.channel = record.primary;
+    info.valid = true;
+    return info;
+}
+
 void WifiRadio::handle_wifi_event_for_test(std::int32_t event_id,
                                            std::uint8_t reason) noexcept
 {
@@ -676,8 +765,11 @@ esp_err_t WifiRadio::start_station(StationConfig const& config) noexcept
     // below rolls the flag back as well as returning the error.
     InterfaceState const was_enabled = station_enabled_;
     station_enabled_ = InterfaceState::active;
-    esp_err_t err = apply_interfaces(std::nullopt, config,
-                                     ap_enabled_ == InterfaceState::active);
+    esp_err_t err = apply_station_addressing(station_netif_, config.addressing);
+    if (err == ESP_OK) {
+        err = apply_interfaces(std::nullopt, config,
+                               ap_enabled_ == InterfaceState::active);
+    }
     if (err != ESP_OK) {
         station_enabled_ = was_enabled;
         return err;
@@ -734,10 +826,15 @@ esp_err_t WifiRadio::reconfigure_station(StationConfig const& config) noexcept
 
     // The driver is already running in APSTA, so only the station config and
     // its connection change; the AP is left untouched.
+    esp_err_t err = apply_station_addressing(station_netif_, config.addressing);
+    if (err != ESP_OK) {
+        ESP_LOGE(kTag, "station addressing failed: %s", esp_err_to_name(err));
+        return err;
+    }
     clear_station_retry();
     wifi_config_t wifi_config;
     make_station_config(config, wifi_config);
-    esp_err_t err = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
+    err = esp_wifi_set_config(WIFI_IF_STA, &wifi_config);
     if (err != ESP_OK) {
         ESP_LOGE(kTag, "station config failed: %s", esp_err_to_name(err));
         return err;

@@ -78,8 +78,10 @@ configuration_field_from_name(std::string_view name) noexcept;
 namespace detail {
 
 inline constexpr std::string_view kFieldNames[kConfigurationFieldCount] = {
-    "ap_ssid",      "ap_password", "ap_channel", "ap_visibility", "sta_ssid",
-    "sta_password", "ntp_host",    "dest_url",   "sensor_names",
+    "ap_ssid",   "ap_password",    "ap_channel",     "ap_visibility",
+    "sta_ssid",  "sta_password",   "static_enabled", "dhcp_enabled",
+    "static_ip", "static_gateway", "static_netmask", "static_dns",
+    "ntp_host",  "dest_url",       "sensor_names",
 };
 
 }  // namespace detail

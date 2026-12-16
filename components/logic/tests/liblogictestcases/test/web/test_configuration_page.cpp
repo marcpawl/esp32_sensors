@@ -225,6 +225,67 @@ TEST_CASE("configuration page: the destination row explains each outcome",
     TEST_ASSERT_TRUE(js.find("'success - HTTP '") != std::string_view::npos);
 }
 
+TEST_CASE("configuration page: addressing toggles and fields are rendered",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    data.addressing_.static_ip_enabled_ = true;
+    data.addressing_.dhcp_enabled_ = false;
+    data.addressing_.static_ip_ = "192.168.1.50";
+    data.addressing_.static_gateway_ = "192.168.1.1";
+    data.addressing_.static_netmask_ = "255.255.255.0";
+    data.addressing_.static_dns_ = "8.8.8.8";
+    Page page;
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, 1U, page);
+
+    TEST_ASSERT_TRUE(contains(page, R"(name="static_enabled")"));
+    TEST_ASSERT_TRUE(contains(page, R"(type="checkbox" value="true" checked)"));
+    TEST_ASSERT_TRUE(contains(page, R"(name="dhcp_enabled")"));
+    TEST_ASSERT_TRUE(contains(page, R"(name="static_ip")"));
+    TEST_ASSERT_TRUE(contains(page, R"(value="192.168.1.50")"));
+    TEST_ASSERT_TRUE(contains(page, R"(name="static_gateway")"));
+    TEST_ASSERT_TRUE(contains(page, R"(value="192.168.1.1")"));
+    TEST_ASSERT_TRUE(contains(page, R"(name="static_netmask")"));
+    TEST_ASSERT_TRUE(contains(page, R"(value="255.255.255.0")"));
+    TEST_ASSERT_TRUE(contains(page, R"(name="static_dns")"));
+    TEST_ASSERT_TRUE(contains(page, R"(value="8.8.8.8")"));
+    // The help text names the DHCP-pool requirement and the fallback effect.
+    TEST_ASSERT_TRUE(contains(page, "reserved"));
+    TEST_ASSERT_TRUE(contains(page, "excluded from the router's DHCP pool"));
+    TEST_ASSERT_TRUE(contains(page, "source IP"));
+
+    // Defaults: static unchecked, DHCP checked.
+    Page defaults;
+    render_form(make_data(), ConfigurationErrors{}, Ds18b20Readings{}, 1U,
+                defaults);
+    const auto dhcp_pos = view(defaults).find(R"(name="dhcp_enabled")");
+    TEST_ASSERT_TRUE(dhcp_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(view(defaults).find(" checked", dhcp_pos) <
+                     view(defaults).find('>', dhcp_pos));
+}
+
+TEST_CASE("configuration page: addressing values are HTML-escaped",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    data.addressing_.static_ip_ = R"(a"b<c>&d'e)";
+    Page page;
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, 1U, page);
+    TEST_ASSERT_TRUE(contains(page, "a&quot;b&lt;c&gt;&amp;d&#39;e"));
+    TEST_ASSERT_FALSE(contains(page, R"(a"b<c>&d'e)"));
+}
+
+TEST_CASE("configuration page: the script posts checkbox state",
+          "[configuration_page]")
+{
+    const std::string_view js = script();
+    TEST_ASSERT_TRUE(js.find("field.type === 'checkbox'") !=
+                     std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("field.defaultChecked") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("field.checked") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("'true' : 'false'") != std::string_view::npos);
+}
+
 TEST_CASE("configuration page: the channel limits are rendered",
           "[configuration_page]")
 {

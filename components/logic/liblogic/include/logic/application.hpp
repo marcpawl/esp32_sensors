@@ -25,10 +25,12 @@
 #include "espidfcpp/wifi.hpp"
 #include "logic/board.hpp"
 #include "logic/configuration_data.hpp"
+#include "logic/connection_policy.hpp"
 #include "logic/led_task.hpp"
 #include "logic/measurement_uploader.hpp"
 #include "logic/mode.hpp"
 #include "logic/payload.hpp"
+#include "logic/rtc_data.hpp"
 #include "logic/web/configuration_page.hpp"
 
 namespace thermo::logic {
@@ -41,7 +43,7 @@ class Application {
     constexpr static char const* const kTag = "Application";
 
   public:
-    explicit Application(Board& board) noexcept;
+    explicit Application(Board& board, RtcDataStore& rtc_data_store) noexcept;
     Application(Application const&) = delete;
     Application(Application&&) = delete;
     ~Application() = default;
@@ -64,11 +66,23 @@ class Application {
     [[noreturn]] void run_state() noexcept;
     [[noreturn]] void off_state() noexcept;
 
-    /** Connect the radio as a station. */
-    void start_station() noexcept;
+    /** Build the station config for one policy attempt from stored settings. */
+    [[nodiscard]] espidfcpp::StationConfig make_station_config(
+        StationAttempt const& attempt) noexcept;
+
+    /** Connect the radio as a station, applying the policy's fallbacks. */
+    [[nodiscard]] bool start_station(ConnectionPolicy& policy) noexcept;
+
+    /** Cache the AP info reported after a successful association. */
+    void learn_connected_ap() noexcept;
+
+    /** True when the last station wait failed because no AP was found. */
+    [[nodiscard]] bool station_ap_not_found(esp_err_t error) const noexcept;
+
+    enum class SystemTimeResult : std::uint8_t { FAIL = 0, SUCCESS };
 
     /** Update the system time using NTP. */
-    void update_system_time() noexcept;
+    [[nodiscard]] SystemTimeResult update_system_time() noexcept;
 
     enum class PostMeasurementsResult : std::uint8_t { FAIL = 0, SUCCESS };
 
@@ -98,9 +112,11 @@ class Application {
     // Send the measurements payload to the spreadsheet.
     // Retry on failures, but tolerate retries never succeeding loosing the
     // data sample.
-    void post_measurements(SensorsSample const& sample) noexcept;
+    [[nodiscard]] PostMeasurementsResult post_measurements(
+        SensorsSample const& sample) noexcept;
 
     Board& board_;
+    RtcDataStore& rtc_data_store_;
     Mode mode_{Mode::kInvalid};
     ConfigurationData configuration_data_;
     espidfcpp::ChipTemperature chip_temperature_;

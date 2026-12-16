@@ -71,6 +71,13 @@ bool same_config(ConfigurationData const& lhs, ConfigurationData const& rhs)
            a.channel == b.channel && a.max_connections == b.max_connections &&
            a.visibility == b.visibility && s.ssid == t.ssid &&
            s.password == t.password &&
+           lhs.addressing_.static_ip_enabled_ ==
+               rhs.addressing_.static_ip_enabled_ &&
+           lhs.addressing_.dhcp_enabled_ == rhs.addressing_.dhcp_enabled_ &&
+           lhs.addressing_.static_ip_ == rhs.addressing_.static_ip_ &&
+           lhs.addressing_.static_gateway_ == rhs.addressing_.static_gateway_ &&
+           lhs.addressing_.static_netmask_ == rhs.addressing_.static_netmask_ &&
+           lhs.addressing_.static_dns_ == rhs.addressing_.static_dns_ &&
            lhs.connectivity_.ntp_host == rhs.connectivity_.ntp_host &&
            lhs.connectivity_.destination == rhs.connectivity_.destination;
 }
@@ -226,6 +233,90 @@ TEST_CASE(
                            result.candidate.connectivity_.ntp_host.size());
     TEST_ASSERT_EQUAL_UINT(current.connectivity_.destination.capacity(),
                            result.candidate.connectivity_.destination.size());
+}
+
+TEST_CASE("configuration submission: addressing fields round trip",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current(), request_with({{"static_enabled", "true"},
+                                      {"dhcp_enabled", "false"},
+                                      {"static_ip", "192.168.1.50"},
+                                      {"static_gateway", "192.168.1.1"},
+                                      {"static_netmask", "255.255.255.0"},
+                                      {"static_dns", "8.8.8.8"}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_TRUE(result.candidate.addressing_.static_ip_enabled_);
+    TEST_ASSERT_FALSE(result.candidate.addressing_.dhcp_enabled_);
+    TEST_ASSERT_EQUAL_STRING("192.168.1.50",
+                             result.candidate.addressing_.static_ip_.c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "192.168.1.1", result.candidate.addressing_.static_gateway_.c_str());
+    TEST_ASSERT_EQUAL_STRING(
+        "255.255.255.0", result.candidate.addressing_.static_netmask_.c_str());
+    TEST_ASSERT_EQUAL_STRING("8.8.8.8",
+                             result.candidate.addressing_.static_dns_.c_str());
+    TEST_ASSERT_TRUE(has_changed(result, ConfigurationField::kStaticIpEnabled));
+    TEST_ASSERT_TRUE(has_changed(result, ConfigurationField::kDhcpEnabled));
+    TEST_ASSERT_TRUE(has_changed(result, ConfigurationField::kStaticIp));
+    TEST_ASSERT_TRUE(has_changed(result, ConfigurationField::kStaticGateway));
+    TEST_ASSERT_TRUE(has_changed(result, ConfigurationField::kStaticNetmask));
+    TEST_ASSERT_TRUE(has_changed(result, ConfigurationField::kStaticDns));
+}
+
+TEST_CASE("configuration submission: both toggles off is accepted",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current(),
+        request_with({{"static_enabled", "false"}, {"dhcp_enabled", "false"}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_FALSE(result.candidate.addressing_.static_ip_enabled_);
+    TEST_ASSERT_FALSE(result.candidate.addressing_.dhcp_enabled_);
+}
+
+TEST_CASE("configuration submission: a non-boolean toggle is rejected",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current(), request_with({{"static_enabled", "on"}}));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kStaticIpEnabled));
+}
+
+TEST_CASE("configuration submission: static requires valid addresses when on",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current(), request_with({{"static_enabled", "true"},
+                                      {"static_ip", "192.168.1.50"}}));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kStaticGateway));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kStaticNetmask));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kStaticDns));
+    TEST_ASSERT_FALSE(has_error(result, ConfigurationField::kStaticIp));
+}
+
+TEST_CASE("configuration submission: invalid octets are rejected",
+          "[configuration_submission]")
+{
+    const auto result = apply_submission(
+        make_current(), request_with({{"static_enabled", "true"},
+                                      {"static_ip", "192.168.01.50"},
+                                      {"static_gateway", "192.168.1.1"},
+                                      {"static_netmask", "255.255.255.0"},
+                                      {"static_dns", "8.8.8.8"}}));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kStaticIp));
+}
+
+TEST_CASE("configuration submission: stale static values do not block DHCP",
+          "[configuration_submission]")
+{
+    auto current = make_current();
+    current.addressing_.static_ip_enabled_ = false;
+    current.addressing_.dhcp_enabled_ = true;
+    current.addressing_.static_ip_ = "stale";
+    const auto result =
+        apply_submission(current, request_with({{"sta_ssid", "HomeWiFi"}}));
+    TEST_ASSERT_TRUE(result.ok());
 }
 
 TEST_CASE("configuration submission: a non-Sheets destination is rejected",

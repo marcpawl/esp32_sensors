@@ -156,6 +156,15 @@ class WifiRadio {
     // disconnect reason. Safe to call from any task.
     [[nodiscard]] StationSnapshot station_snapshot() const noexcept;
 
+    // True when the station is down because its last association attempt
+    // reported `WIFI_REASON_NO_AP_FOUND`.
+    [[nodiscard]] bool station_ap_not_found() const noexcept;
+
+    // The BSSID and channel of the access point the station is associated
+    // with, for caching a faster reconnect. Returns `std::nullopt` when the
+    // station is not associated or the radio was never initialized.
+    [[nodiscard]] std::optional<CachedAp> connected_ap_info() const noexcept;
+
     // Are we currently connected and acting as a station?
     [[nodiscard]] constexpr bool is_station_active_() const noexcept
     {
