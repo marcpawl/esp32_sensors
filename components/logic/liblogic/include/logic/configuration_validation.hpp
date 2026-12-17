@@ -53,6 +53,8 @@ inline constexpr std::string_view kNtpHostMessage =
     "NTP host must be 1-64 characters without spaces or ':'";
 inline constexpr std::string_view kDestinationMessage =
     "Destination must be a Google Apps Script /exec URL";
+inline constexpr std::string_view kPollIntervalMessage =
+    "Polling interval must be one of the allowed choices";
 inline constexpr std::string_view kSensorNameMessage =
     "Sensor names must be printable ASCII, at most 32 characters";
 inline constexpr std::string_view kSensorNameDuplicateMessage =
@@ -284,6 +286,10 @@ constexpr void add_error(ConfigurationErrors& errors, ConfigurationField field,
     if (!detail::valid_destination(detail::text_of(connectivity.destination))) {
         detail::add_error(result.errors, ConfigurationField::kDestination,
                           kDestinationMessage);
+    }
+    if (!is_valid_poll_interval(connectivity.poll_interval_seconds)) {
+        detail::add_error(result.errors, ConfigurationField::kPollInterval,
+                          kPollIntervalMessage);
     }
 
     // Sensor names are user-visible payload keys, so they must survive JSON and

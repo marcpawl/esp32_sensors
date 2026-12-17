@@ -64,6 +64,7 @@ constexpr char kStaticNetmaskKey[] = "static_mask";
 constexpr char kStaticDnsKey[] = "static_dns";
 constexpr char kNtpHostKey[] = "ntp_host";
 constexpr char kDestinationKey[] = "dest_url";
+constexpr char kPollIntervalKey[] = "interval_s";
 constexpr char kDefaultApSsid[] = "thermo";
 constexpr char kDefaultApPassword[] = "thermo12";
 
@@ -117,6 +118,8 @@ TEST_CASE("configuration data: an empty namespace reads the factory defaults",
                              data.connectivity_.ntp_host.c_str());
     TEST_ASSERT_EQUAL_STRING(thermo::logic::kDefaultDestination,
                              data.connectivity_.destination.c_str());
+    TEST_ASSERT_EQUAL_UINT32(thermo::logic::kDefaultPollIntervalSeconds,
+                             data.connectivity_.poll_interval_seconds);
 
     // The read must leave the namespace present and openable in Read mode.
     Nvs<NvsMode::Read> verify{kNamespace};
@@ -148,6 +151,8 @@ TEST_CASE("configuration data: an empty namespace reads the factory defaults",
                              verify.read<64>(kNtpHostKey, "fallback").c_str());
     TEST_ASSERT_EQUAL_STRING(
         "fallback", verify.read<1024>(kDestinationKey, "fallback").c_str());
+    TEST_ASSERT_EQUAL_UINT32(
+        99, verify.read<std::uint32_t>(kPollIntervalKey, std::uint32_t{99}));
 }
 
 // --- Writing ----------------------------------------------------------------
@@ -388,6 +393,65 @@ TEST_CASE("configuration data: connectivity targets use their NVS keys",
                              read_back.connectivity_.ntp_host.c_str());
     TEST_ASSERT_EQUAL_STRING("https://seed.example/upload",
                              read_back.connectivity_.destination.c_str());
+}
+
+TEST_CASE("configuration data: polling interval uses its NVS key",
+          "[configuration]")
+{
+    erase_configuration_keys();
+
+    ConfigurationData written;
+    written.connectivity_.poll_interval_seconds = 14400;
+    write_configuration_data(written);
+
+    {
+        Nvs<NvsMode::Read> verify{kNamespace};
+        TEST_ASSERT_EQUAL_UINT32(
+            14400,
+            verify.read<std::uint32_t>(kPollIntervalKey, std::uint32_t{99}));
+    }
+
+    // Seed an invalid value directly: the reader must fall back to the
+    // default instead of surfacing a configuration the server would reject.
+    {
+        Nvs<NvsMode::ReadWrite> seed{kNamespace};
+        seed.write(kPollIntervalKey, std::uint32_t{123});
+    }
+    const auto invalid = read_configuration_data();
+    TEST_ASSERT_EQUAL_UINT32(thermo::logic::kDefaultPollIntervalSeconds,
+                             invalid.connectivity_.poll_interval_seconds);
+
+    {
+        Nvs<NvsMode::ReadWrite> seed{kNamespace};
+        seed.write(kPollIntervalKey, std::uint32_t{21600});
+    }
+    const auto valid = read_configuration_data();
+    TEST_ASSERT_EQUAL_UINT32(21600, valid.connectivity_.poll_interval_seconds);
+}
+
+TEST_CASE(
+    "configuration data: a partial polling interval write changes only "
+    "interval_s",
+    "[configuration]")
+{
+    erase_configuration_keys();
+
+    ConfigurationData first;
+    write_configuration_data(first);
+
+    ConfigurationData second = first;
+    second.connectivity_.poll_interval_seconds = 7200;
+    second.connectivity_.ntp_host = "other.example";
+
+    ConfigurationFields fields;
+    fields.push_back(ConfigurationField::kPollInterval);
+    write_configuration_fields(second, fields);
+
+    const auto read_back = read_configuration_data();
+    TEST_ASSERT_EQUAL_UINT32(7200,
+                             read_back.connectivity_.poll_interval_seconds);
+    TEST_ASSERT_EQUAL_STRING(thermo::logic::kDefaultNtpHost,
+                             read_back.connectivity_.ntp_host.c_str());
 }
 
 TEST_CASE("configuration data: addressing settings use their NVS keys",

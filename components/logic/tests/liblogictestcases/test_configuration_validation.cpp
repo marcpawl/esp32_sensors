@@ -419,6 +419,23 @@ TEST_CASE("configuration validation: the destination is a Sheets /exec URL",
     }
 }
 
+TEST_CASE("configuration validation: polling interval choices are enforced",
+          "[configuration_validation]")
+{
+    for (const auto& choice : thermo::logic::kPollIntervalChoices) {
+        auto data = make_valid();
+        data.connectivity_.poll_interval_seconds = choice.seconds;
+        TEST_ASSERT_TRUE(validate_configuration(data).ok());
+    }
+
+    for (const std::uint32_t rejected : {0U, 599U, 601U, 86401U}) {
+        auto data = make_valid();
+        data.connectivity_.poll_interval_seconds = rejected;
+        TEST_ASSERT_TRUE(has_error(validate_configuration(data),
+                                   ConfigurationField::kPollInterval));
+    }
+}
+
 // --- Multiple failures -------------------------------------------------------
 
 TEST_CASE("configuration validation: every bad field is reported",
