@@ -140,7 +140,7 @@ one at a time.
   stays on through Configure/Run, and is turned off immediately before
   `deep_sleep()`.
 
-- [ ] **Bucket 4 — Wokwi wiring**
+- [x] **Bucket 4 — Wokwi wiring**
 
   - In `wokwi/diagram.json`, move the sensor VCC supply connection from
     `esp:3V3.1` to `esp:5` (GPIO 5). Keep the shared sensor-to-sensor VCC
