@@ -157,7 +157,7 @@ one at a time.
   **Done when:** `python3 -m json.tool wokwi/diagram.json >/dev/null`
   succeeds and `wokwi/Wokwi.md` matches the diagram and firmware behaviour.
 
-- [ ] **Bucket 5 — Quality gates**
+- [x] **Bucket 5 — Quality gates**
 
   - Run the repository quality gates through `./scripts/dev.py` per the
     `quality_checks` skill (formatting, host suites, firmware build) and
