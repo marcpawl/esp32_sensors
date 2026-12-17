@@ -32,7 +32,7 @@ than tied permanently to VDD.
 Follow `.opencode/skills/plan_execution/SKILL.md` to implement these buckets
 one at a time.
 
-- [ ] **Bucket 1 — `PowerGpio` and `SoftPowerGpio` wrappers and tests**
+- [x] **Bucket 1 — `PowerGpio` and `SoftPowerGpio` wrappers and tests**
 
   - Add `components/espidfcpp/libespidfcpp/include/espidfcpp/power_gpio.hpp`
     with:

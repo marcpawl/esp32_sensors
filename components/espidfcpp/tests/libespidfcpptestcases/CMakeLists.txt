@@ -25,6 +25,7 @@ set(test_srcs
     "src/test_mutex.cpp"
     "src/test_nvs.cpp"
     "src/test_one_message_queue.cpp"
+    "src/test_power_gpio.cpp"
     "src/test_ring_buffer.cpp"
     "src/test_switch.cpp"
     "src/test_task.cpp"
