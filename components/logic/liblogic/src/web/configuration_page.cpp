@@ -322,6 +322,36 @@ constexpr void append_connectivity_section(
     out += "</fieldset>\n";
 }
 
+constexpr void append_polling_section(
+    Page& out, ConfigurationData const& data,
+    ConfigurationErrors const& errors) noexcept
+{
+    const std::uint32_t current = data.connectivity_.poll_interval_seconds;
+    const std::uint32_t selected =
+        is_valid_poll_interval(current) ? current : kDefaultPollIntervalSeconds;
+
+    out += R"html(<fieldset>
+<legend>Polling</legend>
+<label for="interval_s">Polling interval</label>
+<select id="interval_s" name="interval_s">
+)html";
+    for (const PollIntervalChoice& choice : kPollIntervalChoices) {
+        out += R"html(<option value=")html";
+        utility::append_uint(out, choice.seconds);
+        out += '"';
+        if (choice.seconds == selected) {
+            out += " selected";
+        }
+        out += '>';
+        append_text(out, choice.label);
+        out += "</option>\n";
+    }
+    out += R"html(</select>
+)html";
+    append_field_error(out, errors, ConfigurationField::kPollInterval);
+    out += "</fieldset>\n";
+}
+
 // Why a detected sensor gave no temperature, as displayed status
 // text. The leading glyph is part of every status text, so the
 // meaning never depends on colour alone.
@@ -603,7 +633,13 @@ constexpr std::string_view kScript = R"js((function () {
       var field = form.elements[i];
       if (!field.name) { continue; }
       var isCheckbox = field.type === 'checkbox';
+      var isSelect = field.tagName === 'SELECT';
       var initial = isCheckbox ? field.defaultChecked : field.defaultValue;
+      if (isSelect) {
+        var defaultOption = field.querySelector('option[selected]');
+        initial = defaultOption ? defaultOption.value
+                                : field.options[0].value;
+      }
       var current = isCheckbox ? field.checked : field.value;
       if (current === initial) { continue; }
       var hidden = document.createElement('input');
@@ -674,6 +710,7 @@ void render_form(ConfigurationData const& data,
     append_access_point_section(out, data, errors);
     append_station_section(out, data, errors);
     append_connectivity_section(out, data, errors);
+    append_polling_section(out, data, errors);
     append_sensor_name_mappings_section(out, data.sensor_name_mappings_, errors,
                                         readings, render_sequence);
     append_document_end(out);

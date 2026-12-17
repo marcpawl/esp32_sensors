@@ -98,7 +98,7 @@ one at a time.
   - Done when this passes:
     `./scripts/dev.py test-linux components/logic/tests/liblogictestcases`
 
-- [ ] **Bucket 2 — Page choice box and changed-field script**
+- [x] **Bucket 2 — Page choice box and changed-field script**
 
   - In `components/logic/liblogic/src/web/configuration_page.cpp`:
     - Add a polling section renderer and call it from `render_form()` as its

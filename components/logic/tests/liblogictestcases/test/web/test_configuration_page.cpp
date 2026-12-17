@@ -225,6 +225,89 @@ TEST_CASE("configuration page: the destination row explains each outcome",
     TEST_ASSERT_TRUE(js.find("'success - HTTP '") != std::string_view::npos);
 }
 
+TEST_CASE("configuration page: polling interval is a closed choice box",
+          "[configuration_page]")
+{
+    Page page;
+    render_form(make_data(), ConfigurationErrors{}, Ds18b20Readings{}, 1U,
+                page);
+
+    const std::string_view html = view(page);
+    const auto connectivity_pos = html.find("<legend>Connectivity</legend>");
+    const auto polling_pos = html.find("<legend>Polling</legend>");
+    const auto sensors_pos = html.find("<legend>Temperature sensors</legend>");
+    TEST_ASSERT_TRUE(connectivity_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(polling_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(sensors_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(connectivity_pos < polling_pos);
+    TEST_ASSERT_TRUE(polling_pos < sensors_pos);
+
+    TEST_ASSERT_TRUE(
+        contains(page, R"(<select id="interval_s" name="interval_s">)"));
+    TEST_ASSERT_FALSE(contains(page, R"(<input id="interval_s")"));
+    for (const auto& choice : thermo::logic::kPollIntervalChoices) {
+        std::string option = R"(<option value=")";
+        option += std::to_string(choice.seconds);
+        option += '"';
+        if (choice.seconds == thermo::logic::kDefaultPollIntervalSeconds) {
+            option += " selected";
+        }
+        option += '>';
+        option += choice.label;
+        option += "</option>";
+        TEST_ASSERT_TRUE(contains(page, option));
+    }
+}
+
+TEST_CASE("configuration page: polling interval selects the configured choice",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    data.connectivity_.poll_interval_seconds = 14400;
+    Page page;
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, 1U, page);
+    TEST_ASSERT_TRUE(
+        contains(page, R"(<option value="14400" selected>4 hours</option>)"));
+    TEST_ASSERT_FALSE(contains(page, R"(<option value="3600" selected>)"));
+}
+
+TEST_CASE(
+    "configuration page: an unmatched polling interval defaults to one "
+    "hour",
+    "[configuration_page]")
+{
+    auto data = make_data();
+    data.connectivity_.poll_interval_seconds = 123;
+    Page page;
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, 1U, page);
+    TEST_ASSERT_TRUE(
+        contains(page, R"(<option value="3600" selected>1 hour</option>)"));
+    TEST_ASSERT_FALSE(contains(page, R"(<option value="123")"));
+}
+
+TEST_CASE("configuration page: a polling interval error is rendered inline",
+          "[configuration_page]")
+{
+    ConfigurationErrors errors;
+    errors.push_back(ConfigurationError{ConfigurationField::kPollInterval,
+                                        thermo::logic::kPollIntervalMessage});
+    Page page;
+    render_form(make_data(), errors, Ds18b20Readings{}, 1U, page);
+    TEST_ASSERT_TRUE(contains(page, R"(class="error" role="alert")"));
+    TEST_ASSERT_TRUE(contains(page, thermo::logic::kPollIntervalMessage));
+}
+
+TEST_CASE("configuration page: the script posts select changes",
+          "[configuration_page]")
+{
+    const std::string_view js = script();
+    TEST_ASSERT_TRUE(js.find("field.tagName === 'SELECT'") !=
+                     std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("option[selected]") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("field.options[0].value") !=
+                     std::string_view::npos);
+}
+
 TEST_CASE("configuration page: addressing toggles and fields are rendered",
           "[configuration_page]")
 {
