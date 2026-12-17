@@ -79,7 +79,9 @@ bool same_config(ConfigurationData const& lhs, ConfigurationData const& rhs)
            lhs.addressing_.static_netmask_ == rhs.addressing_.static_netmask_ &&
            lhs.addressing_.static_dns_ == rhs.addressing_.static_dns_ &&
            lhs.connectivity_.ntp_host == rhs.connectivity_.ntp_host &&
-           lhs.connectivity_.destination == rhs.connectivity_.destination;
+           lhs.connectivity_.destination == rhs.connectivity_.destination &&
+           lhs.connectivity_.poll_interval_seconds ==
+               rhs.connectivity_.poll_interval_seconds;
 }
 
 bool has_error(ConfigurationSubmission const& submission,
@@ -186,6 +188,58 @@ TEST_CASE("configuration submission: the connectivity targets are replaced",
         result.candidate.connectivity_.destination.c_str());
     TEST_ASSERT_EQUAL_STRING(current.wifi_.access_point_.ssid.c_str(),
                              result.candidate.wifi_.access_point_.ssid.c_str());
+}
+
+TEST_CASE("configuration submission: every polling interval choice is accepted",
+          "[configuration_submission]")
+{
+    for (const auto& choice : thermo::logic::kPollIntervalChoices) {
+        const std::string value = std::to_string(choice.seconds);
+        const auto result = apply_submission(
+            make_current(), request_with({{"interval_s", value.c_str()}}));
+        TEST_ASSERT_TRUE(result.ok());
+        TEST_ASSERT_TRUE(
+            has_changed(result, ConfigurationField::kPollInterval));
+        TEST_ASSERT_EQUAL_UINT32(
+            choice.seconds,
+            result.candidate.connectivity_.poll_interval_seconds);
+    }
+}
+
+TEST_CASE(
+    "configuration submission: an absent polling interval keeps its value",
+    "[configuration_submission]")
+{
+    auto current = make_current();
+    current.connectivity_.poll_interval_seconds = 7200;
+    const auto result = apply_submission(
+        current, request_with({{"ntp_host", "pool.example.org"}}));
+    TEST_ASSERT_TRUE(result.ok());
+    TEST_ASSERT_EQUAL_UINT32(
+        7200, result.candidate.connectivity_.poll_interval_seconds);
+    TEST_ASSERT_FALSE(has_changed(result, ConfigurationField::kPollInterval));
+}
+
+TEST_CASE("configuration submission: an invalid polling interval is rejected",
+          "[configuration_submission]")
+{
+    auto current = make_current();
+    current.connectivity_.poll_interval_seconds = 1800;
+    for (char const* const rejected :
+         {"", "abc", "-600", "99999999999999999999", "601"}) {
+        const auto result =
+            apply_submission(current, request_with({{"interval_s", rejected}}));
+        TEST_ASSERT_FALSE(result.ok());
+        TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kPollInterval));
+    }
+
+    for (char const* const unparsed :
+         {"", "abc", "-600", "99999999999999999999"}) {
+        const auto result =
+            apply_submission(current, request_with({{"interval_s", unparsed}}));
+        TEST_ASSERT_EQUAL_UINT32(
+            1800, result.candidate.connectivity_.poll_interval_seconds);
+    }
 }
 
 TEST_CASE(

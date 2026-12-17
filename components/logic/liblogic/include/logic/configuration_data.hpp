@@ -7,6 +7,7 @@
 
 // NOLINTEND
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -36,6 +37,35 @@ inline constexpr char kDefaultNtpHost[] = "time.nrc.ca";
 // test and the config page can recognise.
 inline constexpr char kDefaultDestination[] =
     "https://script.google.com/macros/s/DEPLOYMENT_ID/exec";
+
+struct PollIntervalChoice {
+    std::uint32_t seconds;
+    std::string_view label;
+};
+
+inline constexpr std::array<PollIntervalChoice, 10> kPollIntervalChoices{{
+    {600, "10 minutes"},
+    {900, "15 minutes"},
+    {1200, "20 minutes"},
+    {1800, "30 minutes"},
+    {3600, "1 hour"},
+    {7200, "2 hours"},
+    {14400, "4 hours"},
+    {21600, "6 hours"},
+    {28800, "8 hours"},
+    {86400, "1 day"},
+}};
+
+inline constexpr std::uint32_t kDefaultPollIntervalSeconds = 3600;
+
+[[nodiscard]] constexpr bool is_valid_poll_interval(
+    std::uint32_t seconds) noexcept
+{
+    return std::ranges::any_of(kPollIntervalChoices,
+                               [seconds](PollIntervalChoice const& choice) {
+                                   return choice.seconds == seconds;
+                               });
+}
 
 inline constexpr size_t kSensorNameMaxLength = 32;
 
@@ -121,6 +151,7 @@ struct ConfigurationData {
         utility::static_string<kMaxNtpHostLength> ntp_host{kDefaultNtpHost};
         utility::static_string<kMaxDestinationLength> destination{
             kDefaultDestination};
+        std::uint32_t poll_interval_seconds{kDefaultPollIntervalSeconds};
     } connectivity_;
 
     SensorNameMappings sensor_name_mappings_;
@@ -144,12 +175,13 @@ enum class ConfigurationField : std::uint8_t {
     kStaticDns,
     kNtpHost,
     kDestination,
+    kPollInterval,
     // Marker for the sensor name mappings, which are stored as one NVS blob.
     kSensorNames,
 };
 
 // Number of values in `ConfigurationField`.
-inline constexpr std::size_t kConfigurationFieldCount = 15;
+inline constexpr std::size_t kConfigurationFieldCount = 16;
 
 // A set of fields, at most one entry per field.
 using ConfigurationFields =

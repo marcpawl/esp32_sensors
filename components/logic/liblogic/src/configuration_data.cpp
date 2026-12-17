@@ -38,6 +38,7 @@ constexpr char kStaticNetmask[] = "static_mask";
 constexpr char kStaticDns[] = "static_dns";
 constexpr char kNtpHost[] = "ntp_host";
 constexpr char kDestination[] = "dest_url";
+constexpr char kPollInterval[] = "interval_s";
 constexpr char kSensorNames[] = "sensor_names";
 
 // §5.2 sensor name storage: one blob holding every mapping.
@@ -244,6 +245,15 @@ ConfigurationData read_configuration_data() noexcept
         nvs.read<kMaxNtpHostLength>(kNtpHost, kDefaultNtpHost);
     data.connectivity_.destination =
         nvs.read<kMaxDestinationLength>(kDestination, kDefaultDestination);
+    const std::uint32_t poll_interval =
+        nvs.read<std::uint32_t>(kPollInterval, kDefaultPollIntervalSeconds);
+    if (is_valid_poll_interval(poll_interval)) {
+        data.connectivity_.poll_interval_seconds = poll_interval;
+    } else {
+        ESP_LOGW(kTag, "ignoring invalid %s=%u", kPollInterval,
+                 static_cast<unsigned int>(poll_interval));
+        data.connectivity_.poll_interval_seconds = kDefaultPollIntervalSeconds;
+    }
     return data;
 }
 
@@ -301,6 +311,10 @@ void write_configuration_fields(const ConfigurationData& data,
                 break;
             case ConfigurationField::kDestination:
                 nvs.write(kDestination, data.connectivity_.destination);
+                break;
+            case ConfigurationField::kPollInterval:
+                nvs.write(kPollInterval,
+                          data.connectivity_.poll_interval_seconds);
                 break;
             case ConfigurationField::kSensorNames:
                 nvs.write(kSensorNames,

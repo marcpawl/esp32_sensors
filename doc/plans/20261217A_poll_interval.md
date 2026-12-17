@@ -33,7 +33,7 @@ inline field error and no NVS write, or falls back to `3600` for stored data.
 Follow `.opencode/skills/plan_execution/SKILL.md` to implement these buckets
 one at a time.
 
-- [ ] **Bucket 1 — Data model, validation, NVS, and submission parsing**
+- [x] **Bucket 1 — Data model, validation, NVS, and submission parsing**
 
   - In `components/logic/liblogic/include/logic/configuration_data.hpp`, add
     shared constants so the configuration path cannot drift:

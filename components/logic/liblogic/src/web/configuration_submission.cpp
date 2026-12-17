@@ -111,6 +111,7 @@ constexpr void apply_text(ConfigurationData& candidate,
         case ConfigurationField::kAccessPointVisibility:
         case ConfigurationField::kStaticIpEnabled:
         case ConfigurationField::kDhcpEnabled:
+        case ConfigurationField::kPollInterval:
         case ConfigurationField::kSensorNames:
             // Not plain text inputs: handled by `apply_value` or the sensor
             // name parser, so unreachable here.
@@ -159,6 +160,15 @@ constexpr void apply_value(ConfigurationData& candidate,
                 add_error(errors, field, kVisibilityMessage);
             }
             return;
+        case ConfigurationField::kPollInterval: {
+            const auto interval = espidfcpp::parse_int<std::uint32_t>(value);
+            if (!interval) {
+                add_error(errors, field, kPollIntervalMessage);
+                return;
+            }
+            candidate.connectivity_.poll_interval_seconds = *interval;
+            return;
+        }
         case ConfigurationField::kAccessPointSsid:
         case ConfigurationField::kAccessPointPassword:
         case ConfigurationField::kStationSsid:
