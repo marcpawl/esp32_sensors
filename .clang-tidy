@@ -16,6 +16,7 @@ Checks: >
   ,-bugprone-easily-swappable-parameters
   ,cppcoreguidelines-avoid-goto
   ,cppcoreguidelines-explicit-constructor
+  ,cppcoreguidelines-no-malloc
   ,modernize-use-nullptr
   ,modernize-use-override
   ,modernize-use-using
@@ -36,3 +37,7 @@ CheckOptions:
     value: CamelCase
   - key: readability-identifier-naming.StructCase
     value: CamelCase
+  - key: bugprone-unsafe-functions.ReportDefaultFunctions
+    value: 'false'
+  - key: bugprone-unsafe-functions.CustomFunctions
+    value: '^::std::(vector|basic_string)::.*,,>heap-allocating STL containers are forbidden in firmware'

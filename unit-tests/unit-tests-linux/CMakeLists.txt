@@ -30,6 +30,12 @@ endif()
 
 include($ENV{IDF_PATH}/tools/cmake/project.cmake)
 
+# Force-include the shared Unity failure hook into the unity component and
+# every test-case library; all of them compile Unity headers independently.
+add_compile_options(
+    "$<$<COMPILE_LANGUAGE:C,CXX>:-include${CMAKE_CURRENT_LIST_DIR}/../unity_fail_fast.h>"
+)
+
 # Every grouping directory needs its own entry: ESP-IDF scans a component
 # directory one level deep and does not descend into a grouping directory.
 set(EXTRA_COMPONENT_DIRS
