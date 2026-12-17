@@ -112,7 +112,7 @@ one at a time.
   `./scripts/dev.py build components/simulator/exe/donny` succeeds, and
   `./scripts/dev.py test-linux unit-tests/unit-tests-linux` passes.
 
-- [ ] **Bucket 3 — Application power lifecycle and settling delay**
+- [x] **Bucket 3 — Application power lifecycle and settling delay**
 
   - In `components/logic/liblogic/src/application.cpp`,
     `Application::initialize_state()`:
@@ -168,3 +168,9 @@ one at a time.
   **Done when:** all gates pass.
 
 ## Deviations
+
+- Bucket 3: the starting tree already waited the boot debounce before
+  calling `update_sensor_configuration()`, so the bucket only replaced the
+  power TODO with `board_.power().on()` and added `board_.power().off()`
+  before `deep_sleep()`. No other application ordering changed.
+

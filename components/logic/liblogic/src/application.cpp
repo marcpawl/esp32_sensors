@@ -84,17 +84,15 @@ void Application::update_sensor_configuration()
 
 void Application::initialize_state() noexcept
 {
+    board_.power().on();
     auto before = std::chrono::steady_clock::now();
 
     led_task_.set_state(LedState::kBoot);
-
-    // TODO(AI) -- turn on power for sensors
 
     configuration_data_ = read_configuration_data();
 
     esp_err_t error = chip_temperature_.init();
     ESP_ERROR_CHECK(error);
-
 
     // Initialize the wifi radio after checking the sensor
     // configuration since if we reboot after modifying the
@@ -521,6 +519,7 @@ Application::PostMeasurementsResult Application::post_measurements(
         }
     }
 
+    board_.power().off();
     espidfcpp::deep_sleep(std::chrono::seconds{
         configuration_data_.connectivity_.poll_interval_seconds});
     std::unreachable();
