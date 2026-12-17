@@ -84,13 +84,16 @@ void Application::update_sensor_configuration()
 
 void Application::initialize_state() noexcept
 {
+    // Turn on the sensors power
+    board_.power().on();
+    // Mode switch is wired to VDD.
+
+    // Measuring when all powered items were turned on.
     auto before = std::chrono::steady_clock::now();
 
     led_task_.set_state(LedState::kBoot);
 
     configuration_data_ = read_configuration_data();
-
-    update_sensor_configuration();
 
     esp_err_t error = chip_temperature_.init();
     ESP_ERROR_CHECK(error);
@@ -108,6 +111,10 @@ void Application::initialize_state() noexcept
                 kBootDebounceDelay - duration);
         espidfcpp::vTaskDelay(more_delay);
     }
+
+    // We need to have the sensors powered up, and wait for them
+    // to initialize before we search for them.
+    update_sensor_configuration();
 
     update_mode();
 
@@ -516,6 +523,7 @@ Application::PostMeasurementsResult Application::post_measurements(
         }
     }
 
+    board_.power().off();
     espidfcpp::deep_sleep(std::chrono::seconds{
         configuration_data_.connectivity_.poll_interval_seconds});
     std::unreachable();

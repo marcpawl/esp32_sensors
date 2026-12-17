@@ -20,7 +20,7 @@ upload flow below is still useful when checking a change interactively.
 | RESTORE button | GPIO 15 | Active-high input; internal pull-down |
 | Red LED | GPIO 16 | 220 Ohm series resistor to GND |
 | Green LED | GPIO 17 | 220 Ohm series resistor to GND |
-| DS18B20 sensors | GPIO 4 | Two externally powered sensors with one shared 4.7 kOhm pull-up to 3V3 |
+| DS18B20 sensors | GPIO 4 / GPIO 5 | DQ on GPIO 4 with one shared 4.7 kOhm pull-up to 3V3; VCC powered from GPIO 5 |
 
 The mode switch has three positions:
 
@@ -54,14 +54,18 @@ stretch of wire.
 
 ## 1-Wire sensors
 
-GPIO 4 is the 1-Wire bus. The diagram models two externally powered
-DS18B20s, `sensor_1` and `sensor_2`, each with the same wiring:
+GPIO 4 is the 1-Wire bus. The diagram models two DS18B20s, `sensor_1`
+and `sensor_2`, each with the same wiring:
 
 | Signal | Sensor pin | Board pin | Wire color |
 | --- | --- | --- | --- |
-| Supply | VCC | 3V3.1 | Red |
+| Supply | VCC | GPIO 5 | Red |
 | Ground | GND | GND.1 | Black |
 | Data | DQ | GPIO 4 | Yellow |
+
+GPIO 5 is the switched sensor supply. Firmware drives it high at boot,
+waits for the sensors to settle, and drives it low immediately before
+deep sleep.
 
 A single 4.7 kOhm resistor, `r_onewire`, pulls the shared DQ net up to
 3V3.1; yellow marks the DQ side and red the supply side. Both sensors

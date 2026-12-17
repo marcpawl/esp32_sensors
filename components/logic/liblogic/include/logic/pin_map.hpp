@@ -22,7 +22,8 @@ namespace thermo::logic::pins {
 // §2.4 GPIO assignment.
 constexpr espidfcpp::Gpio kWireBus{
     hardware_config::kWireBus};  // 1-Wire bus + pull-up
-constexpr espidfcpp::Gpio kLedRed{hardware_config::kLedRed};      // Red LED
+constexpr espidfcpp::Gpio kPower{hardware_config::kPower};    // 3.3V power bus
+constexpr espidfcpp::Gpio kLedRed{hardware_config::kLedRed};  // Red LED
 constexpr espidfcpp::Gpio kLedGreen{hardware_config::kLedGreen};  // Green LED
 constexpr espidfcpp::Gpio kSwitchConfig{
     hardware_config::kSwitchConfig};  // Mode sense: Configure
