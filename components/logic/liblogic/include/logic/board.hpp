@@ -8,6 +8,7 @@
 
 #include "espidfcpp/ds18b20.hpp"
 #include "espidfcpp/led.hpp"
+#include "espidfcpp/power_gpio.hpp"
 #include "espidfcpp/switch.hpp"
 #include "logic/pin_map.hpp"
 
@@ -29,6 +30,7 @@ class Board {
     Board& operator=(Board&&) = delete;
 
     using Led = espidfcpp::Led;
+    using PowerGpio = espidfcpp::PowerGpio;
     using Switch = espidfcpp::Switch;
     using Ds18b20 = espidfcpp::Ds18b20;
 
@@ -71,6 +73,14 @@ class Board {
 
     [[nodiscard]] Ds18b20 const& sensors() const noexcept { return sensors_; }
 
+    // The switched 3.3 V supply for the DS18B20 sensors.
+    [[nodiscard]] PowerGpio& power() noexcept { return power_gpio_; }
+
+    [[nodiscard]] PowerGpio const& power() const noexcept
+    {
+        return power_gpio_;
+    }
+
   protected:
     Switch switch_config_;
     Switch switch_run_;
@@ -78,6 +88,8 @@ class Board {
     Led led_red_{logic::pins::kLedRed};
     Led led_green_{logic::pins::kLedGreen};
     Ds18b20 sensors_{logic::pins::kWireBus};
+    // Named `power_gpio_` so it does not hide `BoardSimulator::power_`.
+    PowerGpio power_gpio_{logic::pins::kPower};
 };
 
 }  // namespace thermo::logic

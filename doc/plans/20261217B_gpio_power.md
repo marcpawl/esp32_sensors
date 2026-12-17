@@ -84,7 +84,7 @@ one at a time.
   **Done when:** `./scripts/dev.py test-linux unit-tests/unit-tests-linux`
   passes and `./scripts/dev.py build unit-tests/unit-tests-esp32` succeeds.
 
-- [ ] **Bucket 2 — Board and simulator wiring**
+- [x] **Bucket 2 — Board and simulator wiring**
 
   - In `components/logic/liblogic/include/logic/pin_map.hpp`, add
     `constexpr espidfcpp::Gpio kPower{hardware_config::kPower};` with the

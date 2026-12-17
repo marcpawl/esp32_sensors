@@ -2,6 +2,7 @@
 
 #include <atomic>
 #include <cstdint>
+#include "espidfcpp/soft_power_gpio.hpp"
 #include "espidfcpp/softled.hpp"
 #include "espidfcpp/softswitch.hpp"
 #include "logic/board.hpp"
@@ -12,6 +13,7 @@ namespace thermo::simulator {
 class BoardSimulator : public logic::Board {
   public:
     using SoftLed = espidfcpp::SoftLed;
+    using SoftPowerGpio = espidfcpp::SoftPowerGpio;
     using SoftSwitch = espidfcpp::SoftSwitch;
 
     enum class Power : std::uint8_t { Off = 0, On };
@@ -21,7 +23,8 @@ class BoardSimulator : public logic::Board {
           soft_switch_config{switch_config_},
           soft_switch_run{switch_run_},
           soft_led_red{led_red_},
-          soft_led_green{led_green_}
+          soft_led_green{led_green_},
+          soft_power_gpio{power_gpio_}
     {
     }
 
@@ -37,6 +40,7 @@ class BoardSimulator : public logic::Board {
     SoftSwitch soft_switch_run;
     SoftLed soft_led_red;
     SoftLed soft_led_green;
+    SoftPowerGpio soft_power_gpio;
 
     // Retained across a simulated restart only by donny.py preserving the
     // protocol fields, never by the emulated flash image.
