@@ -441,6 +441,27 @@ struct JsonValue {
     return ParseStatus::kSucceeded;
 }
 
+[[nodiscard]] ParseStatus parse_rtc_ntp_time(const JsonValue& value,
+                                             std::uint32_t& out) noexcept
+{
+    if (value.kind != ValueKind::kOther || value.text.empty() ||
+        value.text.size() > 10) {
+        return ParseStatus::kFailed;
+    }
+    std::uint64_t epoch = 0;
+    for (const char character : value.text) {
+        if (!is_digit(character)) {
+            return ParseStatus::kFailed;
+        }
+        epoch = epoch * 10U + static_cast<std::uint64_t>(character - '0');
+        if (epoch > 0xFFFFFFFFULL) {
+            return ParseStatus::kFailed;
+        }
+    }
+    out = static_cast<std::uint32_t>(epoch);
+    return ParseStatus::kSucceeded;
+}
+
 [[nodiscard]] ParseStatus parse_sensors(std::string_view text,
                                         SensorFields& fields) noexcept
 {
@@ -635,6 +656,12 @@ ParsedLine parse_line(std::string_view line) noexcept
                     parsed.rtc.valid = value.boolean == SwitchValue::kOn;
                     parsed.rtc.valid_presence = Presence::kPresent;
                 }
+            } else if (key == "rtc_ntp_time") {
+                parsed.rtc.ntp_time_key = Presence::kPresent;
+                if (parse_rtc_ntp_time(value, parsed.rtc.ntp_time) ==
+                    ParseStatus::kSucceeded) {
+                    parsed.rtc.ntp_time_presence = Presence::kPresent;
+                }
             } else if (key == "sensors") {
                 parsed.sensors.presence = Presence::kPresent;
                 parsed.sensors_text =
@@ -679,6 +706,12 @@ ParsedLine parse_line(std::string_view line) noexcept
          parsed.rtc.valid_presence != Presence::kPresent) &&
         parsed.error == ParseError::kNone) {
         parsed.error = ParseError::kInvalidRtcData;
+    }
+    if (parsed.error != ParseError::kMalformedJson &&
+        parsed.rtc.ntp_time_key == Presence::kPresent &&
+        parsed.rtc.ntp_time_presence != Presence::kPresent &&
+        parsed.error == ParseError::kNone) {
+        parsed.error = ParseError::kInvalidRtcNtpTime;
     }
     return parsed;
 }

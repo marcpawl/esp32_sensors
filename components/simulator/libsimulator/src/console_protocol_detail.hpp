@@ -31,6 +31,7 @@ enum class ParseError : std::uint8_t {
     kInvalidPower,
     kInvalidSensors,
     kInvalidRtcData,
+    kInvalidRtcNtpTime,
 };
 
 enum class Presence : std::uint8_t {
@@ -65,16 +66,20 @@ struct SensorFields {
         entries{};
 };
 
-// The three RTC keys are all-or-nothing: `presence` records that any of them
+// The three AP keys are all-or-nothing: `presence` records that any of them
 // appeared, and each per-field presence is set only when that value parsed.
+// `rtc_ntp_time` is independent and may appear on its own.
 struct RtcFields {
     Presence presence{Presence::kAbsent};
     Presence bssid_presence{Presence::kAbsent};
     Presence channel_presence{Presence::kAbsent};
     Presence valid_presence{Presence::kAbsent};
+    Presence ntp_time_key{Presence::kAbsent};
+    Presence ntp_time_presence{Presence::kAbsent};
     espidfcpp::Bssid bssid{};
     std::uint8_t channel{};
     bool valid{false};
+    std::uint32_t ntp_time{};
 };
 
 struct ParsedLine {

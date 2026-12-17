@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <variant>
 
 #include "espidfcpp/switch.hpp"
 #include "hal_stub/ds18b20_stub.hpp"
@@ -60,6 +61,8 @@ constexpr void append_quoted(ConsoleDocument& out,
         case ParseError::kInvalidRtcData:
             return "rtc_bssid, rtc_channel, and rtc_valid must be present and "
                    "valid";
+        case ParseError::kInvalidRtcNtpTime:
+            return "rtc_ntp_time must be an unsigned 32-bit integer";
         case ParseError::kNone:
             break;
     }
@@ -194,12 +197,10 @@ void append_snapshot_rtc(ConsoleDocument& out,
 {
     espidfcpp::Bssid bssid{};
     std::uint8_t channel = 0;
-    bool valid = false;
-    const std::optional<logic::RtcData> data = board.rtc_data_store.load();
-    if (data.has_value()) {
-        bssid = data->bssid;
-        channel = data->channel;
-        valid = true;
+    const logic::RtcData data = board.rtc_data_store.load();
+    if (auto const* ap = std::get_if<logic::RtcData::Valid>(&data.ap)) {
+        bssid = ap->bssid;
+        channel = ap->channel;
     }
     out.append(",\"rtc_bssid\":\"");
     for (std::size_t i = 0; i < bssid.size(); ++i) {
@@ -211,7 +212,11 @@ void append_snapshot_rtc(ConsoleDocument& out,
     out.append("\",\"rtc_channel\":");
     utility::append_uint(out, channel);
     out.append(",\"rtc_valid\":");
-    out.append(valid ? "true" : "false");
+    out.append(std::holds_alternative<logic::RtcData::Valid>(data.ap)
+                   ? "true"
+                   : "false");
+    out.append(",\"rtc_ntp_time\":");
+    utility::append_uint(out, data.ntp_time);
 }
 
 void append_snapshot(ConsoleDocument& out, const BoardSimulator& board) noexcept

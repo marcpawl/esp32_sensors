@@ -277,6 +277,11 @@ before the cycle proceeds.
 4. If buffer ≥ batch size **and** TX allowed → upload (§3.5).
 5. Else → deep sleep for `interval_s`.
 
+Each wake connects the station before taking the sample. NTP syncs only when
+more than 23 hours have passed since the last successful sync, on first boot,
+or when the system clock is behind the stored timestamp. A skipped NTP sync
+still connects Wi-Fi and POSTs measurements.
+
 ### 3.5 Batch Upload
 
 Configurable **Batch Size N** (integer ≥ 1): 1 = every sample; 24 = daily.
@@ -375,6 +380,11 @@ Before each deep sleep, the following are stored in RTC memory:
 | `channel` | 1 B | Wi-Fi channel |
 | `ip` | 4 B | Assigned IP (if static/DHCP-cached) |
 | `valid` | 1 B | Cache validity flag |
+| `ntp_time` | 4 B | Last successful NTP sync (Unix epoch); 0 = never synced |
+
+The AP cache is a three-state value: **not stored** (cold boot),
+**not valid** (cache cleared), or **valid** (carries BSSID and channel).
+Clearing the AP cache moves it to not valid and leaves `ntp_time` untouched.
 
 On wake, firmware attempts a **fast reconnect** using cached BSSID/channel/IP.
 This bypasses scanning and DHCP, reducing connect time from ~7.5 s to ~0.5 s

@@ -151,19 +151,19 @@ class ConnectionPolicy {
     StationAddressingChoice addressing_;
 };
 
-// Returns the cache contents after a successful association. A missing AP
-// report leaves the existing cache untouched; a full scan that fails never
-// reaches this function, so its cache is not overwritten.
-[[nodiscard]] constexpr std::optional<RtcData> learned_ap_update(
-    std::optional<RtcData> const& current,
+// Returns the retained data after a successful association. A missing AP
+// report leaves the existing data untouched; a full scan that fails never
+// reaches this function, so its cache is not overwritten. The NTP timestamp
+// is retained independently of the AP state.
+[[nodiscard]] constexpr RtcData learned_ap_update(
+    RtcData const& current,
     std::optional<espidfcpp::CachedAp> const& connected) noexcept
 {
     if (!connected.has_value() || !connected->valid) {
         return current;
     }
-    RtcData learned;
-    learned.bssid = connected->bssid;
-    learned.channel = connected->channel;
+    RtcData learned = current;
+    learned.ap = RtcData::Valid{connected->bssid, connected->channel};
     return learned;
 }
 

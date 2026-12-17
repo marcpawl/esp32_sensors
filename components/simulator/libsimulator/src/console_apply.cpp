@@ -60,16 +60,22 @@ constexpr char const* const kTag = "console";
         return RebootRequest::kYes;
     }
 
-    if (rtc.presence == Presence::kPresent) {
-        if (rtc.valid) {
-            logic::RtcData data;
-            data.bssid = rtc.bssid;
-            data.channel = rtc.channel;
-            board.rtc_data_store.store(data);
-        } else {
-            board.rtc_data_store.store(std::nullopt);
+    if (rtc.presence == Presence::kPresent ||
+        rtc.ntp_time_presence == Presence::kPresent) {
+        logic::RtcData data = board.rtc_data_store.load();
+        if (rtc.presence == Presence::kPresent) {
+            if (rtc.valid) {
+                data.ap = logic::RtcData::Valid{rtc.bssid, rtc.channel};
+            } else {
+                data.ap = logic::RtcData::NotValid{};
+            }
+            ESP_LOGI(kTag, "rtc_valid %d", rtc.valid ? 1 : 0);
         }
-        ESP_LOGI(kTag, "rtc_valid %d", rtc.valid ? 1 : 0);
+        if (rtc.ntp_time_presence == Presence::kPresent) {
+            data.ntp_time = rtc.ntp_time;
+            ESP_LOGI(kTag, "rtc_ntp_time %u", rtc.ntp_time);
+        }
+        board.rtc_data_store.store(data);
     }
 
     if (fields.config.presence == Presence::kPresent) {

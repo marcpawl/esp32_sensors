@@ -19,6 +19,7 @@
 #include "espidfcpp/nvs.hpp"
 #include "espidfcpp/task.hpp"
 #include "logic/mode_selection.hpp"
+#include "logic/ntp_schedule.hpp"
 #include "logic/payload.hpp"
 #include "logic/reboot.hpp"
 #include "logic/receiver_response.hpp"
@@ -39,6 +40,13 @@ std::chrono::milliseconds steady_clock_milliseconds() noexcept
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::steady_clock::now().time_since_epoch());
+}
+
+std::int64_t system_clock_epoch_seconds() noexcept
+{
+    return std::chrono::duration_cast<std::chrono::seconds>(
+               std::chrono::system_clock::now().time_since_epoch())
+        .count();
 }
 
 bool reset_button_pressed(Board& board) noexcept
@@ -147,7 +155,7 @@ void Application::initialize_state() noexcept
         settings,
         configuration_data_.wifi_.station_.ssid_presence() ==
             espidfcpp::SsidPresence::present,
-        rtc_data_store_.load().has_value(),
+        std::holds_alternative<RtcData::Valid>(rtc_data_store_.load().ap),
     };
     if (configure_policy.station_enabled()) {
         error = wifi_radio_.start_station(
@@ -298,10 +306,10 @@ espidfcpp::StationConfig Application::make_station_config(
 
     config.cached_ap = {};
     if (attempt.scan == StationScan::kCachedAp) {
-        const std::optional<RtcData> cached = rtc_data_store_.load();
-        if (cached.has_value()) {
-            config.cached_ap.bssid = cached->bssid;
-            config.cached_ap.channel = cached->channel;
+        RtcData const cached = rtc_data_store_.load();
+        if (auto const* ap = std::get_if<RtcData::Valid>(&cached.ap)) {
+            config.cached_ap.bssid = ap->bssid;
+            config.cached_ap.channel = ap->channel;
             config.cached_ap.valid = true;
         }
     }
@@ -321,14 +329,12 @@ void Application::learn_connected_ap() noexcept
         ESP_LOGW(kTag, "Station connected but AP info is unavailable");
         return;
     }
-    std::optional<RtcData> const updated =
+    RtcData const updated =
         learned_ap_update(rtc_data_store_.load(), connected);
-    if (!updated.has_value()) {
-        ESP_LOGW(kTag, "Cached AP update produced no data");
-        return;
-    }
     rtc_data_store_.store(updated);
-    ESP_LOGI(kTag, "Cached AP learned on channel %u", updated->channel);
+    if (auto const* ap = std::get_if<RtcData::Valid>(&updated.ap)) {
+        ESP_LOGI(kTag, "Cached AP learned on channel %u", ap->channel);
+    }
 }
 
 bool Application::start_station(ConnectionPolicy& policy) noexcept
@@ -389,6 +395,9 @@ Application::SystemTimeResult Application::update_system_time() noexcept
                  esp_err_to_name(error));
         return SystemTimeResult::FAIL;
     }
+    RtcData data = rtc_data_store_.load();
+    data.ntp_time = result.value();
+    rtc_data_store_.store(data);
     ESP_LOGI(kTag, "NTP sync: %s", ntp_host.data());
     return SystemTimeResult::SUCCESS;
 }
@@ -440,31 +449,39 @@ Application::PostMeasurementsResult Application::post_measurements(
         .static_ip_enabled = configuration_data_.addressing_.static_ip_enabled_,
         .dhcp_enabled = configuration_data_.addressing_.dhcp_enabled_,
     };
+    RtcData const retained = rtc_data_store_.load();
     ConnectionPolicy policy{
         settings,
         configuration_data_.wifi_.station_.ssid_presence() ==
             espidfcpp::SsidPresence::present,
-        rtc_data_store_.load().has_value(),
+        std::holds_alternative<RtcData::Valid>(retained.ap),
     };
     if (!start_station(policy)) {
         ESP_LOGE(kTag, "Station could not connect; rebooting");
         logic::reboot();
     }
-    if (update_system_time() == SystemTimeResult::FAIL) {
-        if (policy.operation_failed() ==
-            OperationFailureAction::kReconnectWithDhcp) {
-            ESP_LOGW(kTag,
-                     "NTP failed with static addressing; falling back to DHCP "
-                     "and retrying NTP");
-            if (!start_station(policy) ||
-                update_system_time() == SystemTimeResult::FAIL) {
-                ESP_LOGE(kTag, "NTP failed after DHCP fallback; rebooting");
+    if (ntp_sync_due(retained.ntp_time, system_clock_epoch_seconds())) {
+        if (update_system_time() == SystemTimeResult::FAIL) {
+            if (policy.operation_failed() ==
+                OperationFailureAction::kReconnectWithDhcp) {
+                ESP_LOGW(
+                    kTag,
+                    "NTP failed with static addressing; falling back to DHCP "
+                    "and retrying NTP");
+                if (!start_station(policy) ||
+                    update_system_time() == SystemTimeResult::FAIL) {
+                    ESP_LOGE(kTag, "NTP failed after DHCP fallback; rebooting");
+                    logic::reboot();
+                }
+            } else {
+                ESP_LOGE(kTag, "NTP failed; rebooting");
                 logic::reboot();
             }
-        } else {
-            ESP_LOGE(kTag, "NTP failed; rebooting");
-            logic::reboot();
         }
+    } else {
+        ESP_LOGI(kTag, "NTP sync skipped: last %u, now %lld s",
+                 retained.ntp_time,
+                 static_cast<long long>(system_clock_epoch_seconds()));
     }
 
     // Get the measurements

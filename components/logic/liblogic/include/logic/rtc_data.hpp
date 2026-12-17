@@ -12,28 +12,47 @@
 // NOLINTEND
 
 #include <cstdint>
-#include <optional>
 #include <type_traits>
+#include <variant>
 
 #include "espidfcpp/wifi_types.hpp"
 
 namespace thermo::logic {
 
-// The access point learned on the last successful association. Stores expose
-// `std::optional<RtcData>`: an empty optional means the cache is invalid and
-// the station must perform a full scan, which is the default so a fresh boot
-// behaves exactly as before the cache existed.
+// Everything retained across deep sleep. The access point learned on the last
+// successful association is a three-state variant: nothing has ever been
+// stored, a record exists but its AP fields are not usable, or the AP fields
+// are valid. The last successful NTP sync is independent of that state; zero
+// means it has never been stored.
 struct RtcData {
-    espidfcpp::Bssid bssid{};
-    std::uint8_t channel = 0;
+    struct NotStored {
+        friend constexpr bool operator==(NotStored const&,
+                                         NotStored const&) = default;
+    };
+
+    struct NotValid {
+        friend constexpr bool operator==(NotValid const&,
+                                         NotValid const&) = default;
+    };
+
+    struct Valid {
+        espidfcpp::Bssid bssid{};
+        std::uint8_t channel = 0;
+
+        friend constexpr bool operator==(Valid const&, Valid const&) = default;
+    };
+
+    using ApCache = std::variant<NotStored, NotValid, Valid>;
+
+    ApCache ap{};
+    std::uint32_t ntp_time = 0;
 
     friend constexpr bool operator==(RtcData const&, RtcData const&) = default;
 };
 
 static_assert(std::is_trivially_copyable_v<RtcData>);
-static_assert(std::is_trivially_copyable_v<std::optional<RtcData>>);
 
-// Storage for the retained cache. The firmware implementation backs this with
+// Storage for the retained data. The firmware implementation backs this with
 // a retained-memory block; the simulator supplies a volatile implementation
 // and preserves its contents outside the flash image.
 class RtcDataStore {
@@ -42,8 +61,8 @@ class RtcDataStore {
     RtcDataStore& operator=(RtcDataStore const&) = delete;
     virtual ~RtcDataStore() = default;
 
-    [[nodiscard]] virtual std::optional<RtcData> load() const noexcept = 0;
-    virtual void store(std::optional<RtcData> const& data) noexcept = 0;
+    [[nodiscard]] virtual RtcData load() const noexcept = 0;
+    virtual void store(RtcData const& data) noexcept = 0;
 
   protected:
     RtcDataStore() noexcept = default;
