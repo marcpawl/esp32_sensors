@@ -33,12 +33,12 @@ void PowerGpio::init() noexcept
 
 void PowerGpio::on() noexcept
 {
-    (void)gpio_set_level(gpio_.as_gpio_num_t(), 1U);
+    ESP_ERROR_CHECK(gpio_set_level(gpio_.as_gpio_num_t(), 1U));
 }
 
 void PowerGpio::off() noexcept
 {
-    (void)gpio_set_level(gpio_.as_gpio_num_t(), 0U);
+    ESP_ERROR_CHECK(gpio_set_level(gpio_.as_gpio_num_t(), 0U));
 }
 
 }  // namespace thermo::espidfcpp
