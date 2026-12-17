@@ -3,6 +3,7 @@
 
 #include <optional>
 #include <string_view>
+#include <variant>
 
 #include "unity.h"
 
@@ -200,31 +201,31 @@ TEST_CASE("connection policy: a successful association re-learns the AP",
           "[connection_policy]")
 {
     RtcData old;
-    old.bssid = {0x10, 0x20, 0x30, 0x40, 0x50, 0x60};
-    old.channel = 1;
+    old.ap = RtcData::Valid{{0x10, 0x20, 0x30, 0x40, 0x50, 0x60}, 1};
+    old.ntp_time = 1780000000U;
     CachedAp connected;
     connected.bssid = {0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF};
     connected.channel = 6;
     connected.valid = true;
 
-    const std::optional<RtcData> updated = learned_ap_update(old, connected);
-    TEST_ASSERT_TRUE(updated.has_value());
-    TEST_ASSERT_EQUAL_UINT8(6, updated->channel);
-    TEST_ASSERT_EQUAL_UINT8(0xAA, updated->bssid[0]);
-    TEST_ASSERT_EQUAL_UINT8(0xFF, updated->bssid[5]);
+    const RtcData updated = learned_ap_update(old, connected);
+    auto const* ap = std::get_if<RtcData::Valid>(&updated.ap);
+    TEST_ASSERT_NOT_NULL(ap);
+    TEST_ASSERT_EQUAL_UINT8(6, ap->channel);
+    TEST_ASSERT_EQUAL_UINT8(0xAA, ap->bssid[0]);
+    TEST_ASSERT_EQUAL_UINT8(0xFF, ap->bssid[5]);
+    TEST_ASSERT_EQUAL_UINT32(1780000000U, updated.ntp_time);
 }
 
 TEST_CASE("connection policy: failed scan leaves the learned AP untouched",
           "[connection_policy]")
 {
     RtcData old;
-    old.bssid = {0x10, 0x20, 0x30, 0x40, 0x50, 0x60};
-    old.channel = 11;
+    old.ap = RtcData::NotValid{};
+    old.ntp_time = 42U;
 
-    const std::optional<RtcData> unchanged =
-        learned_ap_update(old, std::nullopt);
-    TEST_ASSERT_TRUE(unchanged.has_value());
-    TEST_ASSERT_TRUE(*unchanged == old);
+    const RtcData unchanged = learned_ap_update(old, std::nullopt);
+    TEST_ASSERT_TRUE(unchanged == old);
 }
 
 TEST_CASE("connection policy: POST fallback warns about duplicate readings",

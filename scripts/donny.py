@@ -326,6 +326,7 @@ def render_model(payload: dict) -> str:
         "rtc_bssid",
         "rtc_channel",
         "rtc_valid",
+        "rtc_ntp_time",
     )
     for key in preferred:
         if key in payload:
@@ -682,6 +683,7 @@ class DonnyConsole:
             "rtc_bssid",
             "rtc_channel",
             "rtc_valid",
+            "rtc_ntp_time",
         ):
             if key in model:
                 preserved[key] = model[key]

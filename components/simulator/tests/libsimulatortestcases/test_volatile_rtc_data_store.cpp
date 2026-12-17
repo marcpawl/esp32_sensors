@@ -3,7 +3,7 @@
 #include "unity_test_runner.h"
 
 #include <cstdint>
-#include <optional>
+#include <variant>
 
 #include "simulator/volatile_rtc_data_store.hpp"
 
@@ -14,36 +14,45 @@ using thermo::simulator::VolatileRtcDataStore;
 
 }  // namespace
 
-TEST_CASE("volatile rtc data store: starts empty", "[rtc_data_store]")
+TEST_CASE("volatile rtc data store: starts not stored", "[rtc_data_store]")
 {
     VolatileRtcDataStore store;
-    TEST_ASSERT_FALSE(store.load().has_value());
+    TEST_ASSERT_TRUE(
+        std::holds_alternative<RtcData::NotStored>(store.load().ap));
+    TEST_ASSERT_EQUAL_UINT32(0, store.load().ntp_time);
 }
 
 TEST_CASE("volatile rtc data store: round-trips the learned AP",
           "[rtc_data_store]")
 {
     VolatileRtcDataStore store;
+    RtcData::Valid const valid{{0x10, 0x20, 0x30, 0x40, 0x50, 0x60}, 11};
     RtcData data;
-    data.bssid = {0x10, 0x20, 0x30, 0x40, 0x50, 0x60};
-    data.channel = 11;
+    data.ap = valid;
 
     store.store(data);
-    std::optional<RtcData> const loaded = store.load();
-    TEST_ASSERT_TRUE(loaded.has_value());
-    TEST_ASSERT_EQUAL_UINT8(11, loaded->channel);
-    for (std::size_t index = 0; index < loaded->bssid.size(); ++index) {
-        TEST_ASSERT_EQUAL_UINT8(data.bssid[index], loaded->bssid[index]);
+    RtcData const loaded = store.load();
+    auto const* ap = std::get_if<RtcData::Valid>(&loaded.ap);
+    TEST_ASSERT_NOT_NULL(ap);
+    TEST_ASSERT_EQUAL_UINT8(11, ap->channel);
+    for (std::size_t index = 0; index < valid.bssid.size(); ++index) {
+        TEST_ASSERT_EQUAL_UINT8(valid.bssid[index], ap->bssid[index]);
     }
 }
 
-TEST_CASE("volatile rtc data store: clearing removes the cache",
+TEST_CASE("volatile rtc data store: clearing leaves the NTP time",
           "[rtc_data_store]")
 {
     VolatileRtcDataStore store;
     RtcData data;
-    data.channel = 6;
+    data.ap = RtcData::Valid{{}, 6};
+    data.ntp_time = 1780000000U;
     store.store(data);
-    store.store(std::nullopt);
-    TEST_ASSERT_FALSE(store.load().has_value());
+
+    data.ap = RtcData::NotValid{};
+    store.store(data);
+
+    RtcData const loaded = store.load();
+    TEST_ASSERT_TRUE(std::holds_alternative<RtcData::NotValid>(loaded.ap));
+    TEST_ASSERT_EQUAL_UINT32(1780000000U, loaded.ntp_time);
 }

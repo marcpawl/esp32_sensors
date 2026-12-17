@@ -785,6 +785,7 @@ class ModelParsingTests(unittest.TestCase):
 
     def test_render_model_places_rtc_fields_after_sensors(self):
         payload = {
+            "rtc_ntp_time": 1780000000,
             "rtc_valid": True,
             "rtc_channel": 6,
             "rtc_bssid": "AA:BB:CC:DD:EE:FF",
@@ -797,6 +798,8 @@ class ModelParsingTests(unittest.TestCase):
             rendered.index('"rtc_bssid"'), rendered.index('"rtc_channel"'))
         self.assertLess(
             rendered.index('"rtc_channel"'), rendered.index('"rtc_valid"'))
+        self.assertLess(
+            rendered.index('"rtc_valid"'), rendered.index('"rtc_ntp_time"'))
 
     def test_board_segments_bold_only_device_id_number(self):
         payload = {
@@ -886,6 +889,7 @@ class SendTests(unittest.TestCase):
             "rtc_bssid": "AA:BB:CC:DD:EE:FF",
             "rtc_channel": 6,
             "rtc_valid": True,
+            "rtc_ntp_time": 1780000000,
         }
         self.assertEqual(
             console._preserved_state(),
@@ -894,6 +898,7 @@ class SendTests(unittest.TestCase):
                 "rtc_bssid": "AA:BB:CC:DD:EE:FF",
                 "rtc_channel": 6,
                 "rtc_valid": True,
+                "rtc_ntp_time": 1780000000,
             },
         )
 
@@ -905,6 +910,7 @@ class SendTests(unittest.TestCase):
             "rtc_bssid": "AA:BB:CC:DD:EE:FF",
             "rtc_channel": 6,
             "rtc_valid": True,
+            "rtc_ntp_time": 1780000000,
         }
         process = mock.MagicMock()
         process.stdout = io.StringIO("")
@@ -926,6 +932,7 @@ class SendTests(unittest.TestCase):
         self.assertEqual(sent["rtc_bssid"], "AA:BB:CC:DD:EE:FF")
         self.assertEqual(sent["rtc_channel"], 6)
         self.assertIs(sent["rtc_valid"], True)
+        self.assertEqual(sent["rtc_ntp_time"], 1780000000)
 
 
 class ConsoleTranscriptTests(unittest.TestCase):
