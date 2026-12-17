@@ -155,7 +155,7 @@ one at a time.
     - `./scripts/dev.py build mcgowan`
     - `./scripts/dev.py build components/logic/tests/liblogictestcases`
 
-- [ ] **Bucket 4 — Documentation**
+- [x] **Bucket 4 — Documentation**
 
   - Update `doc/Specification.md`:
     - In §5.1.1, replace the "Data Collection Interval" row's open-ended

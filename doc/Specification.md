@@ -466,13 +466,30 @@ It does **not** survive:
 | Station SSID | string | Yes | 0–32 chars; empty means no station |
 | Station Password | string | Yes | 8–63 chars, or empty for an open network |
 | Data Destination URL | string | Yes | Empty, or a Google Apps Script `https://script.google.com/.../exec` URL, 1–1024 chars |
-| Data Collection Interval | integer seconds | Yes | > 0 |
+| Data Collection Interval | choice box | Yes | One of the polling choices below; default `1 hour` (`3600` s) |
 | Error Retry Interval (base) | integer seconds | Yes | > 0 |
 | Error Retry Interval (max cap) | integer seconds | Yes | ≥ base |
 | Batch Size N | integer | Yes | ≥ 1 |
 | Device Name | string | Yes | 1–32 chars |
 | NTP Server | string | Yes | 1–64 chars, no port; default `time.nrc.ca` |
 | Last Configuration Saved | string (UTC) | **No** (read-only) | Display only; set on save |
+
+Data Collection Interval is a closed choice box with no free-text entry.
+The choices, by label and stored seconds, are:
+
+- 10 minutes — `600` s
+- 15 minutes — `900` s
+- 20 minutes — `1200` s
+- 30 minutes — `1800` s
+- 1 hour — `3600` s
+- 2 hours — `7200` s
+- 4 hours — `14400` s
+- 6 hours — `21600` s
+- 8 hours — `28800` s
+- 1 day — `86400` s
+
+The server accepts only those ten values. Any other posted value is rejected
+with an inline field error and is not written to NVS.
 
 #### 5.1.2 Battery — Thresholds & Calibration
 
@@ -629,6 +646,9 @@ Red indicates that samples are not being sent.
 | `wifi.ip` | u32 | Cached IP address |
 | `wifi.valid` | u8 | Cache validity flag |
 | `last_upload_ok` | u8 | Diagnostics |
+
+`interval_s` accepts only the ten polling choices listed in §5.1.1. An invalid
+stored value is read back as the default `3600` s.
 
 The buffer and the cached ROM IDs are fixed-capacity vectors with **inline**
 storage, so each carries its own element count instead of a separate
