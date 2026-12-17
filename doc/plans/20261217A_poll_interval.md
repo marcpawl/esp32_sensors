@@ -139,7 +139,7 @@ one at a time.
     with maximum-length fields:
     `./scripts/dev.py test-linux components/logic/tests/liblogictestcases`
 
-- [ ] **Bucket 3 — Apply the configured interval in Run mode**
+- [x] **Bucket 3 — Apply the configured interval in Run mode**
 
   - In `components/logic/liblogic/src/application.cpp`, replace
     `espidfcpp::deep_sleep(std::chrono::seconds{3600});` in

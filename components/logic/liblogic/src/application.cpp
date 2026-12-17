@@ -516,7 +516,8 @@ Application::PostMeasurementsResult Application::post_measurements(
         }
     }
 
-    espidfcpp::deep_sleep(std::chrono::seconds{3600});
+    espidfcpp::deep_sleep(std::chrono::seconds{
+        configuration_data_.connectivity_.poll_interval_seconds});
     std::unreachable();
 }
 
