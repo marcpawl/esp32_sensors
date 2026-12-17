@@ -84,7 +84,11 @@ void Application::update_sensor_configuration()
 
 void Application::initialize_state() noexcept
 {
+    // Turn on the sensors power
     board_.power().on();
+    // Mode switch is wired to VDD.
+
+    // Measuring when all powered items were turned on.
     auto before = std::chrono::steady_clock::now();
 
     led_task_.set_state(LedState::kBoot);
