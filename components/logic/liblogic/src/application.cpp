@@ -88,12 +88,13 @@ void Application::initialize_state() noexcept
 
     led_task_.set_state(LedState::kBoot);
 
-    configuration_data_ = read_configuration_data();
+    // TODO(AI) -- turn on power for sensors
 
-    update_sensor_configuration();
+    configuration_data_ = read_configuration_data();
 
     esp_err_t error = chip_temperature_.init();
     ESP_ERROR_CHECK(error);
+
 
     // Initialize the wifi radio after checking the sensor
     // configuration since if we reboot after modifying the
@@ -108,6 +109,10 @@ void Application::initialize_state() noexcept
                 kBootDebounceDelay - duration);
         espidfcpp::vTaskDelay(more_delay);
     }
+
+    // We need to have the sensors powered up, and wait for them
+    // to initialize before we search for them.
+    update_sensor_configuration();
 
     update_mode();
 
