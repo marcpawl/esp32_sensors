@@ -62,3 +62,8 @@ one at a time.
   recorded.
 
 ## Deviations
+
+- Bucket 3: the manual Wokwi dispatch got past the chip-temperature skip but
+  hit the task watchdog while the logic tests ran (issue #306). Following
+  `bug_found`, this task is interrupted on `wokwi` and the fix continues on
+  `fix/wokwi-task-watchdog` from base `00bb4c0`; resume after the fix merges.
