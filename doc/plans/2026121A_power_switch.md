@@ -61,7 +61,7 @@ review after each bucket.
     `./scripts/dev.py pycodestyle` pass. No live code writes switch state to
     NVS or mentions `restore_hardware`.
 
-- [ ] 3. Remove the run sense pole from hardware and console
+- [x] 3. Remove the run sense pole from hardware and console
   - Remove `kSwitchRun` from `components/hwconfig/include/hwconfig/
     hwconfig.hpp` and `components/logic/liblogic/include/logic/pin_map.hpp`.
     Leave `GPIO_NUM_2` otherwise unused.

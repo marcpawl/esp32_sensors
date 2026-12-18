@@ -98,8 +98,6 @@ void append_snapshot_switches(ConsoleDocument& out,
                               BoardSimulator const& board) noexcept
 {
     append_snapshot_switch(out, board.switch_config(), "switch_config");
-    out.append(",");
-    append_snapshot_switch(out, board.switch_run(), "switch_run");
 }
 
 void append_snapshot_led(ConsoleDocument& out, espidfcpp::SoftLed const& led,

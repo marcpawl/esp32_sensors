@@ -16,9 +16,7 @@ namespace thermo::logic {
 
 class Board {
   public:
-    Board() noexcept
-        : switch_config_(logic::pins::kSwitchConfig),
-          switch_run_(logic::pins::kSwitchRun)
+    Board() noexcept : switch_config_(logic::pins::kSwitchConfig)
     {
         (void)gpio_install_isr_service(0);
     }
@@ -34,23 +32,12 @@ class Board {
     using Switch = espidfcpp::Switch;
     using Ds18b20 = espidfcpp::Ds18b20;
 
-    // The Configure-mode sense switch (one pole of the 3-position switch).
+    // The mode switch: ON is Config, OFF is Run.
     [[nodiscard]] Switch& switch_config() noexcept { return switch_config_; }
 
     [[nodiscard]] espidfcpp::Switch const& switch_config() const noexcept
     {
         return switch_config_;
-    }
-
-    // The Run-mode sense switch (one pole of the 3-position switch).
-    [[nodiscard]] espidfcpp::Switch& switch_run() noexcept
-    {
-        return switch_run_;
-    }
-
-    [[nodiscard]] Switch const& switch_run() const noexcept
-    {
-        return switch_run_;
     }
 
     // The factory-reset button (active-high, internal pull-down).
@@ -83,7 +70,6 @@ class Board {
 
   protected:
     Switch switch_config_;
-    Switch switch_run_;
     Switch reset_button_{logic::pins::kResetButton};
     Led led_red_{logic::pins::kLedRed};
     Led led_green_{logic::pins::kLedGreen};

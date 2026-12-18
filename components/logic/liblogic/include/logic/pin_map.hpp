@@ -27,8 +27,6 @@ constexpr espidfcpp::Gpio kLedRed{hardware_config::kLedRed};  // Red LED
 constexpr espidfcpp::Gpio kLedGreen{hardware_config::kLedGreen};  // Green LED
 constexpr espidfcpp::Gpio kSwitchConfig{
     hardware_config::kSwitchConfig};  // Mode sense: Configure
-constexpr espidfcpp::Gpio kSwitchRun{
-    hardware_config::kSwitchRun};  // Mode sense: Run
 constexpr espidfcpp::Gpio kResetButton{
     hardware_config::kResetButton};  // Factory-reset input
 constexpr espidfcpp::Gpio kBatteryAdc{

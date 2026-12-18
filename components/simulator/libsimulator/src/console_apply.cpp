@@ -80,10 +80,6 @@ constexpr char const* const kTag = "console";
         ESP_LOGI(kTag, "switch_config %d",
                  fields.config.value == SwitchValue::kOn);
     }
-    if (fields.run.presence == Presence::kPresent) {
-        board.soft_switch_run.set(switch_state(fields.run.value));
-        ESP_LOGI(kTag, "switch_run %d", fields.run.value == SwitchValue::kOn);
-    }
 
     if (sensors.presence == Presence::kPresent) {
         hal::stub::ds18b20_stub_reset();

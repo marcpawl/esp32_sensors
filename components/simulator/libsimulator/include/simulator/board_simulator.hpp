@@ -21,7 +21,6 @@ class BoardSimulator : public logic::Board {
     BoardSimulator() noexcept
         : logic::Board(),
           soft_switch_config{switch_config_},
-          soft_switch_run{switch_run_},
           soft_led_red{led_red_},
           soft_led_green{led_green_},
           soft_power_gpio{power_gpio_}
@@ -37,7 +36,6 @@ class BoardSimulator : public logic::Board {
     std::atomic<Power> power_{Power::Off};
 
     SoftSwitch soft_switch_config;
-    SoftSwitch soft_switch_run;
     SoftLed soft_led_red;
     SoftLed soft_led_green;
     SoftPowerGpio soft_power_gpio;
