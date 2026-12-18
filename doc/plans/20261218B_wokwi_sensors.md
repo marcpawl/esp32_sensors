@@ -30,7 +30,7 @@ one at a time.
   **Done when:** `python3 -m json.tool wokwi/diagram.json >/dev/null`
   succeeds and `wokwi/Wokwi.md` matches the diagram.
 
-- [ ] **Bucket 2 — Skip chip-temperature test under Wokwi**
+- [x] **Bucket 2 — Skip chip-temperature test under Wokwi**
 
   - In `components/espidfcpp/tests/libespidfcpptestcases/CMakeLists.txt`, make
     the test-case library depend on `esp_hw_support` for the MAC API.

@@ -14,8 +14,9 @@
 #
 # The chip-temperature wrapper uses the real sensor driver on chip and the
 # `hal_stub` software driver model on linux. Only the host cases control the
-# reading; the on-target case just checks that the real sensor reports a
-# plausible value.
+# reading; the on-target case checks that the real sensor reports a plausible
+# value, unless the station MAC identifies the Wokwi simulator. `esp_hw_support`
+# supplies `esp_mac.h` for that check.
 
 set(test_srcs
     "src/test_http_server_types.cpp"
@@ -62,6 +63,7 @@ idf_component_register(
 	hwconfig
         libespidfcpp
         ${GPIO_DEPENDENCY}
+        esp_hw_support
         freertos
         # The fork+exec abort harness (`assert_test_support.hpp`) and its
         # Unity-side helper are shared with the container cases.
