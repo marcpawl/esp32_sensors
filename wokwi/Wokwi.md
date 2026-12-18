@@ -16,28 +16,26 @@ upload flow below is still useful when checking a change interactively.
 
 | Part | Pin | Function |
 | --- | --- | --- |
-| MODE switches | GPIO 1 / GPIO 2 | Two switches to 3V3; both left = OFF; right = CONFIG / RUN |
+| Mode switch | GPIO 1 | Slide switch to 3V3; ON = Config, OFF = Run |
 | RESTORE button | GPIO 15 | Active-high input; internal pull-down |
 | Red LED | GPIO 16 | 220 Ohm series resistor to GND |
 | Green LED | GPIO 17 | 220 Ohm series resistor to GND |
 | DS18B20 sensors | GPIO 4 / GPIO 5 | DQ on GPIO 4 with one shared 4.7 kOhm pull-up to 3V3; VCC powered from GPIO 5 |
 
-The mode switch has three positions:
+The mode switch is a single on-off switch on GPIO 1:
 
-| Position | GPIO 1 | GPIO 2 | Mode |
-| --- | --- | --- | --- |
-| Left | HIGH | LOW | Configure |
-| Center | LOW | LOW | Off |
-| Right | LOW | HIGH | Run |
+| Position | GPIO 1 | Mode |
+| --- | --- | --- |
+| ON (right) | HIGH | Config |
+| OFF (left) | LOW | Run |
 
-The reference hardware uses one DPDT CONFIG-OFF-ON switch. The
-diagram models it as two switches, as the host simulator does: one
-per mode pin. Each switch has its common wired to 3V3 and its right
-terminal wired to its GPIO. The left terminal stays unwired. Both
-switches start at their left terminal, so neither GPIO rises: that
-is the center (Off) position, and the firmware reads it as
-`Mode::kOff`. The board stays powered either way. Slide a switch
-right to select its mode.
+Its common terminal is wired to 3V3 and its right terminal to GPIO 1;
+the left terminal is unwired. Slide it right (ON) for Config or left
+(OFF) for Run. GPIO 2 is unused.
+
+The separate power switch is external to the Wokwi GPIO model: it
+removes power from the board rather than feeding a sense pin. The host
+simulator drives it through the console `power` field.
 
 The LED returns share a vertical bus on the left. The red resistor's
 return pin wires straight to the green resistor's return pin. That

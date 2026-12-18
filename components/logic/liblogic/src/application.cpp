@@ -66,10 +66,7 @@ Application::Application(Board& board, RtcDataStore& rtc_data_store) noexcept
 
 void Application::update_mode() noexcept
 {
-    // Read the mode switches.
-    espidfcpp::SwitchState switch_config_state = board_.switch_config().read();
-    espidfcpp::SwitchState switch_run_state = board_.switch_run().read();
-    mode_ = mode_from_switches(switch_config_state, switch_run_state);
+    mode_ = mode_from_switches(board_.switch_config().read());
 }
 
 void Application::update_sensor_configuration()
@@ -86,7 +83,7 @@ void Application::initialize_state() noexcept
 {
     // Turn on the sensors power
     board_.power().on();
-    // Mode switch is wired to VDD.
+    // The mode switch is read through its GPIO.
 
     // Measuring when all powered items were turned on.
     auto before = std::chrono::steady_clock::now();
@@ -282,8 +279,8 @@ void Application::initialize_state() noexcept
             logic::reboot();
         }
 
-        // Moving the selector leaves Configure mode; rebooting re-reads the
-        // switches and dispatches to the new mode.
+        // Moving the mode switch leaves Configure mode; rebooting re-reads it
+        // and dispatches to the new mode.
         update_mode();
         if (mode_ != Mode::kConfigure) {
             ESP_LOGI(kTag, "Mode changed; rebooting");
@@ -529,12 +526,6 @@ Application::PostMeasurementsResult Application::post_measurements(
     std::unreachable();
 }
 
-[[noreturn]] void Application::off_state() noexcept
-{
-    ESP_LOGI(kTag, "off_state");
-    logic::reboot();
-}
-
 [[noreturn]]
 void Application::application_main(void) noexcept
 {
@@ -542,15 +533,10 @@ void Application::application_main(void) noexcept
 
     initialize_state();
     switch (mode_) {
-        case Mode::kOff:
-            off_state();
         case Mode::kConfigure:
             configure_state();
         case Mode::kRun:
             run_state();
-        case Mode::kInvalid:
-            ESP_LOGE(kTag, "Mode switch poles both on; invalid state");
-            logic::reboot();
     }
     std::unreachable();
 }

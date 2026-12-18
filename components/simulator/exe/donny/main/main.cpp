@@ -31,7 +31,6 @@
 #include "logic/board.hpp"
 #include "simulator/board_simulator.hpp"
 #include "simulator/console_task.hpp"
-#include "simulator/restore_hardware.hpp"
 
 namespace {
 
@@ -80,15 +79,13 @@ extern "C" void app_main(void)
     esp_log_level_set("*", ESP_LOG_DEBUG);
     ESP_LOGI(kTag, "donny running (linux emulation)");
 
-    // Before the first NVS access, so the hook is in place when
-    // `restore_hardware()` opens its namespace.
+    // Before the first NVS access, so the hook is in place. NVS still stores
+    // configuration data, but no longer stores switch state.
     ESP_ERROR_CHECK(thermo::simulator::install_persistent_flash() ? ESP_OK
                                                                   : ESP_FAIL);
 
     allow_debugger_attach();
     thermo::simulator::BoardSimulator board;
-
-    thermo::simulator::restore_hardware(board);
 
     // Started before the application, so a driver can set up the board while
     // the application boots.

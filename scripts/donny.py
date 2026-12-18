@@ -269,7 +269,7 @@ def build_parser() -> CommandParser:
 
     switch = subparsers.add_parser(
         "switch", help="Stage a switch state in prepared JSON")
-    switch.add_argument("name", choices=("config", "run"),
+    switch.add_argument("name", choices=("config",),
                         help="Which switch to change")
     switch.add_argument("state", choices=("on", "off"),
                         help="Desired switch state")
@@ -297,7 +297,7 @@ def build_parser() -> CommandParser:
     no_sub.add_parser("power", help="Remove power from prepared JSON")
     no_switch = no_sub.add_parser(
         "switch", help="Remove a switch from prepared JSON")
-    no_switch.add_argument("name", choices=("config", "run"),
+    no_switch.add_argument("name", choices=("config",),
                            help="Which switch to remove")
     no_sub.add_parser("sensors", help="Remove sensors from prepared JSON")
 
@@ -311,14 +311,13 @@ def build_parser() -> CommandParser:
 def render_model(payload: dict) -> str:
     """Format a model/state payload for display.
 
-    Keys are ordered for readability: power first, then config/run switches,
+    Keys are ordered for readability: power first, then the config switch,
     LEDs, sensors, and the RTC cache, followed by any remaining fields.
     """
     ordered: dict[str, object] = {}
     preferred = (
         "power",
         "switch_config",
-        "switch_run",
         "led_red",
         "led_green",
         "leds",
@@ -679,7 +678,6 @@ class DonnyConsole:
         for key in (
             "power",
             "switch_config",
-            "switch_run",
             "rtc_bssid",
             "rtc_channel",
             "rtc_valid",
@@ -712,7 +710,7 @@ class DonnyConsole:
             if len(parts) == 1 or (
                 len(parts) == 2 and not before.endswith(" ")
             ):
-                return ["config", "run"]
+                return ["config"]
             return ["on", "off"]
         if parts[0] == "sensor":
             if len(parts) == 1 or (
@@ -744,7 +742,7 @@ class DonnyConsole:
             ):
                 return ["power", "switch", "sensors"]
             if parts[1] == "switch":
-                return ["config", "run"]
+                return ["config"]
             return []
         return []
 
@@ -870,8 +868,7 @@ class DonnyConsole:
                 self.pending.pop("sensors", None)
             else:
                 self.last_message = (
-                    "usage: no power | no switch config | no switch run"
-                    " | no sensors")
+                    "usage: no power | no switch config | no sensors")
                 return True
             return True
 

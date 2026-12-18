@@ -7,8 +7,9 @@ Review this code for potential issues, including:
 
 **Spec conformance (ESP32 Solar-Powered Thermometer Logger)**
 - Does the code match `Specification.md` (Rev 12) for operating modes
-  (Configure / Off / Run), sample buffer semantics, configuration keys, HTTPS
-  server behavior, LED semantics, RTC memory layout, and payload format?
+  (Configure / Run) and the power switch, sample buffer semantics,
+  configuration keys, HTTPS server behavior, LED semantics, RTC memory
+  layout, and payload format?
 - Are any deviations from the spec intentional and clearly justified?
 
 **ESP-IDF and toolchain**

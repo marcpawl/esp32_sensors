@@ -1,6 +1,6 @@
 // Internal pieces shared by the simulator console's translation units.
 //
-// The wire format is a flat object: power, the two switches, the RTC cache,
+// The wire format is a flat object: power, the mode switch, the RTC cache,
 // and the sensor list are settable on input; snapshots also render both LED
 // outputs and the simulated DS18B20 devices. These plain structs keep JSON
 // parsing, board mutation, and rendering in separate translation units without
@@ -52,7 +52,6 @@ struct SwitchField {
 struct SwitchFields {
     SwitchField power;
     SwitchField config;
-    SwitchField run;
 };
 
 struct SensorEntry {

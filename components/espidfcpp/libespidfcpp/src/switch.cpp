@@ -1,6 +1,6 @@
 // Mapping: a closed switch reads `SwitchState::kOn`, an open switch reads
 // `SwitchState::kOff`. The mode-sense wiring is active-high (Specification
-// §2.3): Configure drives GPIO 1 high and Run drives GPIO 2 high.
+// §2.3): GPIO 1 high is Config and GPIO 1 low is Run.
 //
 // Interrupts: `set_interrupt()` installs a GPIO ISR on any edge. The ISR runs
 // in interrupt context — it must be short and allocate nothing — so it only

@@ -635,8 +635,6 @@ ParsedLine parse_line(std::string_view line) noexcept
                 }
             } else if (key == "switch_config") {
                 static_cast<void>(to_switch_field(value, parsed.fields.config));
-            } else if (key == "switch_run") {
-                static_cast<void>(to_switch_field(value, parsed.fields.run));
             } else if (key == "rtc_bssid") {
                 parsed.rtc.presence = Presence::kPresent;
                 if (value.kind == ValueKind::kString &&

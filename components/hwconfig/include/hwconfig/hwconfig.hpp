@@ -17,8 +17,6 @@ inline constexpr auto onewire_max_sensors = 3;
 
 // Mode sense: Configure
 inline constexpr auto kSwitchConfig{GPIO_NUM_1};
-// Mode sense: Run
-inline constexpr auto kSwitchRun{GPIO_NUM_2};
 // 1-Wire bus + pull-up
 inline constexpr auto kWireBus{GPIO_NUM_4};
 // 3.3V power bus.

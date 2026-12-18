@@ -30,17 +30,17 @@ using thermo::simulator::RebootRequest;
 // They are ignored on input, so these input snapshots keep both LEDs off; cases
 // that need an on LED drive the board through its SoftLed view.
 constexpr std::string_view kOffSnapshot =
-    "{\"power\":\"off\",\"switch_config\":\"off\",\"switch_run\":\"off\","
+    "{\"power\":\"off\",\"switch_config\":\"off\","
     "\"led_red\":\"off\",\"led_green\":\"off\",\"sensors\":[],\"rtc_bssid\":"
     "\"00:00:00:00:00:00\",\"rtc_channel\":0,\"rtc_valid\":false,\"rtc_ntp_"
     "time\":0}";
 constexpr std::string_view kOnSnapshot =
-    "{\"power\":\"on\",\"switch_config\":\"on\",\"switch_run\":\"on\","
+    "{\"power\":\"on\",\"switch_config\":\"on\","
     "\"led_red\":\"off\",\"led_green\":\"off\",\"sensors\":[],\"rtc_bssid\":"
     "\"00:00:00:00:00:00\",\"rtc_channel\":0,\"rtc_valid\":false,\"rtc_ntp_"
     "time\":0}";
 constexpr std::string_view kSnapshot23 =
-    "{\"power\":\"off\",\"switch_config\":\"off\",\"switch_run\":\"off\","
+    "{\"power\":\"off\",\"switch_config\":\"off\","
     "\"led_red\":\"off\",\"led_green\":\"off\",\"sensors\":["
     "{\"number\":\"23\",\"device_id\":\"28:00:00:00:00:00:23:DF\","
     "\"temperature\":21.50}],"
@@ -106,7 +106,7 @@ TEST_CASE("console_protocol: a partial line leaves other fields alone",
         apply_line("{\"switch_config\":\"on\"}", board);
     expect_document(response,
                     "{\"power\":\"off\",\"switch_config\":\"on\","
-                    "\"switch_run\":\"off\",\"led_red\":\"off\","
+                    "\"led_red\":\"off\","
                     "\"led_green\":\"off\",\"sensors\":[],\"rtc_bssid\":\"00:"
                     "00:00:00:00:00\",\"rtc_channel\":0,\"rtc_valid\":false,"
                     "\"rtc_ntp_time\":0}");
@@ -122,7 +122,7 @@ TEST_CASE("console_protocol: snapshots render both LED outputs",
     board.soft_led_red.write(LedState::kOn);
     expect_document(apply_line("{}", board),
                     "{\"power\":\"off\",\"switch_config\":\"off\","
-                    "\"switch_run\":\"off\",\"led_red\":\"on\","
+                    "\"led_red\":\"on\","
                     "\"led_green\":\"off\",\"sensors\":[],\"rtc_bssid\":\"00:"
                     "00:00:00:00:00\",\"rtc_channel\":0,\"rtc_valid\":false,"
                     "\"rtc_ntp_time\":0}");
@@ -130,7 +130,7 @@ TEST_CASE("console_protocol: snapshots render both LED outputs",
     board.soft_led_green.write(LedState::kOn);
     expect_document(apply_line("{}", board),
                     "{\"power\":\"off\",\"switch_config\":\"off\","
-                    "\"switch_run\":\"off\",\"led_red\":\"on\","
+                    "\"led_red\":\"on\","
                     "\"led_green\":\"on\",\"sensors\":[],\"rtc_bssid\":\"00:00:"
                     "00:00:00:00\",\"rtc_channel\":0,\"rtc_valid\":false,\"rtc_"
                     "ntp_time\":0}");
@@ -138,7 +138,7 @@ TEST_CASE("console_protocol: snapshots render both LED outputs",
     board.soft_led_red.write(LedState::kOff);
     expect_document(apply_line("{}", board),
                     "{\"power\":\"off\",\"switch_config\":\"off\","
-                    "\"switch_run\":\"off\",\"led_red\":\"off\","
+                    "\"led_red\":\"off\","
                     "\"led_green\":\"on\",\"sensors\":[],\"rtc_bssid\":\"00:00:"
                     "00:00:00:00\",\"rtc_channel\":0,\"rtc_valid\":false,\"rtc_"
                     "ntp_time\":0}");
@@ -158,7 +158,7 @@ TEST_CASE("console_protocol: LED fields are report-only on input",
     board.soft_led_red.write(LedState::kOn);
     expect_document(apply_line("{\"led_red\":\"off\"}", board),
                     "{\"power\":\"off\",\"switch_config\":\"off\","
-                    "\"switch_run\":\"off\",\"led_red\":\"on\","
+                    "\"led_red\":\"on\","
                     "\"led_green\":\"off\",\"sensors\":[],\"rtc_bssid\":\"00:"
                     "00:00:00:00:00\",\"rtc_channel\":0,\"rtc_valid\":false,"
                     "\"rtc_ntp_time\":0}");
@@ -175,7 +175,7 @@ TEST_CASE("console_protocol: a bad power value reports the state",
     expect_document(response,
                     "{\"error\":\"power must be \\\"on\\\" or \\\"off\\\"\","
                     "\"state\":{\"power\":\"off\",\"switch_config\":\"off\","
-                    "\"switch_run\":\"off\",\"led_red\":\"off\","
+                    "\"led_red\":\"off\","
                     "\"led_green\":\"off\",\"sensors\":[],\"rtc_bssid\":\"00:"
                     "00:00:00:00:00\",\"rtc_channel\":0,\"rtc_valid\":false,"
                     "\"rtc_ntp_time\":0}}");
@@ -195,7 +195,7 @@ TEST_CASE("console_protocol: malformed and non-object inputs",
     expect_document(apply_line("42", board),
                     "{\"error\":\"document must be a JSON object\","
                     "\"state\":{\"power\":\"off\",\"switch_config\":\"off\","
-                    "\"switch_run\":\"off\",\"led_red\":\"off\","
+                    "\"led_red\":\"off\","
                     "\"led_green\":\"off\",\"sensors\":[],\"rtc_bssid\":\"00:"
                     "00:00:00:00:00\",\"rtc_channel\":0,\"rtc_valid\":false,"
                     "\"rtc_ntp_time\":0}}");
@@ -211,7 +211,7 @@ TEST_CASE("console_protocol: power off reboots before switches change",
     const ConsoleResponse response =
         apply_line("{\"power\":\"off\",\"switch_config\":\"off\"}", board);
     TEST_ASSERT_EQUAL_STRING(
-        "{\"power\":\"off\",\"switch_config\":\"on\",\"switch_run\":\"on\","
+        "{\"power\":\"off\",\"switch_config\":\"on\","
         "\"led_red\":\"off\",\"led_green\":\"off\",\"sensors\":[],\"rtc_"
         "bssid\":\"00:00:00:00:00:00\",\"rtc_channel\":0,\"rtc_valid\":false,"
         "\"rtc_ntp_time\":0}",
@@ -239,7 +239,7 @@ TEST_CASE("console_protocol: sensors render numbers, ids, and temperatures",
         "{\"sensors\":[{\"number\":\"3\",\"temperature\":21.5},"
         "{\"number\":\"23\",\"temperature\":null}]}";
     constexpr std::string_view expected =
-        "{\"power\":\"off\",\"switch_config\":\"off\",\"switch_run\":\"off\","
+        "{\"power\":\"off\",\"switch_config\":\"off\","
         "\"led_red\":\"off\",\"led_green\":\"off\",\"sensors\":["
         "{\"number\":\"03\",\"device_id\":\"28:00:00:00:00:00:03:FC\","
         "\"temperature\":21.50},"
@@ -259,7 +259,7 @@ TEST_CASE("console_protocol: sensors render numbers, ids, and temperatures",
     expect_document(
         replaced,
         "{\"power\":\"off\",\"switch_config\":\"off\","
-        "\"switch_run\":\"off\",\"led_red\":\"off\","
+        "\"led_red\":\"off\","
         "\"led_green\":\"off\",\"sensors\":["
         "{\"number\":\"0A\","
         "\"device_id\":\"28:00:00:00:00:00:0A:60\","
@@ -281,7 +281,7 @@ TEST_CASE("console_protocol: negative temperature renders two decimals",
     expect_document(
         apply_line("{\"sensors\":[{\"number\":\"ff\",\"temperature\":-5.25}]}",
                    board),
-        "{\"power\":\"off\",\"switch_config\":\"off\",\"switch_run\":\"off\","
+        "{\"power\":\"off\",\"switch_config\":\"off\","
         "\"led_red\":\"off\",\"led_green\":\"off\",\"sensors\":["
         "{\"number\":\"FF\",\"device_id\":\"28:00:00:00:00:00:FF:2B\","
         "\"temperature\":-5.25}],"
@@ -340,7 +340,7 @@ TEST_CASE("console_protocol: RTC fields round-trip through the store",
     normalize(board);
 
     constexpr std::string_view kLearned =
-        "{\"power\":\"off\",\"switch_config\":\"off\",\"switch_run\":\"off\","
+        "{\"power\":\"off\",\"switch_config\":\"off\","
         "\"led_red\":\"off\",\"led_green\":\"off\",\"sensors\":[],"
         "\"rtc_bssid\":\"AA:BB:CC:DD:EE:FF\",\"rtc_channel\":6,"
         "\"rtc_valid\":true,\"rtc_ntp_time\":1780000000}";
@@ -367,7 +367,7 @@ TEST_CASE("console_protocol: RTC fields round-trip through the store",
         board);
     expect_document(edited,
                     "{\"power\":\"off\",\"switch_config\":\"off\","
-                    "\"switch_run\":\"off\",\"led_red\":\"off\","
+                    "\"led_red\":\"off\","
                     "\"led_green\":\"off\",\"sensors\":[],"
                     "\"rtc_bssid\":\"01:02:03:04:05:06\",\"rtc_channel\":11,"
                     "\"rtc_valid\":true,\"rtc_ntp_time\":1780000000}");
@@ -375,7 +375,7 @@ TEST_CASE("console_protocol: RTC fields round-trip through the store",
                                "\"rtc_channel\":0,\"rtc_valid\":false}",
                                board),
                     "{\"power\":\"off\",\"switch_config\":\"off\","
-                    "\"switch_run\":\"off\",\"led_red\":\"off\","
+                    "\"led_red\":\"off\","
                     "\"led_green\":\"off\",\"sensors\":[],"
                     "\"rtc_bssid\":\"00:00:00:00:00:00\",\"rtc_channel\":0,"
                     "\"rtc_valid\":false,\"rtc_ntp_time\":1780000000}");
@@ -391,7 +391,7 @@ TEST_CASE("console_protocol: rtc_ntp_time is independent of the AP cache",
     normalize(board);
 
     constexpr std::string_view kSynced =
-        "{\"power\":\"off\",\"switch_config\":\"off\",\"switch_run\":\"off\","
+        "{\"power\":\"off\",\"switch_config\":\"off\","
         "\"led_red\":\"off\",\"led_green\":\"off\",\"sensors\":[],"
         "\"rtc_bssid\":\"00:00:00:00:00:00\",\"rtc_channel\":0,"
         "\"rtc_valid\":false,\"rtc_ntp_time\":4294967295}";
@@ -461,7 +461,7 @@ TEST_CASE("console_protocol: invalid RTC values report the current state",
     normalize(board);
 
     constexpr std::string_view kLearned =
-        "{\"power\":\"off\",\"switch_config\":\"off\",\"switch_run\":\"off\","
+        "{\"power\":\"off\",\"switch_config\":\"off\","
         "\"led_red\":\"off\",\"led_green\":\"off\",\"sensors\":[],"
         "\"rtc_bssid\":\"AA:BB:CC:DD:EE:FF\",\"rtc_channel\":6,"
         "\"rtc_valid\":true,\"rtc_ntp_time\":0}";
