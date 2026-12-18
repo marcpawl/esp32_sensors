@@ -33,12 +33,9 @@ lower layers: `liblogic` is public because `BoardSimulator` derives from
 `THERMO_WIFI_BACKEND=HWSIM` so `libespidfcpp` links `hal_hwsim` instead of the
 stub WiFi driver; running it requires the privileged `dev.py wifi` container.
 
-`restore_hardware()` reads the two mode-sense pole positions from NVS and
-drives matching `SoftSwitch`es. Call it in `app_main` before the board is
-constructed: firmware poles survive a reboot, simulator GPIO levels do
-not. The console and the save side share the public namespace and key
-constants; values are stored as bool/uint8 0/1. See
-`simulator/restore_hardware.hpp`.
+Switch state is never stored in NVS. `scripts/donny.py` preserves the
+`power` and `switch_config` fields from the last model and re-applies them
+when it restarts `donny`.
 
 ## Debugging
 
@@ -57,9 +54,11 @@ be launched from CLion or need `ptrace_scope=0`.
 
 `donny` has no hardware for a test driver to change, so `ConsoleTask` is
 that channel: one JSON object per line on stdin, a complete state
-snapshot per line on stdout. See
-`libsimulator/src/console_protocol_detail.hpp` and its parse/render sources
-for the fields and error forms; do not duplicate the field list here.
+snapshot per line on stdout. The protocol models the single mode switch
+as `switch_config` alongside `power`; NVS does not hold switch state.
+See `libsimulator/src/console_protocol_detail.hpp` and its parse/render
+sources for the fields and error forms; do not duplicate the field list
+here.
 
 Non-obvious constraints:
 
@@ -90,21 +89,20 @@ state; `--new-nvs` overwrites only the `DATA/NVS` partition.
   CLion run configuration persist with no environment.
 - An image whose partition table no longer matches the build is refused
   with a message to delete it: NVS must not write through a stale layout.
-- `install_persistent_flash()` runs at the top of `app_main`, before
-  `restore_hardware()` opens the first `Nvs`. It uses the same
-  `esp_private` hook that `unit-tests/esp-idf-stability` pins; that suite
-  runs first only when the container's ESP-IDF differs from the version it
-  last passed under.
+- `install_persistent_flash()` runs at the top of `app_main`, before the
+  first `Nvs` access; NVS still stores configuration data but no switch
+  state. It uses the same `esp_private` hook that
+  `unit-tests/esp-idf-stability` pins; that suite runs first only when the
+  container's ESP-IDF differs from the version it last passed under.
 
 ## Host tests
 
 `tests/libsimulatortestcases/` publicly requires `libsimulator` and
 privately requires `libespidfcpp`, `liblogic`, `hal_stub`, and `unity`.
-`test_restore_hardware.cpp` writes pole positions through `Nvs`, runs
-`restore_hardware()`, and reads the resulting pin levels; the pin numbers
-come from `logic/pin_map.hpp`, as the component's do. Add cases in new
-sources and list them in `CMakeLists.txt`; `WHOLE_ARCHIVE` keeps
-registrations linked.
+The cases exercise the one-switch console protocol and the hardware
+stores; pin numbers come from `logic/pin_map.hpp`, as the component's do.
+Add cases in new sources and list them in `CMakeLists.txt`;
+`WHOLE_ARCHIVE` keeps registrations linked.
 
 The chip driver must not add `components/simulator/tests` to its component
 search path. Run the cases through

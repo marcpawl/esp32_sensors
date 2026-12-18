@@ -86,7 +86,7 @@ review after each bucket.
     unit-tests/unit-tests-linux` pass. No live code uses `switch_run`,
     `soft_switch_run`, `kSwitchRun`, or `sw_run`.
 
-- [ ] 4. Update the board model and documentation
+- [x] 4. Update the board model and documentation
   - In `wokwi/diagram.json`, remove the `sw_run` part, its two connections,
     and the stale RUN text part. Keep one slide switch on `GPIO_NUM_1` and
     label its ON position Config and its OFF position Run.

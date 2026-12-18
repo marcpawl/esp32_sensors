@@ -4,10 +4,11 @@
 
 A solar-powered, battery-backed ESP32-S3 that samples three DS18B20
 thermometers on a shared 1-Wire bus and uploads readings to a remote URL over
-WiFi at a configurable cadence. Behavior is controlled by a 3-position
-ON-OFF-ON switch (Configure / Off / Run). Between samples the device
-uses **deep sleep** to minimize power; the sample buffer and Wi-Fi connection
-cache live in **RTC memory** so they survive sleep and backoff reboots.
+WiFi at a configurable cadence. A power switch removes power from the
+board, and a separate mode switch selects Configure (ON) or Run (OFF).
+Between samples the device uses **deep sleep** to minimize power; the
+sample buffer and Wi-Fi connection cache live in **RTC memory** so they
+survive sleep and backoff reboots.
 
 ---
 
@@ -213,25 +214,23 @@ layout.
 
 ### 2.2 Power Design
 
-Center switch is configured as: Configure/Off/Run.
+A power switch controls power to the regulator and the ESP32. A separate
+mode switch selects Configure (ON) or Run (OFF).
 
-Center switch position may cut  all power to the regulator and ESP32.
-
-For boards that are constantly powered, such as when the USB
-port is being used for debugging, the firmware checks the
-switch position and if off may delay for unspecified time,
-then reboot.  The purpose of the delay is to allow for attachment
-of debugging environments.
+Turning the power switch off removes all power from the ESP32; the
+battery continues charging.
 
 
 ---
 
 ## 3. Operating Modes
 
-### 3.1 Switch Center — OFF
-No power to ESP32. Battery continues charging.
+### 3.1 Power Switch Off
 
-### 3.2 Switch Left — CONFIGURE MODE
+No firmware is running. No power to the ESP32; the battery continues
+charging.
+
+### 3.2 Mode Switch On — CONFIGURE MODE
 
 1. Both LEDs ON (solid).
 2. WiFi **AP + station (APSTA)** mode (credentials from NVS, factory default
@@ -250,7 +249,7 @@ No power to ESP32. Battery continues charging.
    that boot, and a press that begins after Configure mode is running is
    ignored.
 
-### 3.3 Switch Right — RUN MODE
+### 3.3 Mode Switch Off — RUN MODE
 
 On boot (which occurs on every deep-sleep wake), firmware detects Run.
 
@@ -434,7 +433,7 @@ RTC memory**.
 - **On overflow: drop the oldest sample** (FIFO eviction).
 - Cleared after successful upload.
 - Accumulates freely while in **TX_INHIBITED**.
-- **Lost on power-off** (switch to center, battery removal). Acceptable per
+- **Lost on power-off** (power switch off, battery removal). Acceptable per
   §11.2.
 
 ### 4.3 Persistence
@@ -447,7 +446,7 @@ The RTC buffer survives:
 
 It does **not** survive:
 
-- Switch to center (power removed).
+- Power switch off (power removed).
 - Battery depletion.
 - Firmware reflash.
 
@@ -725,7 +724,7 @@ Panel ≈ 8 / 0.504 / 3 ≈ 5.3 mW
 1. **Charge controller** — TBD (quiescent current matters most now that
    everything else is ~250 µA).
 2. **Buffer persistence across power-off** — acceptable to lose buffered
-   samples on switch-to-center? (Current answer: yes.)
+   samples when the power switch is off? (Current answer: yes.)
 3. ~~Light sleep vs. deep sleep~~ — **resolved: deep sleep + caching.**
 4. **Default thresholds** — `3400 / 3700 mV` correct for your chemistry?
 5. ~~Battery ADC pin~~ — **resolved: GPIO 34 with divider.**
