@@ -1,14 +1,12 @@
-// Maps the two mode-sense pole states onto an operating mode (§3).
+// Maps the mode-switch state onto an operating mode (§3).
 //
-// The board exposes the 3-position ON-OFF-ON switch (a DPDT, §2.3) as two
-// independent `Switch` poles — `config_switch()` and `run_switch()` — one
-// per mode-sense pole. Interpreting that pair is logic, not hardware, so it
-// lives here in the `liblogic` component rather than in the HAL.
+// The board exposes one mode switch on GPIO 1: on means Configure, off means
+// Run. The separate power switch cuts power to the board, so it has no
+// software mode. Interpreting the switch is logic, not hardware, so it lives
+// here in the `liblogic` component rather than in the HAL.
 //
 // This header is deliberately free of chip-specific ESP-IDF dependencies (and
-// of `reboot()`), so the mapping is pure, `constexpr`, and host-testable. An
-// impossible pole pair is reported as `Mode::kInvalid` instead of rebooting:
-// the caller decides how to fail loudly.
+// of `reboot()`), so the mapping is pure, `constexpr`, and host-testable.
 #pragma once
 
 // NOLINTBEGIN
@@ -22,35 +20,18 @@
 
 namespace thermo::logic {
 
-// Maps the two mode-sense pole states to a mode (§3.1-§3.3).
+// Maps the mode-switch state to a mode (§3.2-§3.3).
 //
-// A healthy DPDT ON-OFF-ON switch energizes at most one sense pole:
-//   - Configure pole on  → left position  → `Mode::kConfigure` (§3.2)
-//   - Run pole on        → right position → `Mode::kRun` (§3.3)
-//   - neither on         → center         → `Mode::kOff` (§3.1)
-//   - both on            → bounce or wiring fault → `Mode::kInvalid`
-//
-// Both-off is reported as `kOff` rather than as an error: the center position
-// cuts power to the regulator, so a running firmware only observes it
-// transiently (e.g. while the switch is passing through center). The
-// parameters are the two poles in the switch's own order (§3.1-§3.3):
-// Configure pole, then Run pole.
+// A closed switch drives GPIO 1 high and selects `Mode::kConfigure`; an open
+// switch leaves it low and selects `Mode::kRun`. There is no software Off or
+// invalid pole-pair state: power is removed by the separate power switch.
 [[nodiscard]] constexpr Mode mode_from_switches(
-    espidfcpp::SwitchState config, espidfcpp::SwitchState run) noexcept
+    espidfcpp::SwitchState mode_switch) noexcept
 {
-    const bool config_on = config == espidfcpp::SwitchState::kOn;
-    const bool run_on = run == espidfcpp::SwitchState::kOn;
-    if (config_on && !run_on) {
+    if (mode_switch == espidfcpp::SwitchState::kOn) {
         return Mode::kConfigure;
     }
-    if (!config_on && run_on) {
-        return Mode::kRun;
-    }
-    if (!config_on && !run_on) {
-        return Mode::kOff;
-    }
-    // Both poles energized: the switch is bouncing or miswired/shorted.
-    return Mode::kInvalid;
+    return Mode::kRun;
 }
 
 }  // namespace thermo::logic

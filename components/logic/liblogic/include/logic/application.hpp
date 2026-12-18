@@ -1,10 +1,9 @@
 // Application entry point (§3).
 //
 // Part of the `liblogic` component: deciding what the device does with its
-// power budget — read the mode-sense poles, then dispatch to Configure, Off,
-// Run, or handle an invalid pole pair — is board-independent application
-// behaviour. It belongs next to the mode
-// vocabulary (`logic/mode.hpp`) and the pole mapping
+// power budget — read the mode switch, then dispatch to Configure or Run — is
+// board-independent application behaviour. It belongs next to the mode
+// vocabulary (`logic/mode.hpp`) and the switch mapping
 // (`logic/mode_selection.hpp`) rather than in the firmware's `app_main`, which
 // stays a thin C-linkage shim.
 //
@@ -35,9 +34,8 @@
 
 namespace thermo::logic {
 
-// Runs the application: reads the two mode-sense poles and dispatches to
-// Configure mode, the Off position, or the Run-mode loop (§3). Called once
-// from `app_main`.
+// Runs the application: reads the mode switch and dispatches to Configure
+// mode or the Run-mode loop (§3). Called once from `app_main`.
 class Application {
   private:
     constexpr static char const* const kTag = "Application";
@@ -54,7 +52,7 @@ class Application {
     void application_main(void) noexcept;
 
   private:
-    // Update #mode_ based on the current switch states.
+    // Update #mode_ from the current mode-switch state.
     void update_mode() noexcept;
 
     // Update the sensor configuration so physically connected sensors
@@ -64,7 +62,6 @@ class Application {
     void initialize_state(void) noexcept;
     [[noreturn]] void configure_state() noexcept;
     [[noreturn]] void run_state() noexcept;
-    [[noreturn]] void off_state() noexcept;
 
     /** Build the station config for one policy attempt from stored settings. */
     [[nodiscard]] espidfcpp::StationConfig make_station_config(
@@ -117,7 +114,7 @@ class Application {
 
     Board& board_;
     RtcDataStore& rtc_data_store_;
-    Mode mode_{Mode::kInvalid};
+    Mode mode_{Mode::kRun};
     ConfigurationData configuration_data_;
     espidfcpp::ChipTemperature chip_temperature_;
     espidfcpp::WifiRadio wifi_radio_;
