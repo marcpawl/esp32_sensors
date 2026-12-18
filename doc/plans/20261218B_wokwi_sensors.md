@@ -49,7 +49,7 @@ one at a time.
   **Done when:** `./scripts/dev.py build unit-tests/unit-tests-esp32` succeeds
   and the test still compiles only for the chip target.
 
-- [ ] **Bucket 3 — Verification and quality gates**
+- [x] **Bucket 3 — Verification and quality gates**
 
   - Run the applicable quality checks from `quality_checks` through
     `./scripts/dev.py` for the changed C++/CMake files and fix any findings.
