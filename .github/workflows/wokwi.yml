@@ -116,7 +116,10 @@ jobs:
           path: wokwi
           timeout: 180000
           expect_text: 'UNIT_TESTS_ESP32: PASS'
-          fail_text: 'UNIT_TESTS_ESP32: FAIL'
+          # A failed assertion aborts and ESP-IDF's panic handler prints
+          # "Backtrace:" before rebooting. Fail on that first panic line so
+          # the restarted suite does not spend the rest of the Wokwi timeout.
+          fail_text: 'Backtrace:'
           serial_log_file: wokwi-serial.log
           heap_interval: 1000
           heap_min_free: 160000

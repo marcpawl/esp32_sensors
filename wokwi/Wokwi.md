@@ -117,7 +117,7 @@ The Wokwi CLI uses `wokwi.toml` directly:
 ```bash
 wokwi-cli wokwi --timeout 180000 \
     --expect-text "UNIT_TESTS_ESP32: PASS" \
-    --fail-text "UNIT_TESTS_ESP32: FAIL" \
+    --fail-text "Backtrace:" \
     --heap-interval 1000 --heap-min-free 160000 \
     --heap-csv heap.csv
 ```
@@ -143,9 +143,12 @@ Use a manual dispatch when you need a run before the next night:
 gh workflow run wokwi.yml --ref v0.1 -f force=true
 ```
 
-The Wokwi step expects `UNIT_TESTS_ESP32: PASS` and fails on
-`UNIT_TESTS_ESP32: FAIL`. The serial log and heap CSV are uploaded as
-`wokwi-diagnostics` only when a step fails.
+The Wokwi step expects `UNIT_TESTS_ESP32: PASS` and fails on the ESP-IDF
+panic `Backtrace:` line. A failed assertion aborts the firmware and the
+panic handler prints that line before rebooting the chip, so stopping there
+ends the job at the first unexpected failure instead of letting the
+restarted suite consume the rest of the Wokwi timeout. The serial log and
+heap CSV are uploaded as `wokwi-diagnostics` only when a step fails.
 
 Heap monitoring uses a floor of 160000 bytes. The current baseline run
 sampled 25 points and reached a lowest free heap of 178880 bytes; the
