@@ -8,7 +8,7 @@
       "id": "esp",
       "top": 100,
       "left": 200,
-      "attrs": { "flashSize": "2" }
+      "attrs": { "flashSize": "2", "macAddress": "02:00:00:00:00:01" }
     },
     {
       "type": "wokwi-slide-switch",
@@ -60,7 +60,11 @@
       "top": -101.42,
       "left": 631.63,
       "rotate": 90,
-      "attrs": { "deviceID": "000000000001", "familyCode": "28" }
+      "attrs": {
+        "deviceID": "000000000001",
+        "familyCode": "28",
+        "temperature": "21.5"
+      }
     },
     {
       "type": "wokwi-ds18b20",
@@ -68,7 +72,11 @@
       "top": -216.62,
       "left": 650.83,
       "rotate": 90,
-      "attrs": { "deviceID": "000000000002", "familyCode": "28" }
+      "attrs": {
+        "deviceID": "000000000002",
+        "familyCode": "28",
+        "temperature": "23.0"
+      }
     },
     {
       "type": "wokwi-resistor",
