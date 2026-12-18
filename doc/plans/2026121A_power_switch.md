@@ -34,7 +34,7 @@ review after each bucket.
     mcgowan` and `./scripts/dev.py test-linux unit-tests/unit-tests-linux`
     pass. No live code references `Mode::kOff` or `Mode::kInvalid`.
 
-- [ ] 2. Remove switch persistence from NVS and restore state in Python
+- [x] 2. Remove switch persistence from NVS and restore state in Python
   - Delete `components/simulator/libsimulator/include/simulator/
     restore_hardware.hpp`, `src/restore_hardware.cpp`, and
     `tests/libsimulatortestcases/test_restore_hardware.cpp`.

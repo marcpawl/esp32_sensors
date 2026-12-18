@@ -26,7 +26,6 @@ idf_component_register(
         "src/console_protocol.cpp"
         "src/console_render.cpp"
         "src/console_task.cpp"
-        "src/restore_hardware.cpp"
     INCLUDE_DIRS
         "include"
     REQUIRES
@@ -43,6 +42,5 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/simulator/board_simulator.hpp"
     "include/simulator/console_protocol.hpp"
     "include/simulator/console_task.hpp"
-    "include/simulator/restore_hardware.hpp"
     "include/simulator/volatile_rtc_data_store.hpp"
 )

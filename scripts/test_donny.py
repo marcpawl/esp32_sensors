@@ -517,10 +517,9 @@ class ConsoleCommandTests(unittest.TestCase):
 
     def test_switch_commands_stage_pending(self):
         self.console.handle_command("switch config on")
-        self.console.handle_command("switch run off")
         self.assertEqual(
             self.console.pending,
-            {"switch_config": "on", "switch_run": "off"},
+            {"switch_config": "on"},
         )
         self.assertEqual(self.sent, [])
 
@@ -534,11 +533,11 @@ class ConsoleCommandTests(unittest.TestCase):
 
     def test_send_transmits_pending(self):
         self.console.handle_command("power on")
-        self.console.handle_command("switch run on")
+        self.console.handle_command("switch config on")
         keep_running = self.console.handle_command("send")
         self.assertTrue(keep_running)
         self.assertEqual(
-            self.sent, [{"power": "on", "switch_run": "on"}]
+            self.sent, [{"power": "on", "switch_config": "on"}]
         )
 
     def test_show_requests_snapshot(self):
@@ -740,7 +739,7 @@ class ModelParsingTests(unittest.TestCase):
 
     def test_model_line_updates_current_model(self):
         console = donny.DonnyConsole(Path("/tmp/donny.elf"))
-        payload = {"switch_run": "off", "switch_config": "off"}
+        payload = {"switch_config": "off"}
         line = donny.MODEL_PREFIX + json.dumps(payload)
 
         out = io.StringIO()
@@ -750,7 +749,7 @@ class ModelParsingTests(unittest.TestCase):
         self.assertEqual(console.model, payload)
         text = out.getvalue()
         self.assertIn("MODEL", text)
-        self.assertIn('"switch_run": "off"', text)
+        self.assertIn('"switch_config": "off"', text)
 
     def test_non_model_lines_are_ignored(self):
         console = donny.DonnyConsole(Path("/tmp/donny.elf"))
@@ -832,8 +831,8 @@ class SendTests(unittest.TestCase):
         process.stdin = stdin
         process.poll.return_value = None
         console.process = process
-        console.send({"switch_run": "on"})
-        self.assertEqual(stdin.getvalue(), '{"switch_run":"on"}\n')
+        console.send({"switch_config": "on"})
+        self.assertEqual(stdin.getvalue(), '{"switch_config":"on"}\n')
 
     def test_send_echoes_json_as_sent(self):
         console = donny.DonnyConsole(Path("/tmp/donny.elf"))
@@ -841,10 +840,10 @@ class SendTests(unittest.TestCase):
         process.stdin = io.StringIO()
         process.poll.return_value = None
         console.process = process
-        console.send({"switch_run": "on"})
+        console.send({"switch_config": "on"})
         self.assertEqual(
             console.console_snapshot(),
-            (('{"switch_run":"on"}', True),),
+            (('{"switch_config":"on"}', True),),
         )
 
     def test_failed_send_is_not_echoed(self):
@@ -853,7 +852,7 @@ class SendTests(unittest.TestCase):
         process.stdin.write.side_effect = BrokenPipeError
         process.poll.return_value = None
         console.process = process
-        console.send({"switch_run": "on"})
+        console.send({"switch_config": "on"})
         self.assertEqual(console.console_snapshot(), ())
 
     def test_preserved_state_copies_sensors_without_device_id(self):
@@ -907,6 +906,7 @@ class SendTests(unittest.TestCase):
         console.auto_restart = True
         console.model = {
             "power": "on",
+            "switch_config": "on",
             "rtc_bssid": "AA:BB:CC:DD:EE:FF",
             "rtc_channel": 6,
             "rtc_valid": True,
@@ -929,6 +929,9 @@ class SendTests(unittest.TestCase):
             console._read_stdout(io.StringIO(""))
         popen.assert_called_once()
         sent = json.loads(process.stdin.getvalue())
+        self.assertEqual(list(sent)[:2], ["power", "switch_config"])
+        self.assertEqual(sent["power"], "on")
+        self.assertEqual(sent["switch_config"], "on")
         self.assertEqual(sent["rtc_bssid"], "AA:BB:CC:DD:EE:FF")
         self.assertEqual(sent["rtc_channel"], 6)
         self.assertIs(sent["rtc_valid"], True)
@@ -1212,7 +1215,6 @@ class TUILayoutTests(unittest.TestCase):
         self.tui.console.model = {
             "power": "off",
             "switch_config": "off",
-            "switch_run": "off",
             "led_red": "off",
             "led_green": "off",
             "sensors": [

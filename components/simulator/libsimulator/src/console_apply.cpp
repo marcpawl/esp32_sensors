@@ -14,12 +14,10 @@
 #include <cassert>
 #include <optional>
 
-#include "espidfcpp/nvs.hpp"
 #include "espidfcpp/softswitch.hpp"
 #include "espidfcpp/switch.hpp"
 #include "hal_stub/ds18b20_stub.hpp"
 #include "logic/pin_map.hpp"
-#include "simulator/restore_hardware.hpp"
 
 namespace thermo::simulator::detail {
 namespace {
@@ -40,7 +38,6 @@ constexpr char const* const kTag = "console";
                                          const RtcFields& rtc,
                                          BoardSimulator& board) noexcept
 {
-    espidfcpp::Nvs<espidfcpp::NvsMode::ReadWrite> nvs(kSwitchNamespace);
     bool reboot_needed = false;
 
     if (fields.power.presence == Presence::kPresent) {
@@ -80,13 +77,11 @@ constexpr char const* const kTag = "console";
 
     if (fields.config.presence == Presence::kPresent) {
         board.soft_switch_config.set(switch_state(fields.config.value));
-        nvs.write(kConfigSwitchKey, fields.config.value == SwitchValue::kOn);
         ESP_LOGI(kTag, "switch_config %d",
                  fields.config.value == SwitchValue::kOn);
     }
     if (fields.run.presence == Presence::kPresent) {
         board.soft_switch_run.set(switch_state(fields.run.value));
-        nvs.write(kRunSwitchKey, fields.run.value == SwitchValue::kOn);
         ESP_LOGI(kTag, "switch_run %d", fields.run.value == SwitchValue::kOn);
     }
 
