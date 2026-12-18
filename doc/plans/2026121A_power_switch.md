@@ -110,7 +110,7 @@ review after each bucket.
     outside `doc/plans/` describes a DPDT selector, `Mode::kOff`,
     `Mode::kInvalid`, `switch_run`, or GPIO 2 as a mode sense input.
 
-- [ ] 5. Verify the finished change
+- [x] 5. Verify the finished change
   - Search the live tree for `Mode::kOff`, `Mode::kInvalid`, `switch_run`,
     `sw_run`, `kSwitchRun`, `kRunSwitchKey`, and `restore_hardware`. Ignore
     `doc/plans/`, `doc/plans/archive/`, and `third_party/`.
