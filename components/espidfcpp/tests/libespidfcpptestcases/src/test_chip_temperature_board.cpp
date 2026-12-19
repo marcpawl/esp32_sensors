@@ -23,8 +23,8 @@ namespace {
 // driver reports an out-of-range reading there. `wokwi/diagram.json` gives
 // the simulated board this locally administered MAC address; it is the only
 // reason this case skips, so a real board still asserts the sensor reading.
-constexpr std::array<std::uint8_t, 6> kWokwiBoardMac{
-    0x02, 0x00, 0x00, 0x00, 0x00, 0x01};
+constexpr std::array<std::uint8_t, 6> kWokwiBoardMac{0x02, 0x00, 0x00,
+                                                     0x00, 0x00, 0x01};
 
 }  // namespace
 
