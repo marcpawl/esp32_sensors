@@ -68,7 +68,12 @@ deep sleep.
 A single 4.7 kOhm resistor, `r_onewire`, pulls the shared DQ net up to
 3V3.1; yellow marks the DQ side and red the supply side. Both sensors
 have the `28` family code, with unique device IDs `000000000001` and
-`000000000002`.
+`000000000002`. They report fixed temperatures of 21.5 °C (`sensor_1`)
+and 23.0 °C (`sensor_2`).
+
+The board uses the locally administered MAC address
+`02:00:00:00:00:01` so the on-target chip-temperature test can identify
+Wokwi and skip the internal sensor assertion there.
 
 Wokwi models two sensors, while the driver and the reference board allow
 three. This plan only adds the wiring; it does not yet drive the sensors.
