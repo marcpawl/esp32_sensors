@@ -22,7 +22,10 @@ namespace {
 // The suite runs on the main task and does not otherwise block. Under Wokwi
 // the cases take longer than the 5-second task watchdog timeout, so give the
 // idle task a tick after each case to reset the watchdog.
-void yield_to_idle() { vTaskDelay(1); }
+void yield_to_idle()
+{
+    vTaskDelay(1);
+}
 
 }  // namespace
 
