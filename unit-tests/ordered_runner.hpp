@@ -61,7 +61,7 @@ constexpr int layer_for_source(const char* source) noexcept
 
 }  // namespace detail
 
-inline void run_all_tests_in_layer_order()
+inline void run_all_tests_in_layer_order(void (*between_tests)() = nullptr)
 {
     const int count = unity_get_test_count();
     std::vector<detail::IndexedTest> tests;
@@ -82,6 +82,9 @@ inline void run_all_tests_in_layer_order()
 
     for (const detail::IndexedTest& test : tests) {
         unity_run_test_by_index(test.index);
+        if (between_tests != nullptr) {
+            between_tests();
+        }
     }
 }
 
