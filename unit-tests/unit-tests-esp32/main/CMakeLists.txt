@@ -11,6 +11,7 @@ idf_component_register(
         "${CMAKE_CURRENT_LIST_DIR}/../.."
     PRIV_REQUIRES
         unity
+        freertos
         libutilitytestcases
         libespidfcpptestcases
         liblogictestcases
