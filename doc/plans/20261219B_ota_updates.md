@@ -17,7 +17,7 @@ enabled.
 Implementation follows `.opencode/skills/plan_execution/SKILL.md`. Stop for
 review after each bucket.
 
-- [ ] 1. Firmware version identity and release comparison
+- [x] 1. Firmware version identity and release comparison
   - Add a pure version module in `liblogic`, e.g.
     `include/logic/firmware_version.hpp` and `src/firmware_version.cpp`.
     - Define the release tag format `v<major>.<minor>-<YYYYMMDD>` (allow an

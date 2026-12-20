@@ -14,6 +14,7 @@ set(test_srcs
     "test_build_json.cpp"
     "test_measurement_uploader.cpp"
     "test_receiver_response.cpp"
+    "test_firmware_version.cpp"
     "test_configuration_data.cpp"
     "test/web/test_configuration_page.cpp"
     "test/web/test_configuration_submission.cpp"
