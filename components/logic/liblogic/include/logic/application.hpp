@@ -29,6 +29,7 @@
 #include "logic/measurement_uploader.hpp"
 #include "logic/mode.hpp"
 #include "logic/payload.hpp"
+#include "logic/receiver_response.hpp"
 #include "logic/rtc_data.hpp"
 #include "logic/web/configuration_page.hpp"
 
@@ -116,6 +117,7 @@ class Application {
     RtcDataStore& rtc_data_store_;
     Mode mode_{Mode::kRun};
     ConfigurationData configuration_data_;
+    ReceiverResponse receiver_response_;
     espidfcpp::ChipTemperature chip_temperature_;
     espidfcpp::WifiRadio wifi_radio_;
 

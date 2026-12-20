@@ -65,6 +65,7 @@ constexpr char kStaticDnsKey[] = "static_dns";
 constexpr char kNtpHostKey[] = "ntp_host";
 constexpr char kDestinationKey[] = "dest_url";
 constexpr char kPollIntervalKey[] = "interval_s";
+constexpr char kAutoUpdateKey[] = "auto_update";
 constexpr char kDefaultApSsid[] = "thermo";
 constexpr char kDefaultApPassword[] = "thermo12";
 
@@ -120,6 +121,7 @@ TEST_CASE("configuration data: an empty namespace reads the factory defaults",
                              data.connectivity_.destination.c_str());
     TEST_ASSERT_EQUAL_UINT32(thermo::logic::kDefaultPollIntervalSeconds,
                              data.connectivity_.poll_interval_seconds);
+    TEST_ASSERT_FALSE(data.auto_update_);
 
     // The read must leave the namespace present and openable in Read mode.
     Nvs<NvsMode::Read> verify{kNamespace};
@@ -153,6 +155,8 @@ TEST_CASE("configuration data: an empty namespace reads the factory defaults",
         "fallback", verify.read<1024>(kDestinationKey, "fallback").c_str());
     TEST_ASSERT_EQUAL_UINT32(
         99, verify.read<std::uint32_t>(kPollIntervalKey, std::uint32_t{99}));
+    TEST_ASSERT_EQUAL_UINT8(
+        2, verify.read<std::uint8_t>(kAutoUpdateKey, std::uint8_t{2}));
 }
 
 // --- Writing ----------------------------------------------------------------
@@ -452,6 +456,36 @@ TEST_CASE(
                              read_back.connectivity_.poll_interval_seconds);
     TEST_ASSERT_EQUAL_STRING(thermo::logic::kDefaultNtpHost,
                              read_back.connectivity_.ntp_host.c_str());
+}
+
+TEST_CASE("configuration data: automatic updates use their NVS key",
+          "[configuration]")
+{
+    erase_configuration_keys();
+
+    ConfigurationData written;
+    written.auto_update_ = true;
+    write_configuration_data(written);
+
+    {
+        Nvs<NvsMode::Read> verify{kNamespace};
+        TEST_ASSERT_EQUAL_UINT8(
+            1, verify.read<std::uint8_t>(kAutoUpdateKey, std::uint8_t{9}));
+    }
+    TEST_ASSERT_TRUE(read_configuration_data().auto_update_);
+
+    // Seed each value directly: the reader must expose the stored state.
+    {
+        Nvs<NvsMode::ReadWrite> seed{kNamespace};
+        seed.write(kAutoUpdateKey, false);
+    }
+    TEST_ASSERT_FALSE(read_configuration_data().auto_update_);
+
+    {
+        Nvs<NvsMode::ReadWrite> seed{kNamespace};
+        seed.write(kAutoUpdateKey, true);
+    }
+    TEST_ASSERT_TRUE(read_configuration_data().auto_update_);
 }
 
 TEST_CASE("configuration data: addressing settings use their NVS keys",

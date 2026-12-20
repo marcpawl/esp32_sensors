@@ -349,6 +349,9 @@ constexpr void append_polling_section(
     out += R"html(</select>
 )html";
     append_field_error(out, errors, ConfigurationField::kPollInterval);
+    append_toggle_field(
+        out, errors, ConfigurationField::kAutoUpdate, "auto_update",
+        "Update firmware automatically after upload", data.auto_update_);
     out += "</fieldset>\n";
 }
 

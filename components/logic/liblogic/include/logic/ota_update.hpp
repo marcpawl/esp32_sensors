@@ -18,6 +18,7 @@
 #include <utility>
 
 #include "logic/firmware_version.hpp"
+#include "logic/receiver_response.hpp"
 #include "utility/static_string.hpp"
 
 namespace thermo::logic {
@@ -33,6 +34,13 @@ inline constexpr std::size_t kMaxOtaUrlLength = kOtaReleaseUrlPrefix.size() +
 using OtaUrl = utility::static_string<kMaxOtaUrlLength>;
 
 enum class OtaResult : std::uint8_t { failed = 0, success };
+
+// Outcome of the automatic-update policy driven by a readings response.
+enum class AutomaticUpdateResult : std::uint8_t {
+    skipped = 0,
+    failed,
+    rebooted,
+};
 
 // Builds the asset URL for a valid release tag. Returns `std::nullopt` for
 // an invalid tag rather than constructing a URL that cannot exist.
@@ -66,6 +74,39 @@ class OtaUpdate {
 
   private:
     Applier applier_;
+};
+
+// Applies an update automatically only when enabled and the receiver
+// response reports a strictly newer release. On success it invokes `reboot`
+// after the applier finishes; on failure it returns so the caller can keep
+// running the current firmware and continue its wake cycle.
+template<typename Applier, typename Reboot>
+class AutomaticOtaUpdate {
+  public:
+    AutomaticOtaUpdate(Applier applier, Reboot reboot) noexcept
+        : update_(std::forward<Applier>(applier)),
+          reboot_(std::forward<Reboot>(reboot))
+    {
+    }
+
+    [[nodiscard]] AutomaticUpdateResult apply(
+        bool enabled, ReceiverResponse const& response,
+        std::string_view current_version = kFirmwareVersion) noexcept
+    {
+        if (!enabled || !is_update_available(response, current_version)) {
+            return AutomaticUpdateResult::skipped;
+        }
+        if (update_.apply(response.latest_tag.c_str(), current_version) !=
+            OtaResult::success) {
+            return AutomaticUpdateResult::failed;
+        }
+        reboot_();
+        return AutomaticUpdateResult::rebooted;
+    }
+
+  private:
+    OtaUpdate<Applier> update_;
+    Reboot reboot_;
 };
 
 }  // namespace thermo::logic

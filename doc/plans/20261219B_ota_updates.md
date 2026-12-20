@@ -154,7 +154,7 @@ review after each bucket.
     table fits the confirmed flash, rollback is enabled in the firmware
     config, host tests pass, and the OTA HAL has a fake exercised by tests.
 
-- [ ] 6. Automatic updates after a successful readings POST
+- [x] 6. Automatic updates after a successful readings POST
   - Add a persisted configuration field `auto_update` (boolean, default
     off):
     - add it to `ConfigurationData`, NVS read/write, `ConfigurationField`,

@@ -39,6 +39,7 @@ constexpr char kStaticDns[] = "static_dns";
 constexpr char kNtpHost[] = "ntp_host";
 constexpr char kDestination[] = "dest_url";
 constexpr char kPollInterval[] = "interval_s";
+constexpr char kAutoUpdate[] = "auto_update";
 constexpr char kSensorNames[] = "sensor_names";
 
 // §5.2 sensor name storage: one blob holding every mapping.
@@ -254,6 +255,7 @@ ConfigurationData read_configuration_data() noexcept
                  static_cast<unsigned int>(poll_interval));
         data.connectivity_.poll_interval_seconds = kDefaultPollIntervalSeconds;
     }
+    data.auto_update_ = nvs.read<bool>(kAutoUpdate, data.auto_update_);
     return data;
 }
 
@@ -315,6 +317,9 @@ void write_configuration_fields(const ConfigurationData& data,
             case ConfigurationField::kPollInterval:
                 nvs.write(kPollInterval,
                           data.connectivity_.poll_interval_seconds);
+                break;
+            case ConfigurationField::kAutoUpdate:
+                nvs.write(kAutoUpdate, data.auto_update_);
                 break;
             case ConfigurationField::kSensorNames:
                 nvs.write(kSensorNames,

@@ -112,6 +112,7 @@ constexpr void apply_text(ConfigurationData& candidate,
         case ConfigurationField::kStaticIpEnabled:
         case ConfigurationField::kDhcpEnabled:
         case ConfigurationField::kPollInterval:
+        case ConfigurationField::kAutoUpdate:
         case ConfigurationField::kSensorNames:
             // Not plain text inputs: handled by `apply_value` or the sensor
             // name parser, so unreachable here.
@@ -127,7 +128,8 @@ constexpr void apply_value(ConfigurationData& candidate,
     auto& addressing = candidate.addressing_;
     switch (field) {
         case ConfigurationField::kStaticIpEnabled:
-        case ConfigurationField::kDhcpEnabled: {
+        case ConfigurationField::kDhcpEnabled:
+        case ConfigurationField::kAutoUpdate: {
             bool enabled = false;
             if (value == "true") {
                 enabled = true;
@@ -137,8 +139,10 @@ constexpr void apply_value(ConfigurationData& candidate,
             }
             if (field == ConfigurationField::kStaticIpEnabled) {
                 addressing.static_ip_enabled_ = enabled;
-            } else {
+            } else if (field == ConfigurationField::kDhcpEnabled) {
                 addressing.dhcp_enabled_ = enabled;
+            } else {
+                candidate.auto_update_ = enabled;
             }
             return;
         }

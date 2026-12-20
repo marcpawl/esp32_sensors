@@ -358,6 +358,46 @@ TEST_CASE("configuration page: addressing values are HTML-escaped",
     TEST_ASSERT_FALSE(contains(page, R"(a"b<c>&d'e)"));
 }
 
+TEST_CASE("configuration page: the automatic-update checkbox reflects the flag",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    Page unchecked;
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, 1U, unchecked);
+    TEST_ASSERT_TRUE(contains(unchecked, R"(name="auto_update")"));
+    TEST_ASSERT_TRUE(contains(unchecked, "Update firmware automatically"));
+    const auto unchecked_pos = view(unchecked).find(R"(name="auto_update")");
+    const auto unchecked_end = view(unchecked).find('>', unchecked_pos);
+    TEST_ASSERT_TRUE(unchecked_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(unchecked_end != std::string_view::npos);
+    TEST_ASSERT_TRUE(view(unchecked)
+                         .substr(unchecked_pos, unchecked_end - unchecked_pos)
+                         .find(" checked") == std::string_view::npos);
+
+    data.auto_update_ = true;
+    Page checked;
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, 1U, checked);
+    const auto checked_pos = view(checked).find(R"(name="auto_update")");
+    const auto checked_end = view(checked).find('>', checked_pos);
+    TEST_ASSERT_TRUE(checked_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(checked_end != std::string_view::npos);
+    TEST_ASSERT_TRUE(view(checked)
+                         .substr(checked_pos, checked_end - checked_pos)
+                         .find(" checked") != std::string_view::npos);
+}
+
+TEST_CASE("configuration page: an automatic-update error is rendered inline",
+          "[configuration_page]")
+{
+    ConfigurationErrors errors;
+    errors.push_back(ConfigurationError{ConfigurationField::kAutoUpdate,
+                                        thermo::logic::kBooleanMessage});
+    Page page;
+    render_form(make_data(), errors, Ds18b20Readings{}, 1U, page);
+    TEST_ASSERT_TRUE(contains(page, R"(class="error" role="alert")"));
+    TEST_ASSERT_TRUE(contains(page, thermo::logic::kBooleanMessage));
+}
+
 TEST_CASE("configuration page: the script posts checkbox state",
           "[configuration_page]")
 {
