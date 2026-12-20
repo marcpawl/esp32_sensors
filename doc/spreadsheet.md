@@ -84,7 +84,10 @@ would lose samples even though the spreadsheet is healthy.
 
 The firmware compares `latest` against its own embedded version and offers
 an update only when the reported tag is strictly newer. Pre-releases are
-never offered and a downgrade is refused.
+never offered and a downgrade is refused. This one reported tag drives both
+the configuration page's **Update firmware** check and, when enabled, an
+automatic update after a successful readings POST; the device makes no
+separate GitHub release request.
 
 ### GET
 

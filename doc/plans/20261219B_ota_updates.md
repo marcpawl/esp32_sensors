@@ -212,7 +212,7 @@ review after each bucket.
     shows the version, the Update button checks via `/test`, asks before
     applying, and successfully triggers the OTA engine with a fake in tests.
 
-- [ ] 8. Documentation and final verification
+- [x] 8. Documentation and final verification
   - Update `doc/Specification.md` (and `doc/spreadsheet.md` where needed)
     for the firmware version tag, OTA behavior, the automatic-update option
     and default, manual config-page update, partition layout, rollback, TLS
