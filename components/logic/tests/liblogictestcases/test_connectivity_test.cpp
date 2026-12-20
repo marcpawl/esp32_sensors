@@ -330,6 +330,80 @@ TEST_CASE(
     TEST_ASSERT_FALSE(snapshot.is_upload_ready());
 }
 
+TEST_CASE("connectivity test: a 200 with the plain success body succeeds",
+          "[connectivity]")
+{
+    FakeRadio radio;
+    FakeNtp ntp;
+    FakeHttp http;
+    http.body = R"({"ok":true})";
+    OperationalDataLock lock;
+    Test test(radio, ntp, http, lock);
+
+    TEST_ASSERT_TRUE(test.start(make_request(), 0) ==
+                     Test::StartResult::started);
+    connect(test, radio, 0);
+    test.step(0);  // NTP succeeds.
+    test.step(0);  // Destination answers with the plain success body.
+
+    const auto snapshot = lock.read().model;
+    TEST_ASSERT_TRUE(snapshot.destination.state == TestState::success);
+    TEST_ASSERT_TRUE(snapshot.destination.failure == DestinationFailure::none);
+    TEST_ASSERT_EQUAL_UINT16(200, snapshot.destination.http_status);
+    TEST_ASSERT_TRUE(snapshot.is_upload_ready());
+}
+
+TEST_CASE("connectivity test: a destination reporting a release still succeeds",
+          "[connectivity]")
+{
+    for (char const* const body : {R"({"ok":true,"latest":"v0.1-20261220"})",
+                                   R"({"ok":true,"latest":"v0.1-20261219"})"}) {
+        FakeRadio radio;
+        FakeNtp ntp;
+        FakeHttp http;
+        http.body = body;
+        OperationalDataLock lock;
+        Test test(radio, ntp, http, lock);
+
+        TEST_ASSERT_TRUE(test.start(make_request(), 0) ==
+                         Test::StartResult::started);
+        connect(test, radio, 0);
+        test.step(0);  // NTP succeeds.
+        test.step(0);  // Destination reports a valid release tag.
+
+        const auto snapshot = lock.read().model;
+        TEST_ASSERT_TRUE(snapshot.destination.state == TestState::success);
+        TEST_ASSERT_TRUE(snapshot.destination.failure ==
+                         DestinationFailure::none);
+        TEST_ASSERT_EQUAL_UINT16(200, snapshot.destination.http_status);
+    }
+}
+
+TEST_CASE(
+    "connectivity test: a destination with an invalid tag is an API "
+    "failure",
+    "[connectivity]")
+{
+    FakeRadio radio;
+    FakeNtp ntp;
+    FakeHttp http;
+    http.body = R"({"ok":true,"latest":"v0.1-20261301"})";
+    OperationalDataLock lock;
+    Test test(radio, ntp, http, lock);
+
+    TEST_ASSERT_TRUE(test.start(make_request(), 0) ==
+                     Test::StartResult::started);
+    connect(test, radio, 0);
+    test.step(0);  // NTP succeeds.
+    test.step(0);  // Destination answers with an invalid release tag.
+
+    const auto snapshot = lock.read().model;
+    TEST_ASSERT_TRUE(snapshot.destination.state == TestState::failure);
+    TEST_ASSERT_TRUE(snapshot.destination.failure == DestinationFailure::api);
+    TEST_ASSERT_EQUAL_UINT16(200, snapshot.destination.http_status);
+    TEST_ASSERT_FALSE(snapshot.is_upload_ready());
+}
+
 TEST_CASE("connectivity test: an unset destination is not probed",
           "[connectivity]")
 {

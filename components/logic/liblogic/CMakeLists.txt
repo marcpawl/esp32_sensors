@@ -47,6 +47,7 @@ idf_component_register(
         "src/web/configuration_web.cpp"
         "src/firmware_version.cpp"
         "src/rtc_buffer.cpp"
+        "src/receiver_response.cpp"
         "src/self_signed_cert.cpp"
         "src/sensor_configuration.cpp"
         "src/payload.cpp"

@@ -90,7 +90,7 @@ review after each bucket.
     --check` passes on the modified JS files, and the doc states the new
     contract.
 
-- [ ] 4. Device parses the receiver response and decides on updates
+- [x] 4. Device parses the receiver response and decides on updates
   - Replace the exact-body success check in `logic/receiver_response.hpp`
     with a bounded parser producing a response struct such as
     `ReceiverResponse { bool ok; std::optional<ReleaseTag> latest; }`.

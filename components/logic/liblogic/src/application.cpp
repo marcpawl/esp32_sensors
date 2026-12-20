@@ -427,7 +427,8 @@ Application::try_post_measurements(Payload const& payload) noexcept
         return PostMeasurementsResult::FAIL;
     }
 
-    if (!is_receiver_success(*result)) {
+    const ReceiverResponse receiver = parse_receiver_response(*result);
+    if (receiver.outcome != ReceiverOutcome::ok) {
         ESP_LOGW(kTag, "Measurement POST was rejected: %.*s",
                  static_cast<int>(result->body.size()), result->body.data());
         return PostMeasurementsResult::FAIL;

@@ -335,7 +335,8 @@ class ConnectivityTest {
 
             destination.http_status =
                 static_cast<std::uint16_t>(result->http_status);
-            if (is_receiver_success(*result)) {
+            const ReceiverResponse receiver = parse_receiver_response(*result);
+            if (receiver.outcome == ReceiverOutcome::ok) {
                 destination.state = TestState::success;
                 destination.failure = DestinationFailure::none;
             } else {
