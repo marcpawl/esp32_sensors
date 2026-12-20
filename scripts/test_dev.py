@@ -645,6 +645,18 @@ class UpdateSpreadsheetCommandTests(unittest.TestCase):
                 (True, '{"ok":true}'),
             )
 
+    def test_connectivity_accepts_the_latest_release_field(self):
+        body = '{"ok":true,"latest":"v0.1-20261220"}'
+
+        def urlopen(_url, timeout=None):
+            return _FakeResponse(body)
+
+        with mock.patch.object(dev.urllib.request, "urlopen", urlopen):
+            self.assertEqual(
+                dev._spreadsheet_connectivity("https://example/exec"),
+                (True, body),
+            )
+
     def test_connectivity_fails_on_the_html_error_page(self):
         def urlopen(_url, timeout=None):
             return _FakeResponse("<html>Error: bad</html>")
@@ -653,6 +665,17 @@ class UpdateSpreadsheetCommandTests(unittest.TestCase):
             ok, body = dev._spreadsheet_connectivity("https://example/exec")
         self.assertFalse(ok)
         self.assertIn("Error", body)
+
+    def test_connectivity_rejects_other_json_bodies(self):
+        for body in ('{"ok":false}', '{"ok":true,"extra":1}',
+                     '{"ok":true,"latest":5}'):
+            def urlopen(_url, timeout=None, value=body):
+                return _FakeResponse(value)
+
+            with mock.patch.object(dev.urllib.request, "urlopen", urlopen):
+                ok, _ = dev._spreadsheet_connectivity(
+                    "https://example/exec")
+            self.assertFalse(ok, body)
 
     def test_a_bad_project_id_never_starts_a_container(self):
         err = io.StringIO()

@@ -1,22 +1,55 @@
 /**
  * The web app entry points.
  *
- * GET proves the deployment is reachable and usable. POST adds a batch. Both
- * return the same small body, and both fail by throwing: Apps Script cannot
- * set an HTTP status code, so an uncaught error is the only way to answer
- * anything other than 200.
+ * GET proves the deployment is reachable and usable and reports the latest
+ * stable firmware release. POST adds a batch and reports the same release.
+ * Both return the same small success body, and both fail by throwing: Apps
+ * Script cannot set an HTTP status code, so an uncaught error is the only way
+ * to answer anything other than 200.
  *
  * The surrounding declarations live in `logic.js` (pure decisions) and
  * `sheet.js` (spreadsheet I/O); all three files share one global scope.
  */
 
 /**
+ * The latest stable firmware release tag, or null when GitHub cannot answer.
+ *
+ * The request is unauthenticated and bounded to one page of releases, newest
+ * first. Any HTTP error, malformed JSON, or Apps Script fetch exception is
+ * swallowed: a reading upload must still succeed when GitHub is unavailable.
+ *
+ * @return {?string}
+ */
+function latestRelease_() {
+  try {
+    const response = UrlFetchApp.fetch(
+      'https://api.github.com/repos/' + RELEASE_REPOSITORY +
+        '/releases?per_page=30',
+      {
+        method: 'get',
+        headers: {
+          Accept: 'application/vnd.github+json',
+          'User-Agent': 'esp32-sensors-receiver',
+        },
+        muteHttpExceptions: true,
+      });
+    if (response.getResponseCode() !== 200) {
+      return null;
+    }
+    return selectLatestRelease(JSON.parse(response.getContentText()));
+  } catch (error) {
+    return null;
+  }
+}
+
+/**
  * The success body, shared by both methods.
  *
+ * @param {?string} latest the latest stable release tag, when known
  * @return {TextOutput}
  */
-function okResponse_() {
-  return ContentService.createTextOutput('{"ok":true}')
+function okResponse_(latest) {
+  return ContentService.createTextOutput(successBody(latest))
       .setMimeType(ContentService.MimeType.JSON);
 }
 
@@ -32,7 +65,7 @@ function okResponse_() {
 function doGet() {
   const spreadsheet = SpreadsheetApp.getActiveSpreadsheet();
   assertUtc_(spreadsheet);
-  return okResponse_();
+  return okResponse_(latestRelease_());
 }
 
 /**
@@ -63,7 +96,7 @@ function doPost(e) {
     const existing = readTimestamps_(sheet);
     const plan = planWrite(headers, existing, payload.samples);
     applyPlan_(sheet, headers, plan);
-    return okResponse_();
+    return okResponse_(latestRelease_());
   } finally {
     lock.releaseLock();
   }

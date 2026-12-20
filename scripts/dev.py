@@ -4559,7 +4559,17 @@ def _spreadsheet_connectivity(url: str) -> tuple[bool, str]:
         body = error.read().decode("utf-8", "replace")
     except (urllib.error.URLError, OSError) as error:
         return False, str(error)
-    return body.strip() == '{"ok":true}', body
+    try:
+        parsed = json.loads(body.strip())
+    except ValueError:
+        return False, body
+    ok = (
+        isinstance(parsed, dict)
+        and parsed.get("ok") is True
+        and set(parsed) <= {"ok", "latest"}
+        and isinstance(parsed.get("latest", ""), str)
+    )
+    return ok, body
 
 
 def cmd_update_spreadsheet_login() -> int:
@@ -4631,7 +4641,7 @@ def cmd_update_spreadsheet_actions(project_id: str,
             "clasp push --force",
             "clasp update-deployment <existing>",
             "create the deployment only if there is none",
-            "GET the deployment URL and require {\"ok\":true}",
+            "GET the deployment URL and require the ok JSON body",
         ):
             print(f"would {step}")
         return 0

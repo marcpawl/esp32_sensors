@@ -63,7 +63,7 @@ review after each bucket.
     matches bucket 1, and a local build produces the asset the workflow will
     upload. Do not publish a real release from this task unless the user asks.
 
-- [ ] 3. Apps Script receiver reports the latest stable release
+- [x] 3. Apps Script receiver reports the latest stable release
   - In `spreadsheet/src/logic.js`, add pure helpers to select the latest
     release from GitHub API JSON and to build the success body:
     - ignore draft and pre-release entries and any tag that does not match
