@@ -12,6 +12,7 @@
 
 const TIMESTAMP_KEY = 'timestamp';
 const CHIP_KEY = 'chip';
+const TARGET_SHEET_NAME = 'readings';
 const TIME_FORMAT = 'yyyy-mm-dd hh:mm:ss';
 const VALUE_FORMAT = '0.0';
 
@@ -23,6 +24,17 @@ const VALUE_FORMAT = '0.0';
  */
 function reject(message) {
   throw new Error(message);
+}
+
+/**
+ * Whether a sheet name is the target sheet, compared case-insensitively.
+ *
+ * @param {*} name
+ * @return {boolean}
+ */
+function isTargetSheetName(name) {
+  return typeof name === 'string' &&
+    name.toLowerCase() === TARGET_SHEET_NAME;
 }
 
 /**
@@ -284,9 +296,11 @@ function planCells(plan) {
 if (typeof module !== 'undefined') {
   module.exports = {
     CHIP_KEY: CHIP_KEY,
+    TARGET_SHEET_NAME: TARGET_SHEET_NAME,
     TIME_FORMAT: TIME_FORMAT,
     TIMESTAMP_KEY: TIMESTAMP_KEY,
     VALUE_FORMAT: VALUE_FORMAT,
+    isTargetSheetName: isTargetSheetName,
     parsePayload: parsePayload,
     planCells: planCells,
     planWrite: planWrite,

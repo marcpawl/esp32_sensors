@@ -23,9 +23,9 @@ function okResponse_() {
 /**
  * Report that the sheet is reachable and usable.
  *
- * Read-only: it repeats POST's time-zone check so a misconfigured sheet fails
- * the device's connectivity test instead of looking healthy until the first
- * upload.
+ * Read-only: it repeats POST's time-zone check without creating the target
+ * sheet, so a misconfigured sheet fails the device's connectivity test instead
+ * of looking healthy until the first upload.
  *
  * @return {TextOutput}
  */
@@ -56,6 +56,8 @@ function doPost(e) {
   try {
     const body = e && e.postData ? e.postData.contents : '';
     const payload = parsePayload(body);
+    // Resolve or create the target sheet inside the lock, so concurrent
+    // first uploads cannot race to create it.
     const sheet = targetSheet_(spreadsheet);
     const headers = readHeaders_(sheet);
     const existing = readTimestamps_(sheet);

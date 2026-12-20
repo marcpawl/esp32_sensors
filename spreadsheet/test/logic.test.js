@@ -10,6 +10,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+  isTargetSheetName,
   parsePayload,
   planCells,
   planWrite,
@@ -196,6 +197,17 @@ test('rejects a value that is not numeric', function() {
     () => parsePayload(body([sample(1, [{name: 'a', value: true}])])),
     /value must be a number/,
   );
+});
+
+test('sheet matching is case-insensitive and exact', function() {
+  assert.equal(isTargetSheetName('readings'), true);
+  assert.equal(isTargetSheetName('Readings'), true);
+  assert.equal(isTargetSheetName('READINGS'), true);
+  assert.equal(isTargetSheetName('Sheet1'), false);
+  assert.equal(isTargetSheetName('readings2'), false);
+  assert.equal(isTargetSheetName(' readings'), false);
+  assert.equal(isTargetSheetName('readings '), false);
+  assert.equal(isTargetSheetName(null), false);
 });
 
 test('an empty sheet bootstraps timestamp and chip', function() {

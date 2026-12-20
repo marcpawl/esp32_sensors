@@ -26,9 +26,11 @@ date-time without truncation. Both are applied by the script on every write,
 so a sheet that starts empty ends up looking the same as one that has been in
 use for weeks.
 
-The script writes to the spreadsheet's first sheet. Which sheet a browser
-last had open is not part of the contract, so the target does not depend on
-it.
+The script writes to the sheet named `readings`, matched case-insensitively.
+Which sheet a browser last had open is not part of the contract, and neither
+is the first sheet: all other sheets are ignored and left untouched. POST
+creates the `readings` sheet when no sheet with that name exists; GET stays
+read-only and does not create it.
 
 The sheet's time zone must be UTC (`File > Settings > Time zone`). The script
 refuses to write to a sheet in any other zone: Sheets renders a date-time in
@@ -37,10 +39,11 @@ match the value stored.
 
 ## Bootstrap
 
-The sheet may be entirely empty when the first POST arrives. The script then
-creates the header row with `timestamp` in A1 and `chip` in B1, applies both
-formats, and writes the sample. Columns C onwards are created only when a
-sample carries a name that is not already a header.
+The target sheet may be missing entirely, or may be empty, when the first
+POST arrives. POST creates the sheet if needed, then creates the header row
+with `timestamp` in A1 and `chip` in B1, applies both formats, and writes the
+sample. Columns C onwards are created only when a sample carries a name that
+is not already a header.
 
 ## Actions
 
@@ -61,9 +64,10 @@ status says. The HTML page names the fault, for example
 
 ### GET
 
-GET verifies that the deployment is reachable, public, and attached to a sheet
-the script can use. It performs the same read-only checks as POST — the sheet
-is openable and is in UTC — writes nothing, and returns:
+GET verifies that the deployment is reachable, public, and attached to a
+spreadsheet the script can use. It performs the same read-only checks as POST
+— the spreadsheet is openable and is in UTC — writes nothing, does not create
+the `readings` sheet, and returns:
 
 ```json
 {"ok":true}

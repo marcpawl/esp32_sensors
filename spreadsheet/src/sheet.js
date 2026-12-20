@@ -36,14 +36,20 @@ function assertUtc_(spreadsheet) {
 /**
  * The sheet this script writes to.
  *
- * The first sheet, not the active one: which sheet a browser last viewed is
- * not part of the contract, so the target must not depend on it.
+ * The sheet named `readings`, matched case-insensitively, not the first or
+ * active sheet. POST creates it on demand when no sheet has that name; GET
+ * never calls this function, so a connectivity check stays read-only.
  *
  * @param {Spreadsheet} spreadsheet
  * @return {Sheet}
  */
 function targetSheet_(spreadsheet) {
-  return spreadsheet.getSheets()[0];
+  for (const sheet of spreadsheet.getSheets()) {
+    if (isTargetSheetName(sheet.getName())) {
+      return sheet;
+    }
+  }
+  return spreadsheet.insertSheet(TARGET_SHEET_NAME);
 }
 
 /**
