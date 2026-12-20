@@ -63,9 +63,9 @@ if(IDF_TARGET STREQUAL "linux")
     else()
         set(WIFI_DEPENDENCY hal_stub)
     endif()
-    # esp_https_ota and app_update have no linux implementation. The host
-    # stub keeps the application linkable; OTA logic is tested with a fake.
-    list(APPEND ESPIDFCPP_SRCS "src/ota_stub.cpp")
+    # esp_https_ota and app_update have no linux implementation. The linux
+    # wrapper keeps the application linkable; OTA logic is tested with a fake.
+    list(APPEND ESPIDFCPP_SRCS "src/ota_linux.cpp")
     set(OTA_DEPENDENCIES "")
 else()
     set(GPIO_DEPENDENCY esp_driver_gpio)

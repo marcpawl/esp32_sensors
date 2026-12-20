@@ -1,4 +1,4 @@
-// Host stub for the HTTPS OTA wrapper.
+// Linux implementation of the HTTPS OTA wrapper.
 #include "espidfcpp/ota.hpp"
 
 namespace thermo::espidfcpp {
