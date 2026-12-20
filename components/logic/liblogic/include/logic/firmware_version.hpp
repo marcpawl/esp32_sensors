@@ -13,11 +13,16 @@
 // NOLINTEND
 
 #include <compare>
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string_view>
 
 namespace thermo::logic {
+
+// Longest tag accepted by `parse_release_tag`: three 32-bit decimal
+// components, two dots, the leading `v`, the `-`, and the eight-digit date.
+inline constexpr std::size_t kMaxReleaseTagLength = 42;
 
 // The data embedded into the image: `<branch>-<UTC date>`, for example
 // `v0.1-20261219`. A build without the compile definition is never a release

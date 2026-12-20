@@ -55,6 +55,7 @@ idf_component_register(
         "src/interrupt_handle.cpp"
         "src/led_task.cpp"
         "src/ntp_schedule.cpp"
+        "src/ota_update.cpp"
         "src/wifi_configuration.cpp"
     INCLUDE_DIRS
         "include"
@@ -98,6 +99,7 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/mode_selection.hpp"
     "include/logic/ntp_schedule.hpp"
     "include/logic/operational_data.hpp"
+    "include/logic/ota_update.hpp"
     "include/logic/payload.hpp"
     "include/logic/pin_map.hpp"
     "include/logic/receiver_response.hpp"

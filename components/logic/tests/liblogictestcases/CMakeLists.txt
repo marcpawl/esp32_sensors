@@ -24,6 +24,7 @@ set(test_srcs
     "test_mode_selection.cpp"
     "test_ntp_schedule.cpp"
     "test_operational_data.cpp"
+    "test_ota_update.cpp"
     "test_reset_gesture.cpp"
     "test_rtc_data.cpp"
     "test_sensor_configuration.cpp"

@@ -112,7 +112,7 @@ review after each bucket.
     `{"ok":true}` still succeeds on both GET probe and POST upload, and a
     response with `latest` preserves success while exposing the tag.
 
-- [ ] 5. Dual-OTA partitions, rollback, and the OTA engine
+- [x] 5. Dual-OTA partitions, rollback, and the OTA engine
   - First confirm the module's real flash capacity and image size. The
     current `sdkconfig.defaults` and Wokwi diagram assume 2 MB flash and the
     app binary is already close to 1 MB; two OTA slots plus bootloader,

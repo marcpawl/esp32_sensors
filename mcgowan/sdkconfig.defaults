@@ -6,6 +6,11 @@
 CONFIG_IDF_TARGET="esp32s3"
 CONFIG_IDF_TARGET_ESP32S3=y
 
+# --- Flash ---
+# The attached module's flash was confirmed as 16 MB with `esptool flash-id`;
+# the dual-OTA partition table below gives both app slots equal room there.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+
 
 # --- C++ ---
 # ESP-IDF v6.1 already defaults to gnu++26 (GNU extensions) for chip targets;
@@ -48,8 +53,10 @@ CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
 CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=16384
 CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096
 # The connectivity test probes an https destination, so the client needs a CA
-# bundle for certificate-chain validation.
+# bundle for certificate-chain validation. Pin the full default bundle so
+# GitHub's HTTPS OTA endpoints are verified too.
 CONFIG_MBEDTLS_CERTIFICATE_BUNDLE=y
+CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
 
 # --- ADC (battery measurement, §2.5) ---
 # The calibration scheme is compile-time only and is chosen from the
@@ -65,10 +72,16 @@ CONFIG_FREERTOS_HZ=100
 CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
 
 # --- Partition table ---
-# A single factory app plus NVS; no OTA in this revision. The "large" layout
-# gives the factory app a 1500K partition on the 2 MB flash, which the image
-# needs.
-CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+# Dual-OTA layout for the confirmed 16 MB flash: NVS, otadata, and two equal
+# application slots with no factory partition. `partitions.csv` owns the
+# exact offsets and sizes.
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# --- OTA rollback ---
+# A freshly booted update stays pending until the normal main path confirms
+# it, so the bootloader rolls back an update that fails before that point.
+CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE=y
 
 # --- Compiler optimisation ---
 # -Os keeps the image small, which matters for the ESP32 flash footprint.

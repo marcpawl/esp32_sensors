@@ -33,7 +33,7 @@ inline constexpr std::string_view kLatestSuffix = R"("})";
 
     const std::size_t tag_length =
         body.size() - kLatestPrefix.size() - kLatestSuffix.size();
-    if (tag_length == 0 || tag_length > kMaxReceiverReleaseTagLength) {
+    if (tag_length == 0 || tag_length > kMaxReleaseTagLength) {
         return parsed;
     }
 

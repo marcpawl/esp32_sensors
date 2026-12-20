@@ -17,6 +17,7 @@
 
 #include "espidfcpp/deep_sleep.hpp"
 #include "espidfcpp/nvs.hpp"
+#include "espidfcpp/ota.hpp"
 #include "espidfcpp/task.hpp"
 #include "logic/mode_selection.hpp"
 #include "logic/ntp_schedule.hpp"
@@ -533,6 +534,10 @@ void Application::application_main(void) noexcept
     ESP_LOGI(kTag, "Starting application");
 
     initialize_state();
+    // Confirm a freshly booted image once normal startup has succeeded. The
+    // bootloader rolls back an update that crashes, resets, or loses power
+    // before reaching this point.
+    espidfcpp::mark_running_image_valid();
     switch (mode_) {
         case Mode::kConfigure:
             configure_state();

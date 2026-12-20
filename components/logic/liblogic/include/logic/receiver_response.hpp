@@ -23,10 +23,6 @@
 
 namespace thermo::logic {
 
-// Longest tag accepted by `parse_release_tag`: three 32-bit decimal
-// components, dots, the leading `v`, the `-`, and the eight-digit date.
-inline constexpr std::size_t kMaxReceiverReleaseTagLength = 42;
-
 // The receiver's plain success body (`doc/spreadsheet.md`).
 inline constexpr std::string_view kReceiverSuccessBody = R"({"ok":true})";
 
@@ -39,7 +35,7 @@ enum class ReceiverOutcome : std::uint8_t { failed = 0, ok };
 struct ReceiverResponse {
     ReceiverOutcome outcome = ReceiverOutcome::failed;
     std::optional<ReleaseTag> latest{};
-    utility::static_string<kMaxReceiverReleaseTagLength> latest_tag{};
+    utility::static_string<kMaxReleaseTagLength> latest_tag{};
 };
 
 // Parses a final, complete 200 body. Accepts exactly `{"ok":true}` or
