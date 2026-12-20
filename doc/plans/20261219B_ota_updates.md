@@ -45,7 +45,7 @@ review after each bucket.
     embedded version string is visible in the built firmware (e.g. in a
     host test using the compile definition).
 
-- [ ] 2. Publish firmware releases from CI
+- [x] 2. Publish firmware releases from CI
   - Add a release workflow under `.github/workflows/` triggered on pushes
     to version branches (or `workflow_dispatch`), with
     `permissions: contents: write`. It pulls the pinned dev image, fetches
