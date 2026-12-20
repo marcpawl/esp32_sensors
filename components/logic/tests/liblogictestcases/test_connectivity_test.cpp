@@ -353,17 +353,29 @@ TEST_CASE("connectivity test: a 200 with the plain success body succeeds",
     TEST_ASSERT_TRUE(snapshot.is_upload_ready());
 }
 
-TEST_CASE("connectivity test: a destination reporting a release still succeeds",
+TEST_CASE("connectivity test: the destination reports update availability",
           "[connectivity]")
 {
-    for (char const* const body : {R"({"ok":true,"latest":"v0.1-20261220"})",
-                                   R"({"ok":true,"latest":"v0.1-20261219"})"}) {
+    struct Case {
+        char const* body;
+        char const* expected_latest;
+        bool expected_available;
+    };
+
+    for (const Case& test_case :
+         {Case{R"({"ok":true,"latest":"v0.1-20261220"})", "v0.1-20261220",
+               true},
+          Case{R"({"ok":true,"latest":"v0.1-20261219"})", "v0.1-20261219",
+               false},
+          Case{R"({"ok":true,"latest":"v0.1-20261218"})", "v0.1-20261218",
+               false},
+          Case{R"({"ok":true})", "", false}}) {
         FakeRadio radio;
         FakeNtp ntp;
         FakeHttp http;
-        http.body = body;
+        http.body = test_case.body;
         OperationalDataLock lock;
-        Test test(radio, ntp, http, lock);
+        Test test(radio, ntp, http, lock, "v0.1-20261219");
 
         TEST_ASSERT_TRUE(test.start(make_request(), 0) ==
                          Test::StartResult::started);
@@ -376,6 +388,10 @@ TEST_CASE("connectivity test: a destination reporting a release still succeeds",
         TEST_ASSERT_TRUE(snapshot.destination.failure ==
                          DestinationFailure::none);
         TEST_ASSERT_EQUAL_UINT16(200, snapshot.destination.http_status);
+        TEST_ASSERT_EQUAL_STRING(test_case.expected_latest,
+                                 snapshot.destination.latest_tag.c_str());
+        TEST_ASSERT_EQUAL(test_case.expected_available,
+                          snapshot.destination.update_available);
     }
 }
 
@@ -550,6 +566,8 @@ TEST_CASE("connectivity test: the JSON snapshot carries every stage",
     data.ntp.epoch = 1780000000;
     data.destination.state = TestState::failure;
     data.destination.failure = DestinationFailure::api;
+    data.destination.latest_tag = "v0.1-20261220";
+    data.destination.update_available = true;
 
     thermo::utility::static_string<512> json;
     write_operational_json(data, json);
@@ -557,8 +575,20 @@ TEST_CASE("connectivity test: the JSON snapshot carries every stage",
         R"({"run":3,"running":false,"station":{"state":"success",)"
         R"("ip":"192.168.1.20","rssi":-57,"reason":0,"reason_text":""},)"
         R"("ntp":{"state":"success","epoch":1780000000},)"
-        R"("destination":{"state":"failure","failure":"api","http_status":0}})",
+        R"("destination":{"state":"failure","failure":"api","http_status":0},)"
+        R"("latest":"v0.1-20261220","available":true})",
         json.c_str());
+}
+
+TEST_CASE("connectivity test: the JSON snapshot omits an unknown release",
+          "[connectivity]")
+{
+    OperationalData data;
+    thermo::utility::static_string<512> json;
+    write_operational_json(data, json);
+    const std::string_view text(json.c_str(), json.size());
+    TEST_ASSERT_TRUE(text.find(R"("latest":null,"available":false)") !=
+                     std::string_view::npos);
 }
 
 TEST_CASE("connectivity test: station reasons have readable text",

@@ -16,7 +16,9 @@
 #include <type_traits>
 
 #include "espidfcpp/wifi_types.hpp"
+#include "logic/firmware_version.hpp"
 #include "utility/sequence_lock.hpp"
+#include "utility/static_string.hpp"
 
 namespace thermo::logic {
 
@@ -56,6 +58,11 @@ struct DestinationTestResult {
     TestState state = TestState::untested;
     DestinationFailure failure = DestinationFailure::none;
     std::uint16_t http_status = 0;
+    // The exact stable release tag the receiver reported, empty when none was
+    // reported. `update_available` is true only when that tag is strictly
+    // newer than the running firmware.
+    utility::static_string<kMaxReleaseTagLength> latest_tag{};
+    bool update_available = false;
 };
 
 // Human-readable text for the ESP-IDF `WIFI_REASON_*` code the station

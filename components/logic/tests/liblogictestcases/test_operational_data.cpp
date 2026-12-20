@@ -33,6 +33,8 @@ void mark_all_successful(OperationalData& data)
     data.destination = DestinationTestResult{};
     data.destination.state = TestState::success;
     data.destination.http_status = 204;
+    data.destination.latest_tag = "v0.1-20261220";
+    data.destination.update_available = true;
 }
 
 }  // namespace
@@ -46,6 +48,8 @@ TEST_CASE("operational data: a fresh snapshot is idle and not ready",
     TEST_ASSERT_TRUE(data.station.state == TestState::untested);
     TEST_ASSERT_TRUE(data.ntp.state == TestState::untested);
     TEST_ASSERT_TRUE(data.destination.state == TestState::untested);
+    TEST_ASSERT_TRUE(data.destination.latest_tag.empty());
+    TEST_ASSERT_FALSE(data.destination.update_available);
     TEST_ASSERT_EQUAL_UINT32(OperationalData::kNeverCompletedMs,
                              data.completed_at_ms);
     TEST_ASSERT_FALSE(data.is_upload_ready());
@@ -70,6 +74,8 @@ TEST_CASE("operational data: a new run resets every stage and bumps the run",
     TEST_ASSERT_EQUAL_UINT32(0, data.ntp.epoch);
     TEST_ASSERT_TRUE(data.destination.state == TestState::untested);
     TEST_ASSERT_EQUAL_UINT16(0, data.destination.http_status);
+    TEST_ASSERT_TRUE(data.destination.latest_tag.empty());
+    TEST_ASSERT_FALSE(data.destination.update_available);
     TEST_ASSERT_EQUAL_UINT32(OperationalData::kNeverCompletedMs,
                              data.completed_at_ms);
     TEST_ASSERT_FALSE(data.is_upload_ready());

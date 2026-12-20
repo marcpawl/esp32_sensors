@@ -9,9 +9,11 @@
 // NOLINTEND
 
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "logic/ota_update.hpp"
@@ -20,13 +22,19 @@
 
 namespace {
 
+using thermo::espidfcpp::HttpField;
+using thermo::espidfcpp::HttpRequest;
 using thermo::logic::AutomaticOtaUpdate;
 using thermo::logic::AutomaticUpdateResult;
 using thermo::logic::make_ota_url;
+using thermo::logic::ManualOtaUpdate;
+using thermo::logic::ManualUpdateState;
 using thermo::logic::OtaResult;
 using thermo::logic::OtaUpdate;
 using thermo::logic::parse_receiver_response;
+using thermo::logic::parse_update_request;
 using thermo::logic::ReceiverResponse;
+using thermo::logic::write_manual_update_json;
 
 struct FakeApplier {
     OtaResult result = OtaResult::success;
@@ -81,6 +89,19 @@ struct FakeReboot {
 };
 
 using AutomaticUpdater = AutomaticOtaUpdate<LoggingApplier&, FakeReboot&>;
+
+HttpRequest update_request(
+    std::initializer_list<std::pair<const char*, const char*>> fields)
+{
+    HttpRequest request;
+    for (const auto& [name, value] : fields) {
+        HttpField field;
+        field.name.assign(name);
+        field.value = value;
+        request.fields.push_back(field);
+    }
+    return request;
+}
 
 std::string expected_url(std::string_view tag)
 {
@@ -256,4 +277,98 @@ TEST_CASE("ota: automatic update success applies then reboots", "[ota_update]")
     TEST_ASSERT_EQUAL_STRING(("apply:" + expected_url("v0.1-20261220")).c_str(),
                              log.events.at(0).c_str());
     TEST_ASSERT_EQUAL_STRING("reboot", log.events.at(1).c_str());
+}
+
+TEST_CASE("ota: the update trigger accepts exactly one valid latest tag",
+          "[ota_update]")
+{
+    const auto parsed =
+        parse_update_request(update_request({{"latest", "v0.1-20261220"}}));
+    TEST_ASSERT_TRUE(parsed.has_value());
+    TEST_ASSERT_EQUAL_STRING("v0.1-20261220", parsed->c_str());
+
+    for (const auto& request :
+         {update_request({}), update_request({{"latest", ""}}),
+          update_request({{"latest", "not-a-tag"}}),
+          update_request({{"latest", "v0.1-20261220"}, {"x", "1"}}),
+          update_request(
+              {{"latest", "v0.1-20261220"}, {"latest", "v0.1-20261219"}})}) {
+        TEST_ASSERT_FALSE(parse_update_request(request).has_value());
+    }
+
+    HttpRequest truncated = update_request({{"latest", "v0.1-20261220"}});
+    truncated.fields_truncated = true;
+    TEST_ASSERT_FALSE(parse_update_request(truncated).has_value());
+}
+
+TEST_CASE("ota: a manual update validates, applies once, and reports success",
+          "[ota_update]")
+{
+    EventLog log;
+    LoggingApplier applier{log};
+    ManualOtaUpdate<LoggingApplier&> updater(applier);
+
+    TEST_ASSERT_TRUE(
+        updater.start("v0.1-20261219", "v0.1-20261219") ==
+        ManualOtaUpdate<LoggingApplier&>::StartResult::unavailable);
+    TEST_ASSERT_TRUE(
+        updater.start("v0.1-20261218", "v0.1-20261219") ==
+        ManualOtaUpdate<LoggingApplier&>::StartResult::unavailable);
+    TEST_ASSERT_TRUE(
+        updater.start("not-a-tag", "v0.1-20261219") ==
+        ManualOtaUpdate<LoggingApplier&>::StartResult::unavailable);
+    TEST_ASSERT_TRUE(updater.state() == ManualUpdateState::idle);
+    TEST_ASSERT_EQUAL_UINT32(0, applier.calls);
+
+    TEST_ASSERT_TRUE(updater.start("v0.1-20261220", "v0.1-20261219") ==
+                     ManualOtaUpdate<LoggingApplier&>::StartResult::started);
+    TEST_ASSERT_TRUE(updater.pending());
+    TEST_ASSERT_TRUE(updater.active());
+    TEST_ASSERT_TRUE(updater.latest_tag() == "v0.1-20261220");
+    TEST_ASSERT_TRUE(updater.start("v0.1-20261221", "v0.1-20261219") ==
+                     ManualOtaUpdate<LoggingApplier&>::StartResult::busy);
+    TEST_ASSERT_EQUAL_UINT32(0, applier.calls);
+
+    TEST_ASSERT_TRUE(updater.apply_pending() == OtaResult::success);
+    TEST_ASSERT_TRUE(updater.state() == ManualUpdateState::success);
+    TEST_ASSERT_FALSE(updater.pending());
+    TEST_ASSERT_FALSE(updater.active());
+    TEST_ASSERT_EQUAL_UINT32(1, applier.calls);
+    TEST_ASSERT_EQUAL_UINT(1, log.events.size());
+    TEST_ASSERT_EQUAL_STRING(("apply:" + expected_url("v0.1-20261220")).c_str(),
+                             log.events.front().c_str());
+    TEST_ASSERT_TRUE(updater.apply_pending() == OtaResult::failed);
+    TEST_ASSERT_EQUAL_UINT32(1, applier.calls);
+}
+
+TEST_CASE("ota: a failed manual update can be started again", "[ota_update]")
+{
+    EventLog log;
+    LoggingApplier applier{log, OtaResult::failed};
+    ManualOtaUpdate<LoggingApplier&> updater(applier);
+
+    TEST_ASSERT_TRUE(updater.start("v0.1-20261220", "v0.1-20261219") ==
+                     ManualOtaUpdate<LoggingApplier&>::StartResult::started);
+    TEST_ASSERT_TRUE(updater.apply_pending() == OtaResult::failed);
+    TEST_ASSERT_TRUE(updater.state() == ManualUpdateState::failure);
+    TEST_ASSERT_FALSE(updater.active());
+    TEST_ASSERT_EQUAL_UINT32(1, applier.calls);
+
+    TEST_ASSERT_TRUE(updater.start("v0.1-20261221", "v0.1-20261219") ==
+                     ManualOtaUpdate<LoggingApplier&>::StartResult::started);
+    TEST_ASSERT_TRUE(updater.pending());
+    TEST_ASSERT_TRUE(updater.latest_tag() == "v0.1-20261221");
+}
+
+TEST_CASE("ota: manual update status JSON names the state and release",
+          "[ota_update]")
+{
+    thermo::utility::static_string<128> json;
+    write_manual_update_json(ManualUpdateState::pending, "v0.1-20261220", json);
+    TEST_ASSERT_EQUAL_STRING(R"({"state":"pending","latest":"v0.1-20261220"})",
+                             json.c_str());
+
+    thermo::utility::static_string<128> idle;
+    write_manual_update_json(ManualUpdateState::idle, {}, idle);
+    TEST_ASSERT_EQUAL_STRING(R"({"state":"idle","latest":null})", idle.c_str());
 }

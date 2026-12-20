@@ -184,7 +184,7 @@ review after each bucket.
     round-trips through the config page, and the run-mode path triggers OTA
     only on a successful POST with a newer release and the option enabled.
 
-- [ ] 7. Config page version tag and manual update flow
+- [x] 7. Config page version tag and manual update flow
   - Render the running firmware version tag (from bucket 1) visibly on the
     configuration page. Add an `Update firmware` button and a small status
     area; keep the existing form layout and accessibility conventions.

@@ -23,6 +23,7 @@
 #include "logic/configuration_data.hpp"
 #include "logic/connectivity_test.hpp"
 #include "logic/operational_data.hpp"
+#include "logic/ota_update.hpp"
 #include "logic/web/configuration_page.hpp"
 
 namespace thermo::logic::web {
@@ -30,8 +31,14 @@ namespace thermo::logic::web {
 using ConfigurationServer =
     espidfcpp::HttpServer<configuration_page::kPageCapacity>;
 
-// Serves `GET /`, `POST /config`, the cacheable `GET /config.js` script, and
-// the connectivity-test endpoints `POST /test` and `GET /test`.
+// Adapts the chip OTA engine to the manual-update state machine.
+struct ChipOtaApplier {
+    [[nodiscard]] OtaResult operator()(char const* url) noexcept;
+};
+
+// Serves `GET /`, `POST /config`, the cacheable `GET /config.js` script, the
+// connectivity-test endpoints `POST /test` and `GET /test`, and the manual
+// update endpoints `POST /update` and `GET /update`.
 //
 // The HTTP server calls plain function pointers with no user context (the
 // firmware handles one request at a time), so one instance is active at once
@@ -83,6 +90,9 @@ class ConfigurationWeb {
     // GET /test — the result snapshot; POST /test — start a run.
     [[nodiscard]] static espidfcpp::HttpResponse test_handler(
         Context& ctx) noexcept;
+    // GET /update — the manual update status; POST /update — start it.
+    [[nodiscard]] static espidfcpp::HttpResponse update_handler(
+        Context& ctx) noexcept;
 
     // Chip-only: advances a running test until it finishes.
     static void test_task_entry(void* arg) noexcept;
@@ -108,6 +118,7 @@ class ConfigurationWeb {
     ConnectivityTest<espidfcpp::WifiRadio, espidfcpp::NtpClient,
                      espidfcpp::HttpClient>
         connectivity_test_;
+    ManualOtaUpdate<ChipOtaApplier> manual_update_;
     espidfcpp::UniqueTaskHandle test_task_{};
     bool reboot_requested_ = false;
     // Counts full page renders (form and saved) over this object's

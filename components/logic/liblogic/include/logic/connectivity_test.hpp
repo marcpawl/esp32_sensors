@@ -121,7 +121,17 @@ void write_operational_json(OperationalData const& data,
     }
     out += R"json(","http_status":)json";
     utility::append_uint(out, data.destination.http_status);
-    out += "}}";
+    out += R"json(},"latest":)json";
+    if (data.destination.latest_tag.empty()) {
+        out += "null";
+    } else {
+        out += '"';
+        out += data.destination.latest_tag.c_str();
+        out += '"';
+    }
+    out += R"json(,"available":)json";
+    out += data.destination.update_available ? "true" : "false";
+    out += '}';
 }
 
 // Per-stage time budget (see the plan).
@@ -148,9 +158,14 @@ class ConnectivityTest {
   public:
     enum class StartResult : std::uint8_t { started = 0, busy };
 
-    ConnectivityTest(Radio& radio, Ntp& ntp, Http& http,
-                     OperationalDataLock& data) noexcept
-        : radio_(radio), ntp_(ntp), http_(http), data_(data)
+    ConnectivityTest(
+        Radio& radio, Ntp& ntp, Http& http, OperationalDataLock& data,
+        std::string_view current_version = kFirmwareVersion) noexcept
+        : radio_(radio),
+          ntp_(ntp),
+          http_(http),
+          data_(data),
+          current_version_(current_version)
     {
     }
 
@@ -313,7 +328,7 @@ class ConnectivityTest {
 
         auto const result =
             http_.probe(request_.destination.c_str(), kDestinationTimeout);
-        finish_with(now_ms, [&result](auto& snapshot) {
+        finish_with(now_ms, [&result, this](auto& snapshot) {
             auto& destination = snapshot.model.destination;
 
             if (!result.has_value()) {
@@ -339,6 +354,11 @@ class ConnectivityTest {
             if (receiver.outcome == ReceiverOutcome::ok) {
                 destination.state = TestState::success;
                 destination.failure = DestinationFailure::none;
+                if (!receiver.latest_tag.empty()) {
+                    destination.latest_tag = receiver.latest_tag;
+                    destination.update_available =
+                        is_update_available(receiver, current_version_);
+                }
             } else {
                 destination.state = TestState::failure;
                 destination.failure = DestinationFailure::api;
@@ -368,6 +388,8 @@ class ConnectivityTest {
     Ntp& ntp_;
     Http& http_;
     OperationalDataLock& data_;
+    // Borrowed for the object's lifetime; callers pass a static version text.
+    std::string_view current_version_;
 
     ConnectivityTestRequest request_{};
     std::atomic<Stage> stage_{Stage::idle};
