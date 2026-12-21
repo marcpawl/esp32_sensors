@@ -446,11 +446,12 @@ the firmware's configured URL keeps working across deploys. The first run
 creates the deployment; after it, set **Deploy → Manage deployments → Who has
 access: Anyone** once, and re-run the command so the connectivity check passes.
 
-`actions` verifies by GETting the deployment and requiring the JSON body
-`{"ok":true}`. It does not trust the status code: a deployment answers `302` to
-`script.googleusercontent.com`, and a rejected request answers `200` with an
-HTML page. When the check fails it names the fix, either the sheet's time zone
-or the deployment's access setting.
+`actions` verifies by GETting the deployment and requiring the JSON success
+body (`"ok":true`, with or without `latest`). It does not trust the status
+code: a deployment answers `302` to `script.googleusercontent.com`, and a
+rejected request answers `200` with an HTML page. When the check fails it
+names the fix, either the sheet's time zone or the deployment's access
+setting.
 
 ### Testing the logic
 

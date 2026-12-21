@@ -81,7 +81,8 @@ bool same_config(ConfigurationData const& lhs, ConfigurationData const& rhs)
            lhs.connectivity_.ntp_host == rhs.connectivity_.ntp_host &&
            lhs.connectivity_.destination == rhs.connectivity_.destination &&
            lhs.connectivity_.poll_interval_seconds ==
-               rhs.connectivity_.poll_interval_seconds;
+               rhs.connectivity_.poll_interval_seconds &&
+           lhs.auto_update_ == rhs.auto_update_;
 }
 
 bool has_error(ConfigurationSubmission const& submission,
@@ -335,6 +336,37 @@ TEST_CASE("configuration submission: a non-boolean toggle is rejected",
     const auto result = apply_submission(
         make_current(), request_with({{"static_enabled", "on"}}));
     TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kStaticIpEnabled));
+}
+
+TEST_CASE("configuration submission: automatic updates round trip",
+          "[configuration_submission]")
+{
+    const auto enabled = apply_submission(
+        make_current(), request_with({{"auto_update", "true"}}));
+    TEST_ASSERT_TRUE(enabled.ok());
+    TEST_ASSERT_TRUE(enabled.candidate.auto_update_);
+    TEST_ASSERT_TRUE(has_changed(enabled, ConfigurationField::kAutoUpdate));
+
+    auto current = make_current();
+    current.auto_update_ = true;
+    const auto disabled =
+        apply_submission(current, request_with({{"auto_update", "false"}}));
+    TEST_ASSERT_TRUE(disabled.ok());
+    TEST_ASSERT_FALSE(disabled.candidate.auto_update_);
+    TEST_ASSERT_TRUE(has_changed(disabled, ConfigurationField::kAutoUpdate));
+}
+
+TEST_CASE("configuration submission: an invalid auto-update toggle is rejected",
+          "[configuration_submission]")
+{
+    auto current = make_current();
+    current.auto_update_ = true;
+    const auto result =
+        apply_submission(current, request_with({{"auto_update", "on"}}));
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(SubmissionStatus::kInvalid),
+                          static_cast<int>(result.status));
+    TEST_ASSERT_TRUE(has_error(result, ConfigurationField::kAutoUpdate));
+    TEST_ASSERT_TRUE(result.candidate.auto_update_);
 }
 
 TEST_CASE("configuration submission: static requires valid addresses when on",

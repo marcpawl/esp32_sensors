@@ -57,20 +57,52 @@ One deployment URL answers both GET and POST and returns JSON through
   error status: Apps Script cannot set a status code, and an uncaught
   exception does not produce a `500` here.
 
-So the only reliable success test is the body. A caller succeeds when it reads
-`{"ok":true}` as JSON, and treats anything else as a failure whatever the
-status says. The HTML page names the fault, for example
+So the only reliable success test is the body. A successful body is a JSON
+object with `"ok":true` and, optionally, `"latest":"<tag>"` naming the newest
+stable firmware release; both GET and POST return that shape. The `latest`
+key is omitted when no stable release is available or GitHub cannot be
+queried, so the plain `{"ok":true}` body still succeeds. Anything else is a
+failure whatever the status says. The HTML page names the fault, for example
 `Error: sample 1 "chip": value must be a finite number`, which is what to log.
+
+### Release reporting
+
+Both GET and POST query GitHub's releases API for `marcpawl/esp32_sensors`
+(one page, unauthenticated). Draft and pre-release entries are ignored, as
+are tags that do not match the branch-and-date form
+`v<major>.<minor>[-<patch>]-<YYYYMMDD>`. The newest remaining tag is returned
+as `latest`:
+
+```json
+{"ok":true,"latest":"v0.1-20261220"}
+```
+
+If GitHub returns an error or is rate-limited, or there is no valid stable
+release, the response falls back to `{"ok":true}` with no `latest` field.
+The GitHub check never fails a GET or POST, because a failed reading upload
+would lose samples even though the spreadsheet is healthy.
+
+The firmware compares `latest` against its own embedded version and offers
+an update only when the reported tag is strictly newer. Pre-releases are
+never offered and a downgrade is refused. This one reported tag drives both
+the configuration page's **Update firmware** check and, when enabled, an
+automatic update after a successful readings POST; the device makes no
+separate GitHub release request.
 
 ### GET
 
 GET verifies that the deployment is reachable, public, and attached to a
 spreadsheet the script can use. It performs the same read-only checks as POST
 — the spreadsheet is openable and is in UTC — writes nothing, does not create
-the `readings` sheet, and returns:
+the `readings` sheet, and returns the shared success body, with `latest` when
+a stable release is known:
 
 ```json
 {"ok":true}
+```
+
+```json
+{"ok":true,"latest":"v0.1-20261220"}
 ```
 
 A non-UTC sheet therefore fails the connectivity check as well as the first
@@ -82,7 +114,8 @@ anyone.
 
 ### POST
 
-POST adds samples. The body is JSON carrying one or more of them:
+POST adds samples and returns the same success body as GET. The body is JSON
+carrying one or more of them:
 
 ```json
 {
@@ -201,8 +234,8 @@ The script is stored in the repository under `spreadsheet/`, in the layout
 - `spreadsheet/src/logic.js` — the pure decisions: validation, duplicate
   detection, ordering, and the header and column plan.
 - `spreadsheet/src/sheet.js` — the sheet I/O that applies a plan.
-- `spreadsheet/src/main.js` — `doGet` and `doPost`, the lock, and the JSON
-  response.
+- `spreadsheet/src/main.js` — `doGet` and `doPost`, the lock, the GitHub
+  release query, and the JSON response.
 - `spreadsheet/test/logic.test.js` — Node's built-in test runner over
   `logic.js`, which has no Google dependency.
 - `spreadsheet/.claspignore` — what `clasp push` must not upload: the tests,

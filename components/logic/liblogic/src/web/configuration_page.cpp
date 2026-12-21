@@ -17,6 +17,7 @@
 #include <cstdint>
 
 #include "espidfcpp/wifi_types.hpp"
+#include "logic/firmware_version.hpp"
 #include "logic/sensor_configuration.hpp"
 #include "logic/temp_format.hpp"
 #include "utility/to_string.hpp"
@@ -322,6 +323,19 @@ constexpr void append_connectivity_section(
     out += "</fieldset>\n";
 }
 
+constexpr void append_updates_section(Page& out) noexcept
+{
+    out += R"html(<fieldset>
+<legend>Firmware</legend>
+<p>Running version: <code id="firmware-version">)html";
+    append_text(out, kFirmwareVersion);
+    out += R"html(</code></p>
+<button type="button" id="update-firmware">Update firmware</button>
+<p id="update-status" role="status" aria-live="polite">Not checked</p>
+</fieldset>
+)html";
+}
+
 constexpr void append_polling_section(
     Page& out, ConfigurationData const& data,
     ConfigurationErrors const& errors) noexcept
@@ -349,6 +363,9 @@ constexpr void append_polling_section(
     out += R"html(</select>
 )html";
     append_field_error(out, errors, ConfigurationField::kPollInterval);
+    append_toggle_field(
+        out, errors, ConfigurationField::kAutoUpdate, "auto_update",
+        "Update firmware automatically after upload", data.auto_update_);
     out += "</fieldset>\n";
 }
 
@@ -461,6 +478,13 @@ constexpr std::string_view kScript = R"js((function () {
   var form = document.getElementById('config');
   if (!form) { return; }
 
+  var testButton = document.getElementById('test-connectivity');
+  var updateButton = document.getElementById('update-firmware');
+  var updateStatus = document.getElementById('update-status');
+  var versionElement = document.getElementById('firmware-version');
+  var testBusy = false;
+  var updateBusy = false;
+
   function bindReveal(button) {
     var input = document.getElementById(button.getAttribute('data-target'));
     if (!input) { return; }
@@ -488,6 +512,39 @@ constexpr std::string_view kScript = R"js((function () {
     if (element) { element.textContent = text; }
   }
 
+  function setStatus(text) {
+    if (updateStatus) { updateStatus.textContent = text; }
+  }
+
+  function apFieldsChanged() {
+    var apSsid = form.elements.namedItem('ap_ssid');
+    var apPassword = form.elements.namedItem('ap_password');
+    return (apSsid && apSsid.value !== apSsid.defaultValue) ||
+           (apPassword && apPassword.value !== apPassword.defaultValue);
+  }
+
+  // The AP carries this page: testing from changed AP settings would cut the
+  // browser off, so require a save and reboot first.
+  function refreshButtons() {
+    var changed = apFieldsChanged();
+    if (testButton) {
+      testButton.disabled = changed || testBusy || updateBusy;
+      testButton.title = changed ? 'AP change must be saved first' : '';
+    }
+    if (updateButton) {
+      updateButton.disabled = changed || testBusy || updateBusy;
+      updateButton.title = changed ? 'AP change must be saved first' : '';
+    }
+  }
+
+  var apSsid = form.elements.namedItem('ap_ssid');
+  var apPassword = form.elements.namedItem('ap_password');
+  if (apSsid) { apSsid.addEventListener('input', refreshButtons); }
+  if (apPassword) {
+    apPassword.addEventListener('input', refreshButtons);
+  }
+  refreshButtons();
+
   // The destination is the Apps Script /exec URL. Anything from '?' onward is
   // query/fragment junk a browser address bar adds; drop it before the value
   // is tested or saved.
@@ -496,6 +553,53 @@ constexpr std::string_view kScript = R"js((function () {
     if (!input) { return; }
     var cut = input.value.indexOf('?');
     if (cut !== -1) { input.value = input.value.slice(0, cut); }
+  }
+
+  function buildTestParams() {
+    trimDestination();
+    var params = new URLSearchParams();
+    params.set('sta_ssid', form.elements.namedItem('sta_ssid').value);
+    params.set('sta_password',
+               form.elements.namedItem('sta_password').value);
+    params.set('ntp_host', form.elements.namedItem('ntp_host').value);
+    params.set('dest_url', form.elements.namedItem('dest_url').value);
+    return params;
+  }
+
+  // POST /test, then report 'busy', 'invalid', 'network', or null for started.
+  function startTest(after) {
+    var params = buildTestParams();
+    fetch('/test', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: params.toString()
+    }).then(function (response) {
+      if (response.status === 409) {
+        after('busy');
+      } else if (response.status !== 202) {
+        after('invalid');
+      } else {
+        after(null);
+      }
+    }).catch(function () {
+      after('network');
+    });
+  }
+
+  // Poll GET /test until the run finishes, then call onDone with the snapshot.
+  function pollTest(onData, onDone) {
+    fetch('/test').then(function (response) {
+      return response.json();
+    }).then(function (data) {
+      onData(data);
+      if (data.running) {
+        setTimeout(function () { pollTest(onData, onDone); }, 1000);
+      } else {
+        onDone(data);
+      }
+    }).catch(function () {
+      onDone(null);
+    });
   }
 
   function renderTest(data) {
@@ -533,75 +637,132 @@ constexpr std::string_view kScript = R"js((function () {
     setRow('test-destination', destinationText);
   }
 
-  var testButton = document.getElementById('test-connectivity');
   if (testButton) {
-    var apSsid = form.elements.namedItem('ap_ssid');
-    var apPassword = form.elements.namedItem('ap_password');
-
-    // The AP carries this page: testing from changed AP settings would cut
-    // the browser off, so require a save and reboot first.
-    function updateTestButton() {
-      var changed = (apSsid && apSsid.value !== apSsid.defaultValue) ||
-                    (apPassword && apPassword.value !== apPassword.defaultValue);
-      testButton.disabled = changed;
-      testButton.title = changed ? 'AP change must be saved first' : '';
-    }
-    if (apSsid) { apSsid.addEventListener('input', updateTestButton); }
-    if (apPassword) { apPassword.addEventListener('input', updateTestButton); }
-    updateTestButton();
-
-    function pollTest() {
-      fetch('/test').then(function (response) {
-        return response.json();
-      }).then(function (data) {
-        renderTest(data);
-        if (data.running) {
-          setTimeout(pollTest, 1000);
-        } else {
-          testButton.disabled = false;
-          updateTestButton();
-        }
-      }).catch(function () {
-        testButton.disabled = false;
-        updateTestButton();
-      });
-    }
-
     testButton.addEventListener('click', function () {
-      trimDestination();
-      var params = new URLSearchParams();
-      params.set('sta_ssid', form.elements.namedItem('sta_ssid').value);
-      params.set('sta_password',
-                 form.elements.namedItem('sta_password').value);
-      params.set('ntp_host', form.elements.namedItem('ntp_host').value);
-      params.set('dest_url', form.elements.namedItem('dest_url').value);
-
       setRow('test-station', 'running');
       setRow('test-ntp', 'not tested');
       setRow('test-destination', 'not tested');
-      testButton.disabled = true;
+      testBusy = true;
+      refreshButtons();
 
-      fetch('/test', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/x-www-form-urlencoded'},
-        body: params.toString()
-      }).then(function (response) {
-        if (response.status === 409) {
+      startTest(function (error) {
+        if (error === 'busy') {
           alert('A connectivity test is already running.');
-          testButton.disabled = false;
-          updateTestButton();
+          testBusy = false;
+          refreshButtons();
           return;
         }
-        if (response.status !== 202) {
-          alert('The connectivity test settings are invalid.');
-          testButton.disabled = false;
-          updateTestButton();
+        if (error) {
+          alert(error === 'invalid'
+                    ? 'The connectivity test settings are invalid.'
+                    : 'The connectivity test could not start.');
+          testBusy = false;
+          refreshButtons();
           return;
         }
-        pollTest();
-      }).catch(function () {
-        testButton.disabled = false;
-        updateTestButton();
+        pollTest(renderTest, function () {
+          testBusy = false;
+          refreshButtons();
+        });
+      });
+    });
+  }
+
+  function finishUpdate() {
+    updateBusy = false;
+    refreshButtons();
+  }
+
+  function pollUpdate() {
+    fetch('/update').then(function (response) {
+      return response.json();
+    }).then(function (data) {
+      if (data.state === 'success') {
+        setStatus('Update applied. The device is rebooting.');
+        return;
+      }
+      if (data.state === 'failure') {
+        setStatus('Update failed. The current firmware is still running.');
+        finishUpdate();
+        return;
+      }
+      setStatus('Applying update...');
+      setTimeout(pollUpdate, 500);
+    }).catch(function () {
+      setStatus('The device is rebooting. Refresh after it restarts.');
+      finishUpdate();
+    });
+  }
+
+  function applyUpdate(latest) {
+    setStatus('Applying update...');
+    var params = new URLSearchParams();
+    params.set('latest', latest);
+    fetch('/update', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+      body: params.toString()
+    }).then(function (response) {
+      if (response.status === 409) {
+        setStatus('An update is already running.');
+        finishUpdate();
+        return;
+      }
+      if (response.status !== 202) {
+        setStatus('No update is available.');
+        finishUpdate();
+        return;
+      }
+      pollUpdate();
+    }).catch(function () {
+      setStatus('The update could not be started.');
+      finishUpdate();
+    });
+  }
+
+  if (updateButton) {
+    updateButton.addEventListener('click', function () {
+      updateBusy = true;
+      refreshButtons();
+      setStatus('Checking for updates...');
+
+      startTest(function (error) {
+        if (error === 'busy') {
+          setStatus('A connectivity test is already running.');
+          finishUpdate();
+          return;
+        }
+        if (error) {
+          setStatus('The update check could not start.');
+          finishUpdate();
+          return;
+        }
+        pollTest(renderTest, function (data) {
+          if (!data) {
+            setStatus('The update check could not finish.');
+            finishUpdate();
+            return;
+          }
+          if (!data.available || !data.latest) {
+            setStatus(data.latest
+                          ? 'No newer firmware. Latest release: ' +
+                                data.latest + '.'
+                          : 'No newer firmware is available.');
+            finishUpdate();
+            return;
+          }
+          var current = versionElement ? versionElement.textContent
+                                       : 'current';
+          var message = 'Current firmware: ' + current +
+                        '\nLatest release: ' + data.latest +
+                        '\n\nUpdate now? The device will reboot.';
+          if (!confirm(message)) {
+            setStatus('Update cancelled.');
+            finishUpdate();
+            return;
+          }
+          applyUpdate(data.latest);
+        });
       });
     });
   }
@@ -673,6 +834,12 @@ constexpr std::uint32_t fnv1a_32(std::string_view text) noexcept
     return hash;
 }
 
+// The script is sent as one response body; a larger asset would overflow the
+// handler's fixed-capacity response buffer or be truncated before the browser
+// can parse it.
+static_assert(kScript.size() <= kPageCapacity,
+              "config script must fit the HTTP response buffer");
+
 constexpr std::uint32_t kScriptVersion = fnv1a_32(kScript);
 
 constexpr void append_script_url(Page& out) noexcept
@@ -711,6 +878,7 @@ void render_form(ConfigurationData const& data,
     append_station_section(out, data, errors);
     append_connectivity_section(out, data, errors);
     append_polling_section(out, data, errors);
+    append_updates_section(out);
     append_sensor_name_mappings_section(out, data.sensor_name_mappings_, errors,
                                         readings, render_sequence);
     append_document_end(out);

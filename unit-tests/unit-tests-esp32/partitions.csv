@@ -1,0 +1,10 @@
+# Partition table for the on-target test runner on the 16 MB ESP32-S3 flash.
+#
+# The consolidated suite links the firmware's logic, test cases, and Unity
+# into one factory image. A single large factory slot leaves headroom for the
+# suite to grow without an OTA layout (the on-target runner never updates
+# itself).
+#
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     ,         0x6000,
+factory,  app,  factory, ,         0x3F0000,

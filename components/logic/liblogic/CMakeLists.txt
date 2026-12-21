@@ -19,6 +19,23 @@ else()
     set(GPIO_DEPENDENCY esp_driver_gpio)
 endif()
 
+# The embedded version is the branch name and UTC build date, matching the
+# tag the release workflow publishes (for example v0.1-20261219).
+execute_process(
+    COMMAND git rev-parse --abbrev-ref HEAD
+    WORKING_DIRECTORY "${CMAKE_CURRENT_LIST_DIR}"
+    OUTPUT_VARIABLE thermo_branch
+    OUTPUT_STRIP_TRAILING_WHITESPACE
+    RESULT_VARIABLE thermo_branch_result
+    ERROR_QUIET
+)
+if(NOT thermo_branch_result EQUAL 0 OR thermo_branch STREQUAL ""
+   OR thermo_branch STREQUAL "HEAD")
+    set(thermo_branch "v0.0")
+endif()
+string(TIMESTAMP thermo_date "%Y%m%d" UTC)
+set(thermo_firmware_version "${thermo_branch}-${thermo_date}")
+
 idf_component_register(
     SRCS
         "src/application.cpp"
@@ -28,7 +45,9 @@ idf_component_register(
         "src/web/configuration_page.cpp"
         "src/web/configuration_submission.cpp"
         "src/web/configuration_web.cpp"
+        "src/firmware_version.cpp"
         "src/rtc_buffer.cpp"
+        "src/receiver_response.cpp"
         "src/self_signed_cert.cpp"
         "src/sensor_configuration.cpp"
         "src/payload.cpp"
@@ -36,6 +55,7 @@ idf_component_register(
         "src/interrupt_handle.cpp"
         "src/led_task.cpp"
         "src/ntp_schedule.cpp"
+        "src/ota_update.cpp"
         "src/wifi_configuration.cpp"
     INCLUDE_DIRS
         "include"
@@ -56,6 +76,10 @@ idf_component_register(
         ${GPIO_DEPENDENCY}
 )
 
+target_compile_definitions(${COMPONENT_LIB} PRIVATE
+    THERMO_FIRMWARE_VERSION="${thermo_firmware_version}"
+)
+
 # Headers are target sources so a CMake file-API client (CLion) attaches them
 # to this target; CMake adds no compile step for a header.
 target_sources(${COMPONENT_LIB} PRIVATE
@@ -65,6 +89,7 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/configuration_validation.hpp"
     "include/logic/connection_policy.hpp"
     "include/logic/connectivity_test.hpp"
+    "include/logic/firmware_version.hpp"
     "include/logic/interrupt_handle.hpp"
     "include/logic/led_manager.hpp"
     "include/logic/led_task.hpp"
@@ -74,6 +99,7 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/logic/mode_selection.hpp"
     "include/logic/ntp_schedule.hpp"
     "include/logic/operational_data.hpp"
+    "include/logic/ota_update.hpp"
     "include/logic/payload.hpp"
     "include/logic/pin_map.hpp"
     "include/logic/receiver_response.hpp"

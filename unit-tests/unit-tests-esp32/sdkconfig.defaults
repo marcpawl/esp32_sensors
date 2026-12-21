@@ -6,11 +6,11 @@ CONFIG_IDF_TARGET_ESP32S3=y
 CONFIG_LOG_DEFAULT_LEVEL_WARN=y
 
 # The consolidated cases run on the main task and some build large fixed-capacity
-# values on the stack. A configuration `Page` is 8 KiB (`kHttpBodyBytes`), and
-# the visibility case keeps two alive at once: its -O0 frame is about 19 KiB.
-# The previous 16 KiB overflowed silently and the canary only failed during a
-# later case. 32 KiB covers that frame plus the runner and nested temporaries.
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=32768
+# values on the stack. A configuration `Page` is 16 KiB (`kHttpBodyBytes`), and
+# the visibility case keeps two alive at once: its -O0 frame is about 35 KiB.
+# The previous stack sizes overflowed silently and the canary only failed during
+# a later case. 64 KiB covers that frame plus the runner and nested temporaries.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=65536
 
 # `gpio_install_isr_service()` registers the GPIO ISR with
 # `esp_ipc_call_blocking()`, so `esp_intr_alloc()` runs on the IPC task. This
@@ -22,7 +22,9 @@ CONFIG_ESP_IPC_TASK_STACK_SIZE=4096
 # -O0 so source-level stepping is predictable.
 CONFIG_COMPILER_OPTIMIZATION_NONE=y
 
-# The on-target live WiFi case links the real driver, which pushes the -O0 image
-# past the 1 MB default single-app partition. The large layout gives the factory
-# app 1.5 MB.
-CONFIG_PARTITION_TABLE_SINGLE_APP_LARGE=y
+# The on-target suite links the logic, test cases, and Unity into one -O0
+# image, which outgrew the stock 1.5 MB single-app slot. The board has 16 MB
+# flash, so use a custom layout with a 4 MB factory slot.
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_PARTITION_TABLE_CUSTOM=y
+CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"

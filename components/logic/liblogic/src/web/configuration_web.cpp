@@ -17,9 +17,11 @@
 
 #include <cstdlib>
 
+#include "espidfcpp/ota.hpp"
 #include "logic/configuration_data.hpp"
 #include "logic/configuration_validation.hpp"
 #include "logic/connectivity_test.hpp"
+#include "logic/ota_update.hpp"
 #include "logic/sensor_configuration.hpp"
 #include "logic/web/configuration_page.hpp"
 #include "logic/web/configuration_submission.hpp"
@@ -47,6 +49,13 @@ constexpr std::uint32_t kTestTaskStackBytes = 10 * 1024;
 
 ConfigurationWeb* ConfigurationWeb::active_ = nullptr;
 
+[[nodiscard]] OtaResult ChipOtaApplier::operator()(char const* url) noexcept
+{
+    return espidfcpp::apply_https_ota(url) == espidfcpp::OtaApplyResult::applied
+               ? OtaResult::success
+               : OtaResult::failed;
+}
+
 ConfigurationWeb::ConfigurationWeb(ConfigurationServer& server,
                                    ConfigurationData& data,
                                    espidfcpp::WifiRadio& radio,
@@ -56,13 +65,15 @@ ConfigurationWeb::ConfigurationWeb(ConfigurationServer& server,
       ntp_client_(),
       http_client_(),
       operational_data_(),
-      connectivity_test_(radio, ntp_client_, http_client_, operational_data_)
+      connectivity_test_(radio, ntp_client_, http_client_, operational_data_),
+      manual_update_(ChipOtaApplier{})
 {
     active_ = this;
     // The root route matches every path, so it is registered last.
     (void)server.register_route("/config", submit_handler);
     (void)server.register_route("/config.js", script_handler);
     (void)server.register_route("/test", test_handler);
+    (void)server.register_route("/update", update_handler);
     (void)server.register_route("/", form_handler);
 
     // The host suites never construct ConfigurationWeb (they drive
@@ -158,6 +169,10 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
         return {.status = espidfcpp::HttpStatus::kNotFound,
                 .content_type = "text/plain"};
     }
+    if (active_->manual_update_.active()) {
+        return {.status = espidfcpp::HttpStatus::kConflict,
+                .content_type = "text/plain"};
+    }
 
     const auto submission =
         configuration_submission::apply_submission(active_->data_, ctx.request);
@@ -216,6 +231,11 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
                 .no_cache = true};
     }
 
+    if (active_->manual_update_.active()) {
+        return {.status = espidfcpp::HttpStatus::kConflict,
+                .content_type = "text/plain"};
+    }
+
     const auto request = parse_test_request(ctx.request);
     if (!request) {
         return {.status = espidfcpp::HttpStatus::kBadRequest,
@@ -235,10 +255,78 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
             .no_cache = true};
 }
 
+[[nodiscard]] espidfcpp::HttpResponse ConfigurationWeb::update_handler(
+    Context& ctx) noexcept
+{
+    if (active_ == nullptr) {
+        return {.status = espidfcpp::HttpStatus::kServiceUnavailable,
+                .content_type = "text/plain"};
+    }
+    if (ctx.request.uri != "/update") {
+        return {.status = espidfcpp::HttpStatus::kNotFound,
+                .content_type = "text/plain"};
+    }
+
+    if (ctx.request.method == espidfcpp::HttpMethod::kGet) {
+        write_manual_update_json(active_->manual_update_.state(),
+                                 active_->manual_update_.latest_tag(),
+                                 ctx.body);
+        return {.status = espidfcpp::HttpStatus::kOk,
+                .content_type = "application/json",
+                .no_cache = true};
+    }
+
+    const std::optional<UpdateTag> requested =
+        parse_update_request(ctx.request);
+    if (!requested) {
+        return {.status = espidfcpp::HttpStatus::kBadRequest,
+                .content_type = "text/plain"};
+    }
+    if (active_->connectivity_test_.running()) {
+        return {.status = espidfcpp::HttpStatus::kConflict,
+                .content_type = "text/plain"};
+    }
+
+    const auto snapshot = active_->operational_data_.read().model;
+    const std::string_view latest(snapshot.destination.latest_tag.c_str(),
+                                  snapshot.destination.latest_tag.size());
+    const std::string_view requested_tag(requested->c_str(), requested->size());
+    if (!snapshot.destination.update_available || latest != requested_tag) {
+        return {.status = espidfcpp::HttpStatus::kBadRequest,
+                .content_type = "text/plain"};
+    }
+
+    switch (active_->manual_update_.start(requested_tag)) {
+        case ManualOtaUpdate<ChipOtaApplier>::StartResult::busy:
+            return {.status = espidfcpp::HttpStatus::kConflict,
+                    .content_type = "text/plain"};
+        case ManualOtaUpdate<ChipOtaApplier>::StartResult::unavailable:
+            return {.status = espidfcpp::HttpStatus::kBadRequest,
+                    .content_type = "text/plain"};
+        case ManualOtaUpdate<ChipOtaApplier>::StartResult::started:
+            break;
+    }
+
+    ctx.body += "started";
+    return {.status = espidfcpp::HttpStatus::kAccepted,
+            .content_type = "text/plain",
+            .no_cache = true};
+}
+
 void ConfigurationWeb::test_task_entry(void* arg) noexcept
 {
     auto* const self = static_cast<ConfigurationWeb*>(arg);
     for (;;) {
+        if (self->manual_update_.pending()) {
+            if (self->manual_update_.apply_pending() == OtaResult::success) {
+                ESP_LOGI(kTag, "Manual firmware update applied; rebooting");
+                self->reboot_requested_ = true;
+            } else {
+                ESP_LOGE(kTag,
+                         "Manual firmware update failed; keeping the "
+                         "current firmware");
+            }
+        }
         if (self->connectivity_test_.running()) {
             self->connectivity_test_.step(monotonic_ms());
         }

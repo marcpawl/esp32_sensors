@@ -16,6 +16,16 @@ const TARGET_SHEET_NAME = 'readings';
 const TIME_FORMAT = 'yyyy-mm-dd hh:mm:ss';
 const VALUE_FORMAT = '0.0';
 
+/** GitHub repository whose releases the firmware watches. */
+const RELEASE_REPOSITORY = 'marcpawl/esp32_sensors';
+
+/**
+ * Release tags are `<version branch>-<UTC date>`, for example
+ * `v0.1-20261220`. Keep this in step with the firmware's release parser.
+ */
+const RELEASE_TAG_PATTERN =
+  /^v(\d+)\.(\d+)(?:\.(\d+))?-(\d{4})(\d{2})(\d{2})$/;
+
 /**
  * Throw a message that names the fault, so the 500 an Apps Script web app
  * returns to the device carries the reason in its body.
@@ -35,6 +45,79 @@ function reject(message) {
 function isTargetSheetName(name) {
   return typeof name === 'string' &&
     name.toLowerCase() === TARGET_SHEET_NAME;
+}
+
+/**
+ * Whether a value is a release tag in the branch-and-date form.
+ *
+ * Numeric components must fit the firmware's 32-bit parser, and the date
+ * must name a real month and day. Prerelease-looking suffixes do not parse.
+ *
+ * @param {*} value
+ * @return {boolean}
+ */
+function isReleaseTag(value) {
+  if (typeof value !== 'string') {
+    return false;
+  }
+  const match = RELEASE_TAG_PATTERN.exec(value);
+  if (!match) {
+    return false;
+  }
+  for (let index = 1; index <= 3; ++index) {
+    if (match[index] !== undefined &&
+        Number(match[index]) > 0xFFFFFFFF) {
+      return false;
+    }
+  }
+  const year = Number(match[4]);
+  const month = Number(match[5]);
+  const day = Number(match[6]);
+  return year !== 0 && month >= 1 && month <= 12 &&
+    day >= 1 && day <= 31;
+}
+
+/**
+ * Pick the latest stable release tag from GitHub's releases JSON.
+ *
+ * GitHub lists releases newest first by creation time, so the first entry
+ * that is not a draft or pre-release and carries a well-formed tag wins.
+ * Entries with any other shape are ignored rather than failing the request.
+ *
+ * @param {*} releases parsed GitHub releases response
+ * @return {?string} the tag, or null when no stable release is available
+ */
+function selectLatestRelease(releases) {
+  if (!Array.isArray(releases)) {
+    return null;
+  }
+  for (const release of releases) {
+    if (!isPlainObject(release) ||
+        release.draft === true || release.prerelease === true) {
+      continue;
+    }
+    if (isReleaseTag(release.tag_name)) {
+      return release.tag_name;
+    }
+  }
+  return null;
+}
+
+/**
+ * Build the exact success body shared by GET and POST.
+ *
+ * A release known to GitHub becomes `{"ok":true,"latest":"<tag>"}`; the
+ * plain `{"ok":true}` body covers the no-release and GitHub-unavailable
+ * cases so the firmware still treats the reading upload as successful.
+ *
+ * @param {*} latest the latest release tag, when one is known
+ * @return {string}
+ */
+function successBody(latest) {
+  if (!isReleaseTag(latest)) {
+    return '{"ok":true}';
+  }
+  return '{"ok":true,"latest":"' + latest + '"}';
 }
 
 /**
@@ -296,13 +379,17 @@ function planCells(plan) {
 if (typeof module !== 'undefined') {
   module.exports = {
     CHIP_KEY: CHIP_KEY,
+    RELEASE_REPOSITORY: RELEASE_REPOSITORY,
     TARGET_SHEET_NAME: TARGET_SHEET_NAME,
     TIME_FORMAT: TIME_FORMAT,
     TIMESTAMP_KEY: TIMESTAMP_KEY,
     VALUE_FORMAT: VALUE_FORMAT,
+    isReleaseTag: isReleaseTag,
     isTargetSheetName: isTargetSheetName,
     parsePayload: parsePayload,
     planCells: planCells,
     planWrite: planWrite,
+    selectLatestRelease: selectLatestRelease,
+    successBody: successBody,
   };
 }

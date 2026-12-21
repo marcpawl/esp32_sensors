@@ -1,0 +1,12 @@
+# Partition table for the confirmed 16 MB ESP32-S3 flash.
+#
+# Two equal OTA application slots fill the flash after NVS and otadata, with
+# no factory slot: the first USB flash of this layout writes the bootloader,
+# partition table, otadata, and application, and OTA updates alternate between
+# ota_0 and ota_1.
+#
+# Name,   Type, SubType, Offset,   Size,     Flags
+nvs,      data, nvs,     ,         0x6000,
+otadata,  data, ota,     ,         0x2000,
+ota_0,    app,  ota_0,   ,         0x7F0000,
+ota_1,    app,  ota_1,   ,         0x7F0000,

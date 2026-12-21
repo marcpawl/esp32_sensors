@@ -22,9 +22,10 @@ survive sleep and backoff reboots.
 6. [HTTPS Server (Configure Mode)](#6-https-server-configure-mode)
 7. [LED Semantics](#7-led-semantics)
 8. [RTC Memory Layout](#8-rtc-memory-layout)
-9. [Payload Format](#9-payload-format)
-10. [Power Budget — Hourly, Batched, Deep Sleep](#10-power-budget--hourly-batched-deep-sleep)
-11. [Open Questions](#11-open-questions)
+9. [Firmware Updates](#9-firmware-updates)
+10. [Payload Format](#10-payload-format)
+11. [Power Budget — Hourly, Batched, Deep Sleep](#11-power-budget--hourly-batched-deep-sleep)
+12. [Open Questions](#12-open-questions)
 
 ---
 
@@ -239,8 +240,11 @@ charging.
    station is configured it connects, and reconnects with exponential backoff
    (1 s doubling to 30 s) after an unexpected disconnect.
 3. **HTTPS server** on port 443.
-4. Config page at `/`. A **Test connectivity** button checks the entered
-   station, NTP host, and destination without saving them.
+4. Config page at `/`. It shows the running firmware version, a
+   **Test connectivity** button that checks the entered station, NTP host,
+   and destination without saving them, and an **Update firmware** button
+   that checks the same values and offers a newer release for confirmation
+   before applying it (§9.4).
 5. **Factory restore:** a continuous hold of the RESTORE button (GPIO 15)
    from Configure-mode entry shows `LedState::kConfig_reset`. After 10 s
    in total, including the 500 ms boot debounce, the gesture arms;
@@ -259,7 +263,8 @@ On boot (which occurs on every deep-sleep wake), firmware detects Run.
    RTC (§8).
 4. Append a sample record (age + battery + 3 temps) to the **RTC buffer** (§4).
 5. If buffer ≥ batch size **and** power state allows transmission → upload
-   (§3.5).
+   (§3.5). A successful upload may also apply an automatic firmware update
+   before sleep (§9.3).
 6. Otherwise → deep sleep until next sample.
 7. On upload failure → exponential backoff via RTC memory (§3.7); Wi-Fi cache
    is **cleared** on comms failure (§3.10).
@@ -298,6 +303,9 @@ When the buffer reaches **N** and power permits:
    - Update Wi-Fi cache (BSSID, channel, IP) in RTC memory.
    - Deep sleep until next sample.
 5. On failure → §3.7, and clear Wi-Fi cache per §3.10.
+6. After a successful upload, if automatic updates are enabled and the
+   receiver reported a strictly newer stable release, apply it in this
+   cycle (§9.3).
 
 ### 3.6 Low-Battery Behavior — High-Water / Low-Water Hysteresis
 
@@ -471,7 +479,7 @@ It does **not** survive:
 | Batch Size N | integer | Yes | ≥ 1 |
 | Device Name | string | Yes | 1–32 chars |
 | NTP Server | string | Yes | 1–64 chars, no port; default `time.nrc.ca` |
-| Last Configuration Saved | string (UTC) | **No** (read-only) | Display only; set on save |
+| Automatic firmware update | checkbox | Yes | Default off; enabled means a newer release is applied after a successful readings POST (§9.3) |
 
 Data Collection Interval is a closed choice box with no free-text entry.
 The choices, by label and stored seconds, are:
@@ -520,6 +528,16 @@ The Current Temp column is not persisted in `ConfigurationData` and is not
 rendered by this feature; sensor discovery and temperature display are out of
 scope here.
 
+#### 5.1.4 Firmware
+
+The Firmware section shows the running version tag embedded at build time
+(§9.1), an **Update firmware** button, and a status area with
+`aria-live="polite"`. The button runs a connectivity test through `/test`,
+then shows the current and latest tags and asks for confirmation before
+posting the checked tag to `/update`. The status area never shows download
+progress. The automatic-update checkbox is saved with the rest of the form;
+see §5.1.1 and §9.3.
+
 ### 5.2 NVS Storage
 
 Namespace: `thermo_cfg`
@@ -548,8 +566,7 @@ Namespace: `thermo_cfg`
 | `batt_gate_en` | bool | `false` |
 | `dev_name` | string | `esp32-thermo` |
 | `ntp_server` | string | `time.nrc.ca` |
-| `saved_time` | u32 | `0` (Unix epoch UTC) |
-| `cert_pem` | blob | self-signed |
+| `auto_update` | bool | `false` |
 | `sensor_names` | blob | no mappings |
 
 `sensor_names` holds all sensor mappings in one blob, not one key per device:
@@ -597,30 +614,51 @@ On `POST /save`:
 
 | Method | Path | Purpose |
 |---|---|---|
-| GET | `/` | Config form + `saved_time` read-only |
-| GET | `/scan` | JSON with ROM IDs, current temps, battery voltage |
-| POST | `/save` | Validate + persist + NTP sync for `saved_time` |
-| GET | `/saved` | Confirmation page |
+| GET | `/` | Config form with version and update controls |
+| GET | `/config.js` | Cacheable config-page script |
+| POST | `/config` | Validate and persist changed fields, then reboot |
+| POST | `/test` | Start a connectivity test from the submitted fields |
+| GET | `/test` | Poll connectivity-test results and update availability |
+| POST | `/update` | Apply the checked newer stable release |
+| GET | `/update` | Poll the manual-update status |
 
-### 6.1 `/scan` Response Format
+### 6.1 `/test` Response Format
+
+The snapshot reports each stage's state (`untested`, `running`, `success`,
+or `failure`) plus the destination's update fields: `latest` is the reported
+release tag or `null`, and `available` is true only when it is strictly newer
+than the running tag.
 
 ```json
 {
-  "battery_mv": 3721,
-  "unit": "C",
-  "sensors": [
-    { "rom": "28FF64A1B21603C4", "name": "outside",    "temp_c": 12.4 },
-    { "rom": "28FF3B2C7716042F", "name": "greenhouse", "temp_c": 24.1 },
-    { "rom": "28FFAA19C31604D1", "name": "water_tank", "temp_c": 18.7 }
-  ]
+  "run": 3,
+  "running": false,
+  "station": {
+    "state": "success",
+    "ip": "192.168.1.20",
+    "rssi": -57,
+    "reason": 0,
+    "reason_text": ""
+  },
+  "ntp": { "state": "success", "epoch": 1780000000 },
+  "destination": {
+    "state": "success",
+    "failure": "none",
+    "http_status": 200
+  },
+  "latest": "v0.1-20261220",
+  "available": true
 }
 ```
 
-### 6.2 Config Page `saved_time` Display
+### 6.2 `/update` Response Format
 
-- **Label:** "Last Configuration Saved"
-- **Format:** `YYYY-MM-DD HH:MM:SS UTC`
-- **Initial state:** `"never"` if `saved_time == 0`.
+`GET /update` returns `state` (`idle`, `starting`, `pending`, `running`,
+`success`, or `failure`) and `latest` (the tag being applied, or `null`):
+
+```json
+{ "state": "pending", "latest": "v0.1-20261220" }
+```
 
 ---
 
@@ -659,7 +697,117 @@ verbatim from the previous boot.
 
 ---
 
-## 9. Payload Format
+## 9. Firmware Updates
+
+### 9.1 Version and Release Tags
+
+The firmware embeds a version tag computed at build time from the git branch
+and the UTC build date, for example `v0.1-20261220` on branch `v0.1`. The tag
+format is `v<major>.<minor>[-<patch>]-<YYYYMMDD>`; the optional third numeric
+component is allowed. A build without a parseable current tag never offers an
+update.
+
+The receiver reports the newest stable release tag in its success body
+([spreadsheet.md](spreadsheet.md)). The device compares tags by numeric
+version components first, then by date. A release is offered only when both
+tags parse and the reported tag is strictly newer than the running tag.
+Equal, older, downgrade, pre-release, draft, and malformed tags are refused.
+
+### 9.2 Update Checks
+
+Update checks ride on existing HTTP exchanges:
+
+- `POST` of readings in Run mode: the receiver success body may include
+  `latest`.
+- `POST /test` and `GET /test` in Configure mode: the destination probe
+  reads the same Apps Script URL and reports `latest` and `available` in
+  its JSON snapshot.
+
+A GitHub query failure or missing stable release returns plain
+`{"ok":true}`, so an update check never fails a readings upload or a
+connectivity test. The device does not make a separate update-check request.
+
+### 9.3 Automatic Updates
+
+The configuration page has an **Update firmware automatically after upload**
+checkbox. It is optional, stored as `auto_update` in NVS, and defaults to
+off.
+
+When enabled, a successful readings POST whose response reports a strictly
+newer stable release starts the OTA apply during the same wake cycle, before
+the sensors are powered off and the device sleeps. On success the device
+reboots into the new image. On failure it logs the reason, keeps the current
+firmware running, and continues the normal sleep cycle; a later cycle can
+retry. The option does not download when the response has no `latest`,
+reports an older or equal tag, or the readings POST itself failed.
+
+After a successful update, the rebooted image may post readings promptly in
+the same window; the sheet's duplicate-timestamp rule accepts that extra
+posting.
+
+### 9.4 Manual Updates
+
+In Configure mode the configuration page shows the running version tag, an
+**Update firmware** button, and a status area. Pressing the button runs the
+existing connectivity-test request and polling flow using the values
+currently in the form. When the check completes:
+
+- if no strictly newer stable release exists, the page reports that no
+  update is available and changes nothing;
+- otherwise the page shows the current and latest tags and asks for
+  confirmation before applying.
+
+On confirmation the browser posts the checked tag to `POST /update`. The
+configure task returns the `202` response and then applies the release
+without showing download progress. `GET /update` reports the states in
+§6.2 with the tag being applied. On success the device requests a reboot. On
+failure the current firmware keeps running and the page reports the failure.
+
+Configuration saves, connectivity-test starts, and update starts are
+rejected with HTTP `409` while a manual update is active. `/test` and
+`/update` also reject starts while the other run is active. The server only
+starts an update for the tag the last `/test` reported as available.
+
+### 9.5 Release Artifacts and Partition Layout
+
+The release workflow publishes one GitHub Release per version branch and UTC
+date. Its asset is the application image only, named `mcgowan.bin`; the
+bootloader and partition table are never part of the OTA asset. The OTA URL
+is:
+
+`https://github.com/marcpawl/esp32_sensors/releases/download/<tag>/mcgowan.bin`
+
+The firmware target's confirmed 16 MB flash uses a dual-OTA layout with no
+factory partition:
+
+| Name | Type | Offset | Size |
+|---|---|---|---|
+| `nvs` | data/nvs | `0x9000` | `0x6000` (24 KiB) |
+| `otadata` | data/ota | `0xf000` | `0x2000` (8 KiB) |
+| `ota_0` | app/ota_0 | `0x20000` | `0x7F0000` (8128 KiB) |
+| `ota_1` | app/ota_1 | `0x810000` | `0x7F0000` (8128 KiB) |
+
+### 9.6 TLS Verification and Rollback
+
+The OTA download uses ESP-IDF's HTTPS OTA API with mbedTLS certificate-bundle
+verification against GitHub's HTTPS endpoint. It writes the image to the
+inactive OTA slot and switches the boot slot only after the complete image is
+validated. Any transport, certificate, image, or flash error leaves the
+current image as the boot target and reports failure without rebooting.
+
+Rollback is enabled with `CONFIG_BOOTLOADER_APP_ROLLBACK_ENABLE`. The
+bootloader marks a newly booted image pending until the normal startup path
+has initialized state and reached mode dispatch; the application then marks
+the running image valid. If the new image crashes, resets, or loses power
+before that point, the bootloader rolls back to the previous image.
+
+OTA cannot change the partition table or bootloader. Existing boards flashed
+with the previous single-app layout need one USB reflash of the new
+bootloader and partition table; later releases update over the air.
+
+---
+
+## 10. Payload Format
 
 The samples are posted to a Google spreadsheet described in
 [spreadsheet.md](spreadsheet.md)
@@ -667,9 +815,9 @@ The samples are posted to a Google spreadsheet described in
 
 ---
 
-## 10. Power Budget — Hourly, Batched, Deep Sleep
+## 11. Power Budget — Hourly, Batched, Deep Sleep
 
-### 10.1 Assumptions
+### 11.1 Assumptions
 
 | Parameter | Value |
 |---|---|
@@ -682,7 +830,7 @@ The samples are posted to a Google spreadsheet described in
 | Divider Iq | 0 µA (gated) |
 | Charge controller Iq | **TBD** |
 
-### 10.2 Per-Day Energy (gated divider)
+### 11.2 Per-Day Energy (gated divider)
 
 | Phase | Current | Duration/day | Charge (mAs/day) |
 |---|---|---|---|
@@ -695,7 +843,7 @@ The samples are posted to a Google spreadsheet described in
 
 **Average current:** ≈ **0.25 mA**.
 
-### 10.3 Battery Life (No Sun)
+### 11.3 Battery Life (No Sun)
 
 | Battery | Deep-sleep + caching |
 |---|---|
@@ -703,7 +851,7 @@ The samples are posted to a Google spreadsheet described in
 | 2000 mAh | ~925 days |
 | 5000 mAh | ~2,300 days |
 
-### 10.4 Solar Panel Sizing
+### 11.4 Solar Panel Sizing
 
 Daily energy ≈ 2.16 mAh/day @ 3.7 V ≈ **8 mWh/day**. With 0.504 efficiency and
 3 sun hours:
@@ -719,7 +867,7 @@ Panel ≈ 8 / 0.504 / 3 ≈ 5.3 mW
 
 ---
 
-## 11. Open Questions
+## 12. Open Questions
 
 1. **Charge controller** — TBD (quiescent current matters most now that
    everything else is ~250 µA).

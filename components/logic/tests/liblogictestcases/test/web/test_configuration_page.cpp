@@ -21,6 +21,7 @@
 #include "espidfcpp/wifi_types.hpp"
 #include "logic/configuration_data.hpp"
 #include "logic/configuration_validation.hpp"
+#include "logic/firmware_version.hpp"
 #include "unity.h"
 
 namespace {
@@ -358,6 +359,46 @@ TEST_CASE("configuration page: addressing values are HTML-escaped",
     TEST_ASSERT_FALSE(contains(page, R"(a"b<c>&d'e)"));
 }
 
+TEST_CASE("configuration page: the automatic-update checkbox reflects the flag",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    Page unchecked;
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, 1U, unchecked);
+    TEST_ASSERT_TRUE(contains(unchecked, R"(name="auto_update")"));
+    TEST_ASSERT_TRUE(contains(unchecked, "Update firmware automatically"));
+    const auto unchecked_pos = view(unchecked).find(R"(name="auto_update")");
+    const auto unchecked_end = view(unchecked).find('>', unchecked_pos);
+    TEST_ASSERT_TRUE(unchecked_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(unchecked_end != std::string_view::npos);
+    TEST_ASSERT_TRUE(view(unchecked)
+                         .substr(unchecked_pos, unchecked_end - unchecked_pos)
+                         .find(" checked") == std::string_view::npos);
+
+    data.auto_update_ = true;
+    Page checked;
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, 1U, checked);
+    const auto checked_pos = view(checked).find(R"(name="auto_update")");
+    const auto checked_end = view(checked).find('>', checked_pos);
+    TEST_ASSERT_TRUE(checked_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(checked_end != std::string_view::npos);
+    TEST_ASSERT_TRUE(view(checked)
+                         .substr(checked_pos, checked_end - checked_pos)
+                         .find(" checked") != std::string_view::npos);
+}
+
+TEST_CASE("configuration page: an automatic-update error is rendered inline",
+          "[configuration_page]")
+{
+    ConfigurationErrors errors;
+    errors.push_back(ConfigurationError{ConfigurationField::kAutoUpdate,
+                                        thermo::logic::kBooleanMessage});
+    Page page;
+    render_form(make_data(), errors, Ds18b20Readings{}, 1U, page);
+    TEST_ASSERT_TRUE(contains(page, R"(class="error" role="alert")"));
+    TEST_ASSERT_TRUE(contains(page, thermo::logic::kBooleanMessage));
+}
+
 TEST_CASE("configuration page: the script posts checkbox state",
           "[configuration_page]")
 {
@@ -367,6 +408,77 @@ TEST_CASE("configuration page: the script posts checkbox state",
     TEST_ASSERT_TRUE(js.find("field.defaultChecked") != std::string_view::npos);
     TEST_ASSERT_TRUE(js.find("field.checked") != std::string_view::npos);
     TEST_ASSERT_TRUE(js.find("'true' : 'false'") != std::string_view::npos);
+}
+
+TEST_CASE("configuration page: the firmware section shows the running version",
+          "[configuration_page]")
+{
+    Page page;
+    render_form(make_data(), ConfigurationErrors{}, Ds18b20Readings{}, 1U,
+                page);
+
+    TEST_ASSERT_TRUE(contains(page, "<legend>Firmware</legend>"));
+    TEST_ASSERT_TRUE(contains(page, R"(id="firmware-version")"));
+    TEST_ASSERT_TRUE(contains(page, thermo::logic::kFirmwareVersion));
+    TEST_ASSERT_TRUE(contains(page, R"(id="update-firmware")"));
+    TEST_ASSERT_TRUE(contains(page, "Update firmware"));
+    TEST_ASSERT_TRUE(contains(page, R"(id="update-status")"));
+    // The status line is a live region so a screen reader announces changes.
+    TEST_ASSERT_TRUE(contains(page, R"(role="status" aria-live="polite")"));
+
+    // The firmware controls follow the polling settings and precede the
+    // sensor table.
+    const std::string_view html = view(page);
+    const auto polling_pos = html.find("<legend>Polling</legend>");
+    const auto firmware_pos = html.find("<legend>Firmware</legend>");
+    const auto sensors_pos = html.find("<legend>Temperature sensors</legend>");
+    TEST_ASSERT_TRUE(polling_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(firmware_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(sensors_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(polling_pos < firmware_pos);
+    TEST_ASSERT_TRUE(firmware_pos < sensors_pos);
+}
+
+TEST_CASE("configuration page: the update button checks and applies a release",
+          "[configuration_page]")
+{
+    const std::string_view js = script();
+    TEST_ASSERT_TRUE(js.find("update-firmware") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("update-status") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("firmware-version") != std::string_view::npos);
+
+    // The check reuses the connectivity test's /test request and poll path.
+    TEST_ASSERT_TRUE(js.find("startTest(") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("pollTest(renderTest") != std::string_view::npos);
+
+    // A newer release is confirmed with the current and latest tags before
+    // the browser posts the checked tag to /update.
+    TEST_ASSERT_TRUE(js.find("confirm(message)") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("data.available") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("data.latest") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("params.set('latest'") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("fetch('/update'") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("response.status !== 202") !=
+                     std::string_view::npos);
+
+    // No download progress: the page only reports the coarse states.
+    TEST_ASSERT_FALSE(js.find("download") != std::string_view::npos);
+    TEST_ASSERT_FALSE(js.find("percent") != std::string_view::npos);
+}
+
+TEST_CASE("configuration page: the update button shares the test guards",
+          "[configuration_page]")
+{
+    const std::string_view js = script();
+    // Both buttons are refreshed from the same helper, which disables them
+    // while an AP change is unsaved or the other action is running.
+    TEST_ASSERT_TRUE(js.find("function refreshButtons()") !=
+                     std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("updateButton.disabled") !=
+                     std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("testButton.disabled") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("updateBusy") != std::string_view::npos);
+    TEST_ASSERT_TRUE(js.find("testBusy") != std::string_view::npos);
 }
 
 TEST_CASE("configuration page: the channel limits are rendered",
@@ -395,6 +507,35 @@ TEST_CASE("configuration page: a maximum-length destination fits the page",
     render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, 1U, page);
     TEST_ASSERT_TRUE(contains(page, R"(name="dest_url")"));
     TEST_ASSERT_TRUE(page.size() < page.capacity());
+}
+
+TEST_CASE("configuration page: a full form with a maximum destination fits",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    data.connectivity_.destination.clear();
+    for (std::size_t i = 0; i < data.connectivity_.destination.capacity();
+         ++i) {
+        data.connectivity_.destination.push_back(i == 0 ? 'h' : 'd');
+    }
+    add_mapping(data, "0102030405060708", std::string(32, 'A'));
+    add_mapping(data, "1112131415161718", std::string(32, 'B'));
+    add_mapping(data, "2122232425262728", std::string(32, 'C'));
+    Page page;
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, 1U, page);
+    TEST_ASSERT_TRUE(contains(page, R"(</html>)"));
+    TEST_ASSERT_TRUE(contains(page, R"(<script src="/config.js?v=)"));
+    TEST_ASSERT_TRUE(page.size() < page.capacity());
+}
+
+TEST_CASE("configuration page: the script fits the response buffer",
+          "[configuration_page]")
+{
+    const std::string_view js = script();
+    TEST_ASSERT_TRUE(js.size() <=
+                     thermo::logic::configuration_page::kPageCapacity);
+    TEST_ASSERT_TRUE(js.find("addEventListener('click'") !=
+                     std::string_view::npos);
 }
 
 TEST_CASE("configuration page: the client limit is fixed at one",

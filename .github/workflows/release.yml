@@ -1,0 +1,94 @@
+name: Release
+
+# A push to a version branch publishes that day's firmware. The tag is the
+# branch name and the UTC build date, matching the version embedded by the
+# build and the receiver's release check (for example v0.1-20261220).
+on:
+  push:
+    branches:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# Back-to-back pushes on the same branch build the same tag. Serialise them
+# so the last run replaces the asset instead of racing the first upload.
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Derive release tag
+        id: tag
+        shell: bash
+        # Only protected version branches (v0.1, v1.2.3, ...) are published.
+        # The firmware embeds `<branch>-<UTC date>`, so both sides derive the
+        # same tag without sharing a file.
+        run: |
+          set -euo pipefail
+          branch="${{ github.ref_name }}"
+          if ! [[ "$branch" =~ ^v[0-9]+\.[0-9]+(\.[0-9]+)?$ ]]; then
+            echo "::error::Refusing to publish from '$branch': not a version branch."
+            exit 1
+          fi
+          date="$(date -u +%Y%m%d)"
+          tag="${branch}-${date}"
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "Release tag: ${tag}" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Pull dev image
+        run: |
+          python3 ./scripts/dev.py pull
+
+      - name: Fetch git submodules
+        # `liblogic` needs the pinned boost-ext/sml submodule. `build` also
+        # fetches it, but this step names a clone failure clearly.
+        run: |
+          python3 ./scripts/dev.py submodules
+
+      - name: Build firmware
+        run: |
+          python3 ./scripts/dev.py build mcgowan
+
+      - name: Verify the OTA asset
+        # The OTA asset is the application image only. Bootloader and
+        # partition table come from the one-time USB flash of a new layout,
+        # never from this release.
+        run: |
+          set -euo pipefail
+          asset=mcgowan/build_esp32s3/mcgowan.bin
+          test -s "$asset"
+          ls -l "$asset" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish or refresh the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        shell: bash
+        # A same-day rebuild keeps the existing tag and replaces only the
+        # asset, so consumers see one release per day and the newest image.
+        run: |
+          set -euo pipefail
+          asset=mcgowan/build_esp32s3/mcgowan.bin
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$asset" --clobber
+            gh release edit "$TAG" --target "$GITHUB_SHA"
+            echo "Updated ${TAG} from ${GITHUB_SHA}." >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh release create "$TAG" "$asset" \
+              --target "$GITHUB_SHA" \
+              --title "$TAG" \
+              --notes "Firmware for ${TAG}."
+            echo "Created ${TAG} from ${GITHUB_SHA}." >> "$GITHUB_STEP_SUMMARY"
+          fi

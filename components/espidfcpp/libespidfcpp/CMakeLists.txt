@@ -63,11 +63,17 @@ if(IDF_TARGET STREQUAL "linux")
     else()
         set(WIFI_DEPENDENCY hal_stub)
     endif()
+    # esp_https_ota and app_update have no linux implementation. The linux
+    # wrapper keeps the application linkable; OTA logic is tested with a fake.
+    list(APPEND ESPIDFCPP_SRCS "src/ota_linux.cpp")
+    set(OTA_DEPENDENCIES "")
 else()
     set(GPIO_DEPENDENCY esp_driver_gpio)
     set(TSENS_DEPENDENCY esp_driver_tsens)
     set(SNTP_DEPENDENCY lwip)
     set(WIFI_DEPENDENCY esp_wifi)
+    list(APPEND ESPIDFCPP_SRCS "src/ota_chip.cpp")
+    set(OTA_DEPENDENCIES esp_https_ota app_update)
 endif()
 
 idf_component_register(
@@ -92,6 +98,7 @@ idf_component_register(
         ${SNTP_DEPENDENCY}
         ${WIFI_DEPENDENCY}
         ${TSENS_DEPENDENCY}
+        ${OTA_DEPENDENCIES}
 )
 
 if(IDF_TARGET STREQUAL "linux")
@@ -119,6 +126,7 @@ target_sources(${COMPONENT_LIB} PRIVATE
     "include/espidfcpp/ntp_client.hpp"
     "include/espidfcpp/nvs.hpp"
     "include/espidfcpp/one_message_queue.hpp"
+    "include/espidfcpp/ota.hpp"
     "include/espidfcpp/power_gpio.hpp"
     "include/espidfcpp/ring_buffer.hpp"
     "include/espidfcpp/soft_power_gpio.hpp"

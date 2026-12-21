@@ -154,6 +154,10 @@ struct ConfigurationData {
         std::uint32_t poll_interval_seconds{kDefaultPollIntervalSeconds};
     } connectivity_;
 
+    // When true, a successful readings POST that reports a newer release
+    // triggers the OTA engine during the same wake cycle.
+    bool auto_update_ = false;
+
     SensorNameMappings sensor_name_mappings_;
 };
 
@@ -176,12 +180,13 @@ enum class ConfigurationField : std::uint8_t {
     kNtpHost,
     kDestination,
     kPollInterval,
+    kAutoUpdate,
     // Marker for the sensor name mappings, which are stored as one NVS blob.
     kSensorNames,
 };
 
 // Number of values in `ConfigurationField`.
-inline constexpr std::size_t kConfigurationFieldCount = 16;
+inline constexpr std::size_t kConfigurationFieldCount = 17;
 
 // A set of fields, at most one entry per field.
 using ConfigurationFields =

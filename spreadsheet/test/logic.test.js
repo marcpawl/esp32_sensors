@@ -10,10 +10,13 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 
 const {
+  isReleaseTag,
   isTargetSheetName,
   parsePayload,
   planCells,
   planWrite,
+  selectLatestRelease,
+  successBody,
 } = require('../src/logic.js');
 
 /**
@@ -321,6 +324,58 @@ test('rejects a header row that does not start with timestamp', function() {
     () => planWrite(['time', 'chip'], new Set(), []),
     /column A must be headed "timestamp"/,
   );
+});
+
+test('accepts release tags in the branch-and-date form', function() {
+  assert.equal(isReleaseTag('v0.1-20261220'), true);
+  assert.equal(isReleaseTag('v1.2.3-20261219'), true);
+  assert.equal(isReleaseTag('v4294967295.1-20261219'), true);
+});
+
+test('rejects malformed release tags', function() {
+  assert.equal(isReleaseTag('0.1-20261220'), false);
+  assert.equal(isReleaseTag('v0.1'), false);
+  assert.equal(isReleaseTag('v0.1-2026122'), false);
+  assert.equal(isReleaseTag('v0.1-202612200'), false);
+  assert.equal(isReleaseTag('v0.1-20261220-rc1'), false);
+  assert.equal(isReleaseTag('v0.1-20261301'), false);
+  assert.equal(isReleaseTag('v0.1-20261200'), false);
+  assert.equal(isReleaseTag('v0.1-20261232'), false);
+  assert.equal(isReleaseTag('v0.1-00000101'), false);
+  assert.equal(isReleaseTag('v4294967296.1-20261219'), false);
+  assert.equal(isReleaseTag('v0.1.2.3-20261219'), false);
+  assert.equal(isReleaseTag(null), false);
+  assert.equal(isReleaseTag(undefined), false);
+});
+
+test('selects the newest stable release from the GitHub list', function() {
+  const releases = [
+    {tag_name: 'v0.1-20261220', draft: true, prerelease: false},
+    {tag_name: 'v0.1-20261219', draft: false, prerelease: true},
+    {tag_name: 'not-a-tag', draft: false, prerelease: false},
+    {tag_name: 'v0.1-20261218', draft: false, prerelease: false},
+    {tag_name: 'v0.1-20261217', draft: false, prerelease: false},
+  ];
+  assert.equal(selectLatestRelease(releases), 'v0.1-20261218');
+});
+
+test('returns null when no stable release is available', function() {
+  assert.equal(selectLatestRelease(null), null);
+  assert.equal(selectLatestRelease({}), null);
+  assert.equal(selectLatestRelease([]), null);
+  assert.equal(selectLatestRelease([null, 'v0.1-20261220']), null);
+  assert.equal(selectLatestRelease([
+    {tag_name: 'v0.1-20261220', draft: true},
+    {tag_name: 'v0.1-20261219', prerelease: true},
+  ]), null);
+});
+
+test('builds the success body with or without a release', function() {
+  assert.equal(successBody('v0.1-20261220'),
+               '{"ok":true,"latest":"v0.1-20261220"}');
+  assert.equal(successBody(null), '{"ok":true}');
+  assert.equal(successBody(undefined), '{"ok":true}');
+  assert.equal(successBody('not-a-tag'), '{"ok":true}');
 });
 
 test('rejects a header row with a blank or repeated name', function() {

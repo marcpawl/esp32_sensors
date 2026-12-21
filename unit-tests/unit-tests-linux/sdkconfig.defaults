@@ -4,6 +4,13 @@ CONFIG_IDF_TARGET="linux"
 # Keep logging quiet during test runs; Unity prints the results we care about.
 CONFIG_LOG_DEFAULT_LEVEL_WARN=y
 
+# The consolidated cases run on the main task and some build large fixed-capacity
+# values on the stack. A configuration `Page` is 16 KiB (`kHttpBodyBytes`), and
+# the visibility case keeps two alive at once: its -O0 frame is about 35 KiB.
+# The Linux FreeRTOS port counts this value in 8-byte stack words, so 8192 is
+# 64 KiB and covers that frame plus the runner and nested temporaries.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+
 # ESP-IDF's debug default is -Og. The consolidated drivers and their cases build
 # at -O0 so source-level stepping is predictable.
 CONFIG_COMPILER_OPTIMIZATION_NONE=y

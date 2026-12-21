@@ -17,9 +17,11 @@
 
 #include "espidfcpp/deep_sleep.hpp"
 #include "espidfcpp/nvs.hpp"
+#include "espidfcpp/ota.hpp"
 #include "espidfcpp/task.hpp"
 #include "logic/mode_selection.hpp"
 #include "logic/ntp_schedule.hpp"
+#include "logic/ota_update.hpp"
 #include "logic/payload.hpp"
 #include "logic/reboot.hpp"
 #include "logic/receiver_response.hpp"
@@ -409,6 +411,7 @@ Application::SystemTimeResult Application::update_system_time() noexcept
 [[nodiscard]] Application::PostMeasurementsResult
 Application::try_post_measurements(Payload const& payload) noexcept
 {
+    receiver_response_ = {};
     auto const result =
         http_client_.post(configuration_data_.connectivity_.destination.c_str(),
                           payload.c_str(), payload.size());
@@ -427,12 +430,14 @@ Application::try_post_measurements(Payload const& payload) noexcept
         return PostMeasurementsResult::FAIL;
     }
 
-    if (!is_receiver_success(*result)) {
+    const ReceiverResponse receiver = parse_receiver_response(*result);
+    if (receiver.outcome != ReceiverOutcome::ok) {
         ESP_LOGW(kTag, "Measurement POST was rejected: %.*s",
                  static_cast<int>(result->body.size()), result->body.data());
         return PostMeasurementsResult::FAIL;
     }
 
+    receiver_response_ = receiver;
     ESP_LOGI(kTag, "Measurement POST succeeded");
     return PostMeasurementsResult::SUCCESS;
 }
@@ -520,6 +525,29 @@ Application::PostMeasurementsResult Application::post_measurements(
         }
     }
 
+    // A successful readings POST may report a newer release. Apply it before
+    // powering the sensors off and sleeping, so the rebooted firmware posts
+    // again promptly. A failed update leaves the current image running and
+    // simply falls through to the normal sleep; the next cycle retries.
+    auto apply_ota = [](char const* url) noexcept {
+        return espidfcpp::apply_https_ota(url) ==
+                       espidfcpp::OtaApplyResult::applied
+                   ? OtaResult::success
+                   : OtaResult::failed;
+    };
+    auto reboot_after_update = []() noexcept {
+        ESP_LOGI(kTag, "Firmware update applied; rebooting");
+        logic::reboot();
+    };
+    AutomaticOtaUpdate automatic_update{apply_ota, reboot_after_update};
+    const AutomaticUpdateResult update_result = automatic_update.apply(
+        configuration_data_.auto_update_, receiver_response_);
+    if (update_result == AutomaticUpdateResult::failed) {
+        ESP_LOGW(
+            kTag,
+            "Automatic firmware update failed; continuing current firmware");
+    }
+
     board_.power().off();
     espidfcpp::deep_sleep(std::chrono::seconds{
         configuration_data_.connectivity_.poll_interval_seconds});
@@ -532,6 +560,10 @@ void Application::application_main(void) noexcept
     ESP_LOGI(kTag, "Starting application");
 
     initialize_state();
+    // Confirm a freshly booted image once normal startup has succeeded. The
+    // bootloader rolls back an update that crashes, resets, or loses power
+    // before reaching this point.
+    espidfcpp::mark_running_image_valid();
     switch (mode_) {
         case Mode::kConfigure:
             configure_state();
