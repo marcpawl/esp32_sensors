@@ -834,6 +834,12 @@ constexpr std::uint32_t fnv1a_32(std::string_view text) noexcept
     return hash;
 }
 
+// The script is sent as one response body; a larger asset would overflow the
+// handler's fixed-capacity response buffer or be truncated before the browser
+// can parse it.
+static_assert(kScript.size() <= kPageCapacity,
+              "config script must fit the HTTP response buffer");
+
 constexpr std::uint32_t kScriptVersion = fnv1a_32(kScript);
 
 constexpr void append_script_url(Page& out) noexcept

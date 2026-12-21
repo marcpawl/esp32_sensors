@@ -509,6 +509,35 @@ TEST_CASE("configuration page: a maximum-length destination fits the page",
     TEST_ASSERT_TRUE(page.size() < page.capacity());
 }
 
+TEST_CASE("configuration page: a full form with a maximum destination fits",
+          "[configuration_page]")
+{
+    auto data = make_data();
+    data.connectivity_.destination.clear();
+    for (std::size_t i = 0; i < data.connectivity_.destination.capacity();
+         ++i) {
+        data.connectivity_.destination.push_back(i == 0 ? 'h' : 'd');
+    }
+    add_mapping(data, "0102030405060708", std::string(32, 'A'));
+    add_mapping(data, "1112131415161718", std::string(32, 'B'));
+    add_mapping(data, "2122232425262728", std::string(32, 'C'));
+    Page page;
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, 1U, page);
+    TEST_ASSERT_TRUE(contains(page, R"(</html>)"));
+    TEST_ASSERT_TRUE(contains(page, R"(<script src="/config.js?v=)"));
+    TEST_ASSERT_TRUE(page.size() < page.capacity());
+}
+
+TEST_CASE("configuration page: the script fits the response buffer",
+          "[configuration_page]")
+{
+    const std::string_view js = script();
+    TEST_ASSERT_TRUE(js.size() <=
+                     thermo::logic::configuration_page::kPageCapacity);
+    TEST_ASSERT_TRUE(js.find("addEventListener('click'") !=
+                     std::string_view::npos);
+}
+
 TEST_CASE("configuration page: the client limit is fixed at one",
           "[configuration_page]")
 {

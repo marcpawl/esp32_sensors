@@ -74,8 +74,10 @@ inline constexpr std::size_t kMaxHttpRoutes = 8;
 inline constexpr std::size_t kHttpSmallBody = 256;
 
 // Response-body capacity used by the firmware's HTTP server. The page
-// renderer ties its own capacity to this value, so the two cannot drift.
-inline constexpr std::size_t kHttpBodyBytes = 8192;
+// renderer ties its own capacity to this value, so the two cannot drift. It
+// must also hold the versioned configuration script, which is served as one
+// response body.
+inline constexpr std::size_t kHttpBodyBytes = std::size_t{16} * 1024U;
 
 // Largest normalized URL path (a registered prefix or a request path). Longer
 // requests are answered with 414 URI Too Long.
