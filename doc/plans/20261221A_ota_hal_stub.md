@@ -61,7 +61,7 @@ review after each bucket.
     and the cases above cover the stub's success, failure, validation, and
     reset paths.
 
-- [ ] 2. Make `ota.cpp` the only OTA wrapper source
+- [x] 2. Make `ota.cpp` the only OTA wrapper source
   - Rename `components/espidfcpp/libespidfcpp/src/ota_chip.cpp` to
     `src/ota.cpp` (the target-neutral name matching `ota.hpp`), and delete
     `components/espidfcpp/libespidfcpp/src/ota_linux.cpp`.
