@@ -8,6 +8,7 @@ set(test_srcs
     "test_freertos_task.cpp"
     "test_esp_restart.cpp"
     "test_ds18b20_stub.cpp"
+    "test_ota_stub.cpp"
 )
 
 idf_component_register(

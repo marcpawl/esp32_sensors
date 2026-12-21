@@ -11,7 +11,7 @@ rather than a `libespidfcpp` linux-only source.
 Implementation follows `.opencode/skills/plan_execution/SKILL.md`. Stop for
 review after each bucket.
 
-- [ ] 1. Model and test the ESP-IDF OTA C API in `hal_stub`
+- [x] 1. Model and test the ESP-IDF OTA C API in `hal_stub`
   - Add `components/hal/hal_stub/ota_stub.cpp`, compiling the real
     `esp_https_ota.h` and `esp_ota_ops.h` headers on the host and implementing:
     - `extern "C" esp_err_t esp_https_ota(const esp_https_ota_config_t*)`:
@@ -98,3 +98,16 @@ review after each bucket.
     `doc/plans/archive/`, and `./scripts/dev.py test-linux` still passes.
 
 ## Deviations
+
+- Bucket 1: the plan said to locate the empty OTA components' include
+  directories with `idf_component_get_property(... COMPONENT_DIR)`. Changed to
+  `idf_build_get_property(idf_path IDF_PATH)` and
+  `${idf_path}/components/<name>/include` because the narrowed `COMPONENTS`
+  lists exclude those components, so they have no component properties to
+  query. Resolved: `hal_stub/CMakeLists.txt` adds the explicit IDF paths.
+- Bucket 1: the plan said to add the real OTA headers' non-empty requirements
+  (`esp_http_client`, `esp_event`, `esp_partition`, `esp_app_format`) as
+  `PRIV_REQUIRES`. Changed to `REQUIRES` because `hal_stub` publishes those
+  headers' include directories, so consumers such as `test-hal-stub` and
+  `libespidfcpp` need the transitive include paths from those headers.
+  Resolved: moved them to `REQUIRES` with a comment.
