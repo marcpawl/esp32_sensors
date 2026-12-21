@@ -26,3 +26,21 @@ ESP-IDF, so every mirror needs a concrete host-only reason.
 The same rule applies to all three mirrored trees: `driver/`, `hal/`, and
 `soc/`. Declarations with no ESP-IDF counterpart belong under
 `hal_stub/include/hal_stub/`, not in a mirrored tree.
+
+## OTA stub
+
+`ota_stub.cpp` implements `esp_https_ota()` and
+`esp_ota_mark_app_valid_cancel_rollback()` for the `linux` target, where the
+`esp_https_ota` and `app_update` components are empty. The real
+`esp_https_ota.h` and `esp_ota_ops.h` headers are usable on the host, so no
+header is mirrored; their include directories are added explicitly because
+the narrowed `COMPONENTS` lists exclude those components.
+
+`ota_stub.hpp` provides the host-only control API:
+
+- scripted results for apply and mark-valid;
+- the last requested URL and call counters;
+- reset back to the defaults.
+
+The default apply result is `ESP_FAIL`, matching the previous host
+behaviour; logic tests still inject their own fake applier.

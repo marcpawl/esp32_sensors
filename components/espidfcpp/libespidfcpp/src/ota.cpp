@@ -1,4 +1,4 @@
-// Chip-side HTTPS OTA wrapper over ESP-IDF's esp_https_ota APIs.
+// HTTPS OTA wrapper over ESP-IDF's esp_https_ota APIs.
 #include "espidfcpp/ota.hpp"
 
 // NOLINTBEGIN

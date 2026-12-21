@@ -1,10 +1,11 @@
 // HTTPS OTA update and rollback confirmation.
 //
-// Part of `libespidfcpp`: the chip build downloads an application image with
+// Part of `libespidfcpp`: the wrapper downloads an application image with
 // ESP-IDF's HTTPS OTA APIs over TLS verified by the certificate bundle, and
 // confirms a freshly booted image so the bootloader can roll back an
-// unconfirmed update. The linux build links only the host stub; logic tests
-// inject a fake.
+// unconfirmed update. The same source builds for both targets: on the chip it
+// calls ESP-IDF's OTA components, and on `linux` `hal_stub` supplies the host
+// implementation. Logic tests inject a fake applier.
 #pragma once
 
 #include <cstdint>

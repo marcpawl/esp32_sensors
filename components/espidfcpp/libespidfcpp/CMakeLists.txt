@@ -30,6 +30,11 @@
 # on `linux` the real WiFi component is empty, so `hal_stub` mirrors the
 # headers. Its software driver is the default; the opt-in `wifi_hwsim` project
 # selects `hal_hwsim` instead with `THERMO_WIFI_BACKEND=HWSIM`.
+#
+# `ota.cpp` calls the ESP-IDF HTTPS OTA and app-update APIs. On the chip it
+# needs `esp_https_ota` and `app_update`; on `linux` those components are
+# empty, so `hal_stub` supplies the C calls and exposes their include
+# directories.
 
 set(ESPIDFCPP_SRCS
     "src/chip_temperature.cpp"
@@ -42,6 +47,7 @@ set(ESPIDFCPP_SRCS
     "src/mutex.cpp"
     "src/ntp_client.cpp"
     "src/nvs.cpp"
+    "src/ota.cpp"
     "src/power_gpio.cpp"
     "src/switch.cpp"
     "src/task.cpp"
@@ -63,16 +69,14 @@ if(IDF_TARGET STREQUAL "linux")
     else()
         set(WIFI_DEPENDENCY hal_stub)
     endif()
-    # esp_https_ota and app_update have no linux implementation. The linux
-    # wrapper keeps the application linkable; OTA logic is tested with a fake.
-    list(APPEND ESPIDFCPP_SRCS "src/ota_linux.cpp")
+    # esp_https_ota and app_update have no linux implementation; `hal_stub`
+    # supplies the OTA C calls and exposes their real include directories.
     set(OTA_DEPENDENCIES "")
 else()
     set(GPIO_DEPENDENCY esp_driver_gpio)
     set(TSENS_DEPENDENCY esp_driver_tsens)
     set(SNTP_DEPENDENCY lwip)
     set(WIFI_DEPENDENCY esp_wifi)
-    list(APPEND ESPIDFCPP_SRCS "src/ota_chip.cpp")
     set(OTA_DEPENDENCIES esp_https_ota app_update)
 endif()
 
