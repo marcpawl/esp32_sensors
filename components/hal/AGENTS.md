@@ -25,10 +25,17 @@ Which shim a project links is recorded in the `platform_layers` skill.
 
 ## Tests
 
-The pin-free stubs are covered by `tests/test-hal-stub/`. The `esp_timer` cases
-are shared between `tests/esp_timer/stub/` (host) and `tests/esp_timer/board/`
-(chip, flashed by its `test.py` driver). Read the test sources for what each
-case pins.
+The pin-free stubs are covered by `tests/test-hal-stub/`, including the HTTPS
+OTA model (`ota_stub.cpp`):
+
+- scripted results and call counts;
+- requested-URL recording;
+- argument validation;
+- reset.
+
+The `esp_timer` cases are shared between `tests/esp_timer/stub/` (host) and
+`tests/esp_timer/board/` (chip, flashed by its `test.py` driver). Read the test
+sources for what each case pins.
 
 Run them with
 `./scripts/dev.py test-linux components/hal/tests/test-hal-stub` and

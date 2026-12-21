@@ -88,7 +88,8 @@ Within layer 1 the walk order is `hal_stub`, `hal_hwsim`, `hwconfig`,
 
 `libespidfcpp` and `liblogic` build for both the chip and the host. They must
 not name a concrete board implementation; they may require `hal_stub` on
-`linux` for the mirrored ESP-IDF headers and GPIO mock, and `libespidfcpp`
+`linux` for the mirrored ESP-IDF headers, GPIO mock, and OTA host
+implementation, and `libespidfcpp`
 may require `hal_hwsim` there in the opt-in radio project.
 `liblogic` uses `espidfcpp` wrappers for GPIO-backed devices:
 `logic::Board` owns the LEDs, `LedTask` drives that concrete board on both
@@ -149,7 +150,7 @@ test projects need an entry there so their place stays pinned.
 | `hal_stub` | none (ESP-IDF only) |
 | `hal_hwsim` | `hal_stub` for the mirrored WiFi headers, `libutility` for fixed strings |
 | `hwconfig` | `hal_stub` on `linux`; ESP-IDF `esp_driver_gpio` on chip |
-| `libespidfcpp` | `libutility`, `hwconfig`; ESP-IDF `esp_http_server` only; `hal_stub` or `hal_hwsim` on `linux` for the GPIO/TSens/SNTP/WiFi mocks |
+| `libespidfcpp` | `libutility`, `hwconfig`; ESP-IDF `esp_http_server` only; `hal_stub` or `hal_hwsim` on `linux` for the GPIO/TSens/SNTP/WiFi/OTA mocks |
 | `liblogic` | `libespidfcpp`, `libutility`, `hwconfig`, `sml`; privately `hal_stub` on `linux` for the GPIO mock |
 | `libsimulator` | none yet |
 | `mcgowan` | `liblogic`, `libespidfcpp`, `libutility` |

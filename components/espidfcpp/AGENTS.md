@@ -21,6 +21,9 @@ wrapper inventory is kept here.
   component directory.
 - New `.cpp` files must be added to `SRCS` in
   `libespidfcpp/CMakeLists.txt`.
+- Platform-neutral wrappers build for both targets: `ota.cpp` calls the
+  ESP-IDF OTA APIs on the chip and uses the `hal_stub` host implementation on
+  `linux`.
 - The fixed-capacity containers live in the lower `libutility` layer,
   not here; the wrappers use them from `utility/`. See
   `../utility/AGENTS.md`.

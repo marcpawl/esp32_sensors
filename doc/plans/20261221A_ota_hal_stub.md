@@ -81,7 +81,7 @@ review after each bucket.
     `./scripts/dev.py test-linux`, and `./scripts/dev.py build mcgowan`
     succeed; no file named `ota_linux.cpp` remains and `ota_chip.cpp` is gone.
 
-- [ ] 3. Update component and layer documentation
+- [x] 3. Update component and layer documentation
   - `components/hal/hal_stub/AGENTS.md`: document the OTA stub model
     (`ota_stub.cpp`/`ota_stub.hpp`), its default-failing/scriptable behaviour,
     and why the real OTA headers plus manually added include directories are
