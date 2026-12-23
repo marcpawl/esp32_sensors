@@ -123,7 +123,7 @@ The Wokwi CLI uses `wokwi.toml` directly:
 wokwi-cli wokwi --timeout 180000 \
     --expect-text "UNIT_TESTS_ESP32: PASS" \
     --fail-text "Backtrace:" \
-    --heap-interval 1000 --heap-min-free 160000 \
+    --heap-interval 1000 --heap-min-free 128000 \
     --heap-csv heap.csv
 ```
 
@@ -155,12 +155,13 @@ ends the job at the first unexpected failure instead of letting the
 restarted suite consume the rest of the Wokwi timeout. The serial log and
 heap CSV are uploaded as `wokwi-diagnostics` only when a step fails.
 
-Heap monitoring uses a floor of 160000 bytes. The current baseline run
-sampled 25 points and reached a lowest free heap of 178880 bytes; the
-floor leaves about 18 KiB of headroom for normal sample noise while
-still catching a leak. The live SoftAP case links the real WiFi driver,
-whose static allocations reserve about 47 KiB more than the earlier
-305524-byte baseline.
+Heap monitoring uses a floor of 128000 bytes. The live SoftAP case reaches
+a lowest free heap of 144608 bytes; the floor leaves about 16 KiB of
+headroom for normal sample noise while still catching a leak. Linking the
+real WiFi driver for that case reserves about 47 KiB more static DRAM than
+the earlier 305524-byte baseline. The 64 KiB main task stack, needed by
+the 16 KiB HTTP `Page` case at `-O0`, reserves 32 KiB more than the earlier
+178880-byte baseline.
 
 ## Upload manually to Wokwi.com
 
