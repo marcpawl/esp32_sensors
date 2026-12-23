@@ -103,11 +103,11 @@ jobs:
         run: |
           python3 ./scripts/dev.py build unit-tests/unit-tests-esp32
 
-      # The current baseline samples 25 points and reaches a lowest free
-      # heap of 178880 bytes: linking the real WiFi driver for the live
-      # SoftAP case reserves about 47 KiB more than the pre-WiFi baseline.
-      # Keep about 18 KiB of headroom so normal sample noise does not fail
-      # the job, while a real leak still does.
+      # The live SoftAP case reaches a lowest free heap of 144608 bytes:
+      # the 64 KiB main task stack (needed by the 16 KiB HTTP Page case at
+      # -O0) reserves 32 KiB more than the earlier 178880-byte baseline.
+      # A 128000-byte floor keeps about 16 KiB of headroom so normal sample
+      # noise does not fail the job, while a real leak still does.
       - name: Run Wokwi simulation
         if: steps.gate.outputs.run == 'true'
         uses: wokwi/wokwi-ci-action@v1
@@ -122,7 +122,7 @@ jobs:
           fail_text: 'Backtrace:'
           serial_log_file: wokwi-serial.log
           heap_interval: 1000
-          heap_min_free: 160000
+          heap_min_free: 128000
           heap_csv: wokwi-heap.csv
 
       - name: Upload Wokwi diagnostics
