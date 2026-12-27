@@ -65,9 +65,11 @@ class HttpClient {
         std::chrono::milliseconds timeout = std::chrono::seconds{10}) noexcept;
 
     // Performs one POST of `body_length` bytes from `body` to `url` with
-    // `Content-Type: application/json`, following redirects as `probe()` does.
-    // The result has the same shape as `probe()`: a 2xx value, or an
-    // `HttpTransportError` / `HttpStatusError`; the body is not interpreted.
+    // `Content-Type: application/json`. Redirects are followed manually because
+    // `esp_http_client` keeps POST across every redirect status: 301/302/303
+    // become GET, while 307/308 replay the POST, up to five hops. The result
+    // has the same shape as `probe()`: a 2xx value, or an `HttpTransportError`
+    // / `HttpStatusError`; the body is not interpreted.
     //
     // `url` and `body` must outlive the call and `body` need not be
     // NUL-terminated.

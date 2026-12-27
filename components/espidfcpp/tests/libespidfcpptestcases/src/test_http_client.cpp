@@ -1,18 +1,20 @@
 // Host tests for `espidfcpp::HttpClient`.
 //
-// A one-shot POSIX server on the loopback interface answers with a fixed
-// response. The cases prove the wrapper reports the transport outcome and the
-// captured body without interpreting either, so no TLS or internet is needed.
+// A scripted POSIX server on the loopback interface answers each connection
+// with the next fixed response. The cases prove the wrapper reports the
+// transport outcome and the captured body without interpreting either, so no
+// TLS or internet is needed.
 #include "espidfcpp/http_client.hpp"
 
 #include <cerrno>
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <mutex>
-#include <string>
 #include <string_view>
 #include <thread>
-#include <utility>
 #include <variant>
 
 #include <arpa/inet.h>
@@ -20,10 +22,10 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
-#include <cstdint>
-#include <cstdlib>
-
 #include "unity.h"
+#include "utility/static_string.hpp"
+#include "utility/static_vector.hpp"
+#include "utility/to_string.hpp"
 
 namespace {
 
@@ -31,6 +33,49 @@ using thermo::espidfcpp::HttpClient;
 using thermo::espidfcpp::HttpClientResponse;
 using thermo::espidfcpp::HttpStatusError;
 using thermo::espidfcpp::HttpTransportError;
+using thermo::utility::static_string;
+using thermo::utility::static_vector;
+
+constexpr std::size_t kMaxScriptedResponses = 4;
+constexpr std::size_t kMaxResponseBytes = 512;
+constexpr std::size_t kMaxRequestBytes = 1024;
+
+using ScriptedResponse = static_string<kMaxResponseBytes>;
+using ScriptedResponses =
+    static_vector<ScriptedResponse, kMaxScriptedResponses>;
+using ReceivedRequest = static_string<kMaxRequestBytes>;
+using ReceivedRequests = static_vector<ReceivedRequest, kMaxScriptedResponses>;
+
+static_string<64> make_url(std::uint16_t port, char const* path)
+{
+    static_string<64> url{"http://127.0.0.1:"};
+    thermo::utility::append_uint(url, port);
+    url += path;
+    return url;
+}
+
+ScriptedResponse with_port(ScriptedResponse const& text, std::uint16_t port)
+{
+    constexpr std::string_view kPortToken{"{port}"};
+    std::string_view const view{text.data(), text.size()};
+    ScriptedResponse out;
+    std::size_t pos = 0;
+    for (;;) {
+        std::size_t const at = view.find(kPortToken, pos);
+        if (at == std::string_view::npos) {
+            out.append(view.data() + pos, view.size() - pos);
+            return out;
+        }
+        out.append(view.data() + pos, at - pos);
+        thermo::utility::append_uint(out, port);
+        pos = at + kPortToken.size();
+    }
+}
+
+bool starts_with(ReceivedRequest const& text, std::string_view prefix)
+{
+    return std::string_view{text.data(), text.size()}.starts_with(prefix);
+}
 
 void assert_body(HttpClientResponse const& response, std::string_view expected)
 {
@@ -52,12 +97,18 @@ auto retry_eintr(Operation operation) -> decltype(operation())
     }
 }
 
-// Accepts one connection, reads whatever the client sends, writes `response`,
-// and closes. The destructor unblocks accept() before joining.
-class OneShotServer {
+// Accepts one connection per scripted response, reads whatever the client
+// sends, writes that response, and closes. `{port}` in a response is replaced
+// with the server's port so a redirect can point back at it. The destructor
+// unblocks accept() before joining.
+class ScriptedServer {
   public:
-    explicit OneShotServer(std::string response)
-        : response_(std::move(response))
+    explicit ScriptedServer(ScriptedResponse response)
+        : ScriptedServer(ScriptedResponses{response})
+    {
+    }
+
+    explicit ScriptedServer(ScriptedResponses responses) : responses_(responses)
     {
         listener_ =
             retry_eintr([this]() { return ::socket(AF_INET, SOCK_STREAM, 0); });
@@ -89,17 +140,23 @@ class OneShotServer {
                     listener_, reinterpret_cast<sockaddr*>(&address), &length);
             }));
         port_ = ntohs(address.sin_port);
-        TEST_ASSERT_EQUAL(
-            0, retry_eintr([this]() { return ::listen(listener_, 1); }));
+        for (ScriptedResponse& response : responses_) {
+            response = with_port(response, port_);
+        }
+        int const backlog =
+            responses_.empty() ? 1 : static_cast<int>(responses_.size());
+        TEST_ASSERT_EQUAL(0, retry_eintr([this, backlog]() {
+                              return ::listen(listener_, backlog);
+                          }));
         worker_ = std::thread([this]() { serve(); });
     }
 
-    OneShotServer(OneShotServer const&) = delete;
-    OneShotServer& operator=(OneShotServer const&) = delete;
-    OneShotServer(OneShotServer&&) = delete;
-    OneShotServer& operator=(OneShotServer&&) = delete;
+    ScriptedServer(ScriptedServer const&) = delete;
+    ScriptedServer& operator=(ScriptedServer const&) = delete;
+    ScriptedServer(ScriptedServer&&) = delete;
+    ScriptedServer& operator=(ScriptedServer&&) = delete;
 
-    ~OneShotServer()
+    ~ScriptedServer()
     {
         (void)retry_eintr(
             [this]() { return ::shutdown(listener_, SHUT_RDWR); });
@@ -114,61 +171,71 @@ class OneShotServer {
     // The complete request the worker received: request line, headers, and
     // body. Synchronises with the worker, so it is safe after the response has
     // been delivered.
-    [[nodiscard]] std::string request() const
+    [[nodiscard]] ReceivedRequest request() const
     {
         std::lock_guard<std::mutex> const lock(mutex_);
-        return request_;
+        return requests_.empty() ? ReceivedRequest{} : requests_[0];
+    }
+
+    [[nodiscard]] ReceivedRequests requests() const
+    {
+        std::lock_guard<std::mutex> const lock(mutex_);
+        return requests_;
     }
 
   private:
     void serve() noexcept
     {
-        int const client = retry_eintr(
-            [this]() { return ::accept(listener_, nullptr, nullptr); });
-        if (client < 0) {
-            return;
-        }
+        for (ScriptedResponse const& scripted : responses_) {
+            int const client = retry_eintr(
+                [this]() { return ::accept(listener_, nullptr, nullptr); });
+            if (client < 0) {
+                return;
+            }
 
-        std::string request;
-        char buffer[512];
-        for (;;) {
-            std::size_t const header_end = request.find("\r\n\r\n");
-            if (header_end != std::string::npos) {
-                std::size_t body_length = 0;
-                std::size_t const length_at = request.find("Content-Length:");
-                if (length_at != std::string::npos && length_at < header_end) {
-                    body_length =
-                        std::strtoul(request.c_str() + length_at +
-                                         std::strlen("Content-Length:"),
-                                     nullptr, 10);
+            ReceivedRequest request;
+            char buffer[512];
+            for (;;) {
+                std::string_view const view{request.data(), request.size()};
+                std::size_t const header_end = view.find("\r\n\r\n");
+                if (header_end != std::string_view::npos) {
+                    std::size_t body_length = 0;
+                    std::size_t const length_at = view.find("Content-Length:");
+                    if (length_at != std::string_view::npos &&
+                        length_at < header_end) {
+                        body_length =
+                            std::strtoul(request.c_str() + length_at +
+                                             std::strlen("Content-Length:"),
+                                         nullptr, 10);
+                    }
+                    if (request.size() >= header_end + 4 + body_length) {
+                        break;
+                    }
                 }
-                if (request.size() >= header_end + 4 + body_length) {
+                ssize_t const received = retry_eintr(
+                    [&]() { return ::read(client, buffer, sizeof(buffer)); });
+                if (received <= 0) {
                     break;
                 }
+                request.append(buffer, static_cast<std::size_t>(received));
             }
-            ssize_t const received = retry_eintr(
-                [&]() { return ::read(client, buffer, sizeof(buffer)); });
-            if (received <= 0) {
-                break;
-            }
-            request.append(buffer, static_cast<std::size_t>(received));
-        }
 
-        {
-            std::lock_guard<std::mutex> const lock(mutex_);
-            request_ = std::move(request);
+            {
+                std::lock_guard<std::mutex> const lock(mutex_);
+                requests_.push_back(request);
+            }
+            (void)retry_eintr([&]() {
+                return ::write(client, scripted.data(), scripted.size());
+            });
+            ::close(client);
         }
-        (void)retry_eintr([&]() {
-            return ::write(client, response_.data(), response_.size());
-        });
-        ::close(client);
     }
 
     int listener_{-1};
     std::uint16_t port_{0};
-    std::string response_;
+    ScriptedResponses responses_;
     mutable std::mutex mutex_;
-    std::string request_;
+    ReceivedRequests requests_;
     std::thread worker_;
 };
 
@@ -177,14 +244,13 @@ class OneShotServer {
 TEST_CASE("http client: a 200 response is a value with its body",
           "[http_client]")
 {
-    OneShotServer const server(
+    ScriptedServer const server(
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
         "Content-Length: 11\r\n"
         "Connection: close\r\n\r\n"
         R"({"ok":true})");
     HttpClient client;
-    const std::string url =
-        "http://127.0.0.1:" + std::to_string(server.port()) + "/probe";
+    const auto url = make_url(server.port(), "/probe");
 
     const auto result = client.probe(url.c_str(), std::chrono::seconds{5});
     TEST_ASSERT_TRUE(result.has_value());
@@ -196,14 +262,13 @@ TEST_CASE("http client: a 200 response is a value with its body",
 TEST_CASE("http client: a 200 HTML body is a value, not a judgement",
           "[http_client]")
 {
-    OneShotServer const server(
+    ScriptedServer const server(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
         "Content-Length: 14\r\n"
         "Connection: close\r\n\r\n"
         "<h1>error</h1>");
     HttpClient client;
-    const std::string url =
-        "http://127.0.0.1:" + std::to_string(server.port()) + "/probe";
+    const auto url = make_url(server.port(), "/probe");
 
     const auto result = client.probe(url.c_str(), std::chrono::seconds{5});
     TEST_ASSERT_TRUE(result.has_value());
@@ -213,12 +278,11 @@ TEST_CASE("http client: a 200 HTML body is a value, not a judgement",
 
 TEST_CASE("http client: a 404 is a status error", "[http_client]")
 {
-    OneShotServer const server(
+    ScriptedServer const server(
         "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\n"
         "Connection: close\r\n\r\nnot found");
     HttpClient client;
-    const std::string url =
-        "http://127.0.0.1:" + std::to_string(server.port()) + "/probe";
+    const auto url = make_url(server.port(), "/probe");
 
     const auto result = client.probe(url.c_str(), std::chrono::seconds{5});
     TEST_ASSERT_FALSE(result.has_value());
@@ -230,12 +294,11 @@ TEST_CASE("http client: a 404 is a status error", "[http_client]")
 
 TEST_CASE("http client: a 500 is a status error", "[http_client]")
 {
-    OneShotServer const server(
+    ScriptedServer const server(
         "HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\n"
         "Connection: close\r\n\r\n");
     HttpClient client;
-    const std::string url =
-        "http://127.0.0.1:" + std::to_string(server.port()) + "/probe";
+    const auto url = make_url(server.port(), "/probe");
 
     const auto result = client.probe(url.c_str(), std::chrono::seconds{5});
     TEST_ASSERT_FALSE(result.has_value());
@@ -271,14 +334,17 @@ TEST_CASE("http client: a GET that cannot connect is a transport error",
 
 TEST_CASE("http client: a body past the capacity is truncated", "[http_client]")
 {
-    std::string const long_body(300, 'x');
-    OneShotServer const server(
+    static_string<300> long_body;
+    for (std::size_t index = 0; index < long_body.capacity(); ++index) {
+        long_body.push_back('x');
+    }
+    ScriptedResponse response{
         "HTTP/1.1 200 OK\r\nContent-Length: 300\r\n"
-        "Connection: close\r\n\r\n" +
-        long_body);
+        "Connection: close\r\n\r\n"};
+    response.append(long_body.data(), long_body.size());
+    ScriptedServer const server(response);
     HttpClient client;
-    const std::string url =
-        "http://127.0.0.1:" + std::to_string(server.port()) + "/probe";
+    const auto url = make_url(server.port(), "/probe");
 
     const auto result = client.probe(url.c_str(), std::chrono::seconds{5});
     TEST_ASSERT_TRUE(result.has_value());
@@ -294,14 +360,13 @@ TEST_CASE("http client: a body past the capacity is truncated", "[http_client]")
 TEST_CASE("http client: a POST reports its 200 body and sends the request",
           "[http_client]")
 {
-    OneShotServer const server(
+    ScriptedServer const server(
         "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
         "Content-Length: 11\r\n"
         "Connection: close\r\n\r\n"
         R"({"ok":true})");
     HttpClient client;
-    const std::string url =
-        "http://127.0.0.1:" + std::to_string(server.port()) + "/post";
+    const auto url = make_url(server.port(), "/post");
     char const body[] = R"({"samples":[]})";
 
     const auto result = client.post(url.c_str(), body, sizeof(body) - 1,
@@ -310,21 +375,20 @@ TEST_CASE("http client: a POST reports its 200 body and sends the request",
     TEST_ASSERT_EQUAL_INT(200, result->http_status);
     assert_body(*result, R"({"ok":true})");
 
-    const std::string request = server.request();
-    TEST_ASSERT_TRUE(request.starts_with("POST "));
+    const auto request = server.request();
+    TEST_ASSERT_TRUE(starts_with(request, "POST "));
     TEST_ASSERT_NOT_NULL(strstr(request.c_str(), body));
 }
 
 TEST_CASE("http client: a POST 200 HTML body is a value", "[http_client]")
 {
-    OneShotServer const server(
+    ScriptedServer const server(
         "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
         "Content-Length: 14\r\n"
         "Connection: close\r\n\r\n"
         "<h1>error</h1>");
     HttpClient client;
-    const std::string url =
-        "http://127.0.0.1:" + std::to_string(server.port()) + "/post";
+    const auto url = make_url(server.port(), "/post");
     char const body[] = R"({"samples":[]})";
 
     const auto result = client.post(url.c_str(), body, sizeof(body) - 1,
@@ -346,4 +410,66 @@ TEST_CASE("http client: a POST that cannot connect is a transport error",
     const auto* const error = std::get_if<HttpTransportError>(&result.error());
     TEST_ASSERT_NOT_NULL(error);
     TEST_ASSERT_NOT_EQUAL(ESP_OK, error->error);
+}
+
+TEST_CASE("http client: a POST follows a 302 redirect with GET",
+          "[http_client]")
+{
+    ScriptedServer const server(ScriptedResponses{
+        ScriptedResponse{"HTTP/1.1 302 Found\r\n"
+                         "Location: http://127.0.0.1:{port}/result\r\n"
+                         "Content-Length: 0\r\n"
+                         "Connection: close\r\n\r\n"},
+        ScriptedResponse{"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                         "Content-Length: 11\r\n"
+                         "Connection: close\r\n\r\n"
+                         R"({"ok":true})"},
+    });
+    HttpClient client;
+    const auto url = make_url(server.port(), "/post");
+    char const body[] = R"({"samples":[]})";
+
+    const auto result = client.post(url.c_str(), body, sizeof(body) - 1,
+                                    std::chrono::seconds{5});
+    TEST_ASSERT_TRUE(result.has_value());
+    TEST_ASSERT_EQUAL_INT(200, result->http_status);
+    assert_body(*result, R"({"ok":true})");
+
+    const auto requests = server.requests();
+    TEST_ASSERT_EQUAL_UINT(2, requests.size());
+    TEST_ASSERT_TRUE(starts_with(requests[0], "POST /post "));
+    TEST_ASSERT_NOT_NULL(strstr(requests[0].c_str(), body));
+    TEST_ASSERT_TRUE(starts_with(requests[1], "GET /result "));
+    TEST_ASSERT_NULL(strstr(requests[1].c_str(), body));
+}
+
+TEST_CASE("http client: a POST follows a 307 redirect with POST",
+          "[http_client]")
+{
+    ScriptedServer const server(ScriptedResponses{
+        ScriptedResponse{"HTTP/1.1 307 Temporary Redirect\r\n"
+                         "Location: http://127.0.0.1:{port}/again\r\n"
+                         "Content-Length: 0\r\n"
+                         "Connection: close\r\n\r\n"},
+        ScriptedResponse{"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
+                         "Content-Length: 11\r\n"
+                         "Connection: close\r\n\r\n"
+                         R"({"ok":true})"},
+    });
+    HttpClient client;
+    const auto url = make_url(server.port(), "/post");
+    char const body[] = R"({"samples":[]})";
+
+    const auto result = client.post(url.c_str(), body, sizeof(body) - 1,
+                                    std::chrono::seconds{5});
+    TEST_ASSERT_TRUE(result.has_value());
+    TEST_ASSERT_EQUAL_INT(200, result->http_status);
+    assert_body(*result, R"({"ok":true})");
+
+    const auto requests = server.requests();
+    TEST_ASSERT_EQUAL_UINT(2, requests.size());
+    TEST_ASSERT_TRUE(starts_with(requests[0], "POST /post "));
+    TEST_ASSERT_NOT_NULL(strstr(requests[0].c_str(), body));
+    TEST_ASSERT_TRUE(starts_with(requests[1], "POST /again "));
+    TEST_ASSERT_NOT_NULL(strstr(requests[1].c_str(), body));
 }
