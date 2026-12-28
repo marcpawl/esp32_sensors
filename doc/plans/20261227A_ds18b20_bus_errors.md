@@ -156,7 +156,7 @@ review after each bucket.
     inspection shows Run-mode sensor error cannot reach `run_state()` and
     deep sleeps for the configured poll interval.
 
-- [ ] 3. Surface sensor bus errors on the configuration page
+- [x] 3. Surface sensor bus errors on the configuration page
   - In
     `components/logic/liblogic/include/logic/web/configuration_web.hpp` and
     `components/logic/liblogic/src/web/configuration_web.cpp`:

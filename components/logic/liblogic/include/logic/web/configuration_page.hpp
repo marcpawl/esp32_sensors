@@ -50,14 +50,18 @@ inline constexpr std::string_view kSensorNameFieldPrefix = "sensor_name_";
 // Renders `GET /`: the configuration form, prefilled with `data`. `errors` is
 // empty on a normal load and carries the per-field messages after a rejected
 // `POST /config`. `readings` is the latest 1-Wire scan: each sensor row's
-// status and temperature are classified against it. `render_sequence`
+// status and temperature are classified against it. When `sensor_error` is
+// set, the Temperature sensors section also shows an error alert. A sensor
+// absent from `readings` still renders as not detected. `render_sequence`
 // identifies this render on the page, matching the number the web
 // layer logs for the same response, so a screen can be told apart
 // from a stale or cached copy.
 void render_form(ConfigurationData const& data,
                  ConfigurationErrors const& errors,
                  espidfcpp::Ds18b20Readings const& readings,
-                 std::uint32_t render_sequence, Page& out) noexcept;
+                 std::uint32_t render_sequence, Page& out,
+                 std::optional<espidfcpp::Ds18b20Error> sensor_error =
+                     std::nullopt) noexcept;
 
 // Renders the page returned by a successful `POST /config`: it says the device
 // is rebooting, offers a link back to the form, and asks the browser to return

@@ -26,6 +26,7 @@
 
 namespace {
 
+using thermo::espidfcpp::Ds18b20Error;
 using thermo::espidfcpp::Ds18b20Readings;
 using thermo::espidfcpp::SsidVisibility;
 using thermo::espidfcpp::TemperatureReadError;
@@ -118,6 +119,29 @@ std::size_t count_occurrences(Page const& page, std::string_view needle)
         rest = rest.substr(pos + needle.size());
     }
     return count;
+}
+
+void assert_sensor_error_page(Ds18b20Error error, std::string_view description)
+{
+    auto data = make_data();
+    add_mapping(data, "28FF64A1B21603C4", "Garage");
+    Page page;
+    render_form(data, ConfigurationErrors{}, Ds18b20Readings{}, 1U, page,
+                error);
+
+    const std::string_view html = view(page);
+    const auto legend_pos = html.find("<legend>Temperature sensors</legend>");
+    const auto alert_pos = html.find(R"(class="error" role="alert")");
+    const auto table_pos = html.find("<table>", legend_pos);
+    TEST_ASSERT_TRUE(legend_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(alert_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(table_pos != std::string_view::npos);
+    TEST_ASSERT_TRUE(legend_pos < alert_pos);
+    TEST_ASSERT_TRUE(alert_pos < table_pos);
+    TEST_ASSERT_TRUE(contains(page, "Sensor scan failed: "));
+    TEST_ASSERT_TRUE(contains(page, description));
+    TEST_ASSERT_TRUE(contains(page, "<td>✗ Not detected</td><td>—</td>"));
+    TEST_ASSERT_TRUE(contains(page, R"(name="sensor_name_28FF64A1B21603C4")"));
 }
 
 }  // namespace
@@ -786,6 +810,26 @@ TEST_CASE("configuration page: a sensor names error is rendered",
     TEST_ASSERT_TRUE(
         contains(page, thermo::logic::kSensorNameDuplicateMessage));
     TEST_ASSERT_TRUE(contains(page, R"(class="error" role="alert")"));
+}
+
+TEST_CASE("configuration page: a stuck-low sensor bus error is rendered",
+          "[configuration_page]")
+{
+    assert_sensor_error_page(Ds18b20Error::kBusStuckLow, "bus stuck low");
+}
+
+TEST_CASE("configuration page: a search no-response error is rendered",
+          "[configuration_page]")
+{
+    assert_sensor_error_page(Ds18b20Error::kSearchNoResponse,
+                             "no search response");
+}
+
+TEST_CASE("configuration page: a search non-termination error is rendered",
+          "[configuration_page]")
+{
+    assert_sensor_error_page(Ds18b20Error::kSearchDidNotTerminate,
+                             "search did not terminate");
 }
 
 TEST_CASE("configuration page: three maximum-length names fit the page",

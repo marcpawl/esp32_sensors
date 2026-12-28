@@ -12,6 +12,7 @@
 // NOLINTEND
 
 #include <cstdint>
+#include <expected>
 
 #include "espidfcpp/ds18b20.hpp"
 #include "espidfcpp/handle.hpp"
@@ -100,8 +101,11 @@ class ConfigurationWeb {
     // Scans the 1-Wire bus, merges the result into the saved sensor
     // mappings exactly as the boot scan does, and persists the
     // mappings when they changed. Returns the scan so the caller can
-    // render statuses and temperatures from the same readings.
-    [[nodiscard]] espidfcpp::Ds18b20Readings scan_and_merge_sensors() noexcept;
+    // render statuses and temperatures from the same readings, or surface a
+    // bus error without changing the mappings.
+    [[nodiscard]] std::expected<espidfcpp::Ds18b20Readings,
+                                espidfcpp::Ds18b20Error>
+    scan_and_merge_sensors() noexcept;
 
     // Advances the render counter and returns the new number: the
     // sequence of the page about to be served, shown on the page
