@@ -48,13 +48,14 @@ esp_err_t capture_body(esp_http_client_event_t* event) noexcept
 esp_http_client_config_t make_config(char const* url,
                                      esp_http_client_method_t method,
                                      std::chrono::milliseconds timeout,
-                                     BodyCapture& capture) noexcept
+                                     BodyCapture& capture,
+                                     bool auto_redirect) noexcept
 {
     esp_http_client_config_t config{};
     config.url = url;
     config.method = method;
     config.timeout_ms = static_cast<int>(timeout.count());
-    config.disable_auto_redirect = false;
+    config.disable_auto_redirect = !auto_redirect;
     config.max_redirection_count = 5;
     config.crt_bundle_attach = esp_crt_bundle_attach;
     config.buffer_size = kBufferSize;
@@ -64,19 +65,18 @@ esp_http_client_config_t make_config(char const* url,
     return config;
 }
 
-esp_err_t perform(esp_http_client_method_t method, char const* url,
-                  char const* body, std::size_t body_length,
-                  std::chrono::milliseconds timeout, BodyCapture& capture,
-                  int& status) noexcept
+esp_http_client_handle_t create_client(
+    char const* url, esp_http_client_method_t method, char const* body,
+    std::size_t body_length, std::chrono::milliseconds timeout,
+    BodyCapture& capture, bool auto_redirect) noexcept
 {
     esp_http_client_config_t const config =
-        make_config(url, method, timeout, capture);
+        make_config(url, method, timeout, capture, auto_redirect);
 
     esp_http_client_handle_t const client = esp_http_client_init(&config);
     if (client == nullptr) {
         ESP_LOGE(kTag, "could not create a client for '%s'", url);
-        status = 0;
-        return ESP_FAIL;
+        return nullptr;
     }
 
     if (method == HTTP_METHOD_POST) {
@@ -85,11 +85,7 @@ esp_err_t perform(esp_http_client_method_t method, char const* url,
         (void)esp_http_client_set_post_field(client, body,
                                              static_cast<int>(body_length));
     }
-
-    esp_err_t const err = esp_http_client_perform(client);
-    status = err == ESP_OK ? esp_http_client_get_status_code(client) : 0;
-    (void)esp_http_client_cleanup(client);
-    return err;
+    return client;
 }
 
 HttpClientResponse make_response(int status,
@@ -128,9 +124,16 @@ HttpResult HttpClient::probe(char const* url,
     }
 
     BodyCapture capture;
-    int status = 0;
-    esp_err_t const err =
-        perform(HTTP_METHOD_GET, url, nullptr, 0, timeout, capture, status);
+    esp_http_client_handle_t const client =
+        create_client(url, HTTP_METHOD_GET, nullptr, 0, timeout, capture, true);
+    if (client == nullptr) {
+        return make_result(ESP_FAIL, url, 0, capture);
+    }
+
+    esp_err_t const err = esp_http_client_perform(client);
+    int const status =
+        err == ESP_OK ? esp_http_client_get_status_code(client) : 0;
+    (void)esp_http_client_cleanup(client);
     return make_result(err, url, status, capture);
 }
 
@@ -143,10 +146,40 @@ HttpResult HttpClient::post(char const* url, char const* body,
     }
 
     BodyCapture capture;
+    esp_http_client_handle_t const client = create_client(
+        url, HTTP_METHOD_POST, body, body_length, timeout, capture, false);
+    if (client == nullptr) {
+        return make_result(ESP_FAIL, url, 0, capture);
+    }
+
+    esp_err_t err = ESP_OK;
     int status = 0;
-    esp_err_t const err = perform(HTTP_METHOD_POST, url, body, body_length,
-                                  timeout, capture, status);
-    return make_result(err, url, status, capture);
+    for (;;) {
+        capture = {};
+        err = esp_http_client_perform(client);
+        status = err == ESP_OK ? esp_http_client_get_status_code(client) : 0;
+        if (err != ESP_OK) {
+            break;
+        }
+
+        bool const switch_to_get =
+            status == 301 || status == 302 || status == 303;
+        bool const preserve_post = status == 307 || status == 308;
+        if (!switch_to_get && !preserve_post) {
+            break;
+        }
+        if (esp_http_client_set_redirection(client) != ESP_OK) {
+            break;
+        }
+        if (switch_to_get) {
+            (void)esp_http_client_set_method(client, HTTP_METHOD_GET);
+            (void)esp_http_client_set_post_field(client, nullptr, 0);
+        }
+    }
+
+    HttpResult const result = make_result(err, url, status, capture);
+    (void)esp_http_client_cleanup(client);
+    return result;
 }
 
 }  // namespace thermo::espidfcpp
