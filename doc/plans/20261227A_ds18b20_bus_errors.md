@@ -186,7 +186,7 @@ review after each bucket.
     unit-tests/unit-tests-linux` and `./scripts/dev.py build mcgowan` pass;
     page tests cover every `Ds18b20Error` variant.
 
-- [ ] 4. Quality gates and hardware verification
+- [x] 4. Quality gates and hardware verification
   - Run `./scripts/dev.py test-linux` and `./scripts/dev.py build mcgowan`.
   - Run the quality checks required before committing (`./scripts/dev.py qc`
     or the individual gates after the changes) and fix any findings.
