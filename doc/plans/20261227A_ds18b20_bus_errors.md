@@ -134,7 +134,7 @@ review after each bucket.
     and every `Ds18b20Error` condition is asserted through the injected
     logger callback.
 
-- [ ] 2. Make Run mode report sensor errors and skip to deep sleep
+- [x] 2. Make Run mode report sensor errors and skip to deep sleep
   - In `components/logic/liblogic/include/logic/application.hpp` and
     `components/logic/liblogic/src/application.cpp`:
     - Make `update_sensor_configuration()` return

@@ -71,14 +71,15 @@ void Application::update_mode() noexcept
     mode_ = mode_from_switches(board_.switch_config().read());
 }
 
-void Application::update_sensor_configuration()
+std::expected<void, espidfcpp::Ds18b20Error>
+Application::update_sensor_configuration()
 {
     auto const result = board_.sensors().read();
     if (!result.has_value()) {
         const auto text = espidfcpp::to_string(result.error());
         ESP_LOGE(kTag, "Sensor scan failed: %.*s",
                  static_cast<int>(text.size()), text.data());
-        return;
+        return std::unexpected(result.error());
     }
     auto const& readings = *result;
     auto& mappings = configuration_data_.sensor_name_mappings_;
@@ -86,9 +87,11 @@ void Application::update_sensor_configuration()
     if (changed == ConfigurationChanged::kChanged) {
         write_configuration_data(configuration_data_);
     }
+    return {};
 }
 
-void Application::initialize_state() noexcept
+std::expected<void, espidfcpp::Ds18b20Error>
+Application::initialize_state() noexcept
 {
     // Turn on the sensors power
     board_.power().on();
@@ -120,7 +123,7 @@ void Application::initialize_state() noexcept
 
     // We need to have the sensors powered up, and wait for them
     // to initialize before we search for them.
-    update_sensor_configuration();
+    auto const sensor_scan = update_sensor_configuration();
 
     update_mode();
 
@@ -129,6 +132,7 @@ void Application::initialize_state() noexcept
     if (mode_ == Mode::kConfigure && reset_button_pressed(board_)) {
         led_task_.set_state(LedState::kConfig_reset);
     }
+    return sensor_scan;
 }
 
 [[noreturn]] void Application::configure_state() noexcept
@@ -555,10 +559,14 @@ Application::PostMeasurementsResult Application::post_measurements(
             "Automatic firmware update failed; continuing current firmware");
     }
 
+    sleep_for_poll_interval();
+}
+
+[[noreturn]] void Application::sleep_for_poll_interval() noexcept
+{
     board_.power().off();
     espidfcpp::deep_sleep(std::chrono::seconds{
         configuration_data_.connectivity_.poll_interval_seconds});
-    std::unreachable();
 }
 
 [[noreturn]]
@@ -566,7 +574,7 @@ void Application::application_main(void) noexcept
 {
     ESP_LOGI(kTag, "Starting application");
 
-    initialize_state();
+    auto const sensor_scan = initialize_state();
     // Confirm a freshly booted image once normal startup has succeeded. The
     // bootloader rolls back an update that crashes, resets, or loses power
     // before reaching this point.
@@ -575,6 +583,12 @@ void Application::application_main(void) noexcept
         case Mode::kConfigure:
             configure_state();
         case Mode::kRun:
+            if (!sensor_scan.has_value()) {
+                const auto text = espidfcpp::to_string(sensor_scan.error());
+                ESP_LOGE(kTag, "Run mode sensor scan failed: %.*s",
+                         static_cast<int>(text.size()), text.data());
+                sleep_for_poll_interval();
+            }
             run_state();
     }
     std::unreachable();
