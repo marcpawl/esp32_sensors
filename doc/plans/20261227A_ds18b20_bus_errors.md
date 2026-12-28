@@ -69,7 +69,7 @@ All paths are relative to the repository root.
 Implementation follows `.opencode/skills/plan_execution/SKILL.md`. Stop for
 review after each bucket.
 
-- [ ] 1. Return and test bus errors from the DS18B20 driver
+- [x] 1. Return and test bus errors from the DS18B20 driver
   - In `components/espidfcpp/libespidfcpp/include/espidfcpp/ds18b20.hpp`:
     - Add `enum class Ds18b20Error : std::uint8_t` with
       `kBusStuckLow`, `kSearchNoResponse`, and `kSearchDidNotTerminate`.

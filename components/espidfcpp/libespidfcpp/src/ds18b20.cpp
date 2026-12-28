@@ -50,8 +50,17 @@ constexpr char kTag[] = "ds18b20";
 // next to the page it belongs to.
 struct EspAttemptLogger {
     void operator()(std::uint32_t attempt, std::uint32_t max_attempts,
-                    Ds18b20Readings const& readings) const noexcept
+                    Ds18b20ReadResult const& result) const noexcept
     {
+        if (!result.has_value()) {
+            const std::string_view text = to_string(result.error());
+            ESP_LOGE(kTag, "scan attempt %u/%u failed: %.*s",
+                     static_cast<unsigned int>(attempt),
+                     static_cast<unsigned int>(max_attempts),
+                     static_cast<int>(text.size()), text.data());
+            return;
+        }
+        const Ds18b20Readings& readings = *result;
         // Counted inline in the log call: `ESP_LOGI` may expand to
         // nothing at this log level, which would leave a named
         // variable looking like a dead store.
@@ -95,7 +104,7 @@ class GpioLine {
   public:
     explicit GpioLine(gpio_num_t gpio) noexcept : gpio_(gpio) {}
 
-    [[nodiscard]] bool reset() noexcept
+    [[nodiscard]] std::expected<bool, Ds18b20Error> reset() noexcept
     {
         IrqGuard guard;
         drive_low();
@@ -104,10 +113,13 @@ class GpioLine {
         esp_rom_delay_us(70);
         const bool presence = read_level() == 0;
         esp_rom_delay_us(410);
+        if (read_level() == 0) {
+            return std::unexpected(Ds18b20Error::kBusStuckLow);
+        }
         return presence;
     }
 
-    void write_bit(bool bit) noexcept
+    [[nodiscard]] std::expected<void, Ds18b20Error> write_bit(bool bit) noexcept
     {
         IrqGuard guard;
         if (bit) {
@@ -121,9 +133,13 @@ class GpioLine {
             release();
             esp_rom_delay_us(10);
         }
+        if (read_level() == 0) {
+            return std::unexpected(Ds18b20Error::kBusStuckLow);
+        }
+        return {};
     }
 
-    [[nodiscard]] bool read_bit() noexcept
+    [[nodiscard]] std::expected<bool, Ds18b20Error> read_bit() noexcept
     {
         IrqGuard guard;
         drive_low();
@@ -132,6 +148,9 @@ class GpioLine {
         esp_rom_delay_us(9);
         const bool value = read_level() != 0;
         esp_rom_delay_us(55);
+        if (read_level() == 0) {
+            return std::unexpected(Ds18b20Error::kBusStuckLow);
+        }
         return value;
     }
 
@@ -151,6 +170,8 @@ class FreeRtosDelay {
     {
         vTaskDelay(pdMS_TO_TICKS(milliseconds));
     }
+
+    void yield() noexcept { vTaskDelay(1); }
 };
 
 }  // namespace
@@ -184,7 +205,7 @@ void Ds18b20::init() noexcept
     ESP_ERROR_CHECK(gpio_set_level(gpio_.as_gpio_num_t(), 1));
 }
 
-Ds18b20Readings Ds18b20::read(Ds18b20ReadOptions options) noexcept
+Ds18b20ReadResult Ds18b20::read(Ds18b20ReadOptions options) noexcept
 {
     GpioLine line{gpio_.as_gpio_num_t()};
     FreeRtosDelay delay;

@@ -15,7 +15,9 @@
 #include <array>
 
 #include <cstddef>
+#include <cstdint>
 #include <expected>
+#include <string_view>
 
 #include "espidfcpp/gpio.hpp"
 #include "hwconfig/hwconfig.hpp"
@@ -52,6 +54,30 @@ enum class TemperatureReadError : std::uint8_t {
     kScratchpadBadCrc,
 };
 
+// Why a bus scan as a whole failed. A `Ds18b20Error` is reported instead of
+// readings, so the caller can decide how much of the update cycle to skip.
+enum class Ds18b20Error : std::uint8_t {
+    // A released data line was still low at the end of a reset or bit slot.
+    kBusStuckLow = 0,
+    // A search with presence reported read both search bits high.
+    kSearchNoResponse,
+    // The search exceeded its bounded number of passes.
+    kSearchDidNotTerminate,
+};
+
+[[nodiscard]] constexpr std::string_view to_string(Ds18b20Error error) noexcept
+{
+    switch (error) {
+        case Ds18b20Error::kBusStuckLow:
+            return "bus stuck low";
+        case Ds18b20Error::kSearchNoResponse:
+            return "no search response";
+        case Ds18b20Error::kSearchDidNotTerminate:
+            return "search did not terminate";
+    }
+    return "unknown error";
+}
+
 // One discovered device and its temperature: the value on success,
 // otherwise the reason it could not be read. The error default
 // matters: a default-constructed `expected` would otherwise hold
@@ -66,6 +92,10 @@ struct TemperatureSensorReading {
 // Discovery order is the Dallas search order, not a sorted or stable order.
 using Ds18b20Readings =
     utility::static_vector<TemperatureSensorReading, kMaxDs18b20Devices>;
+
+// One scan call's result: discovered readings, or the bus error that stopped
+// the scan. Per-device failures remain in each reading's temperature_.
+using Ds18b20ReadResult = std::expected<Ds18b20Readings, Ds18b20Error>;
 
 // A ROM ID written as hex: two uppercase digits per byte, on-wire
 // order (family byte first, CRC last). This one spelling names a
@@ -111,7 +141,10 @@ class Ds18b20 {
     // gave no temperature. The first fully readable scan wins;
     // after the final attempt the last scan is returned, with
     // each unreadable device carrying its `TemperatureReadError`.
-    Ds18b20Readings read(Ds18b20ReadOptions options = {}) noexcept;
+    // A bus fault is retried while attempts remain, with a yield
+    // between failed attempts, then returned as `Ds18b20Error`.
+    [[nodiscard]] Ds18b20ReadResult read(
+        Ds18b20ReadOptions options = {}) noexcept;
 
   private:
     // Configures the pin as an open-drain input/output with the internal

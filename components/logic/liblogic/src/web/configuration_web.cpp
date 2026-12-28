@@ -181,7 +181,15 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
         // NVS is untouched. The scan only classifies the candidate's rows
         // for display: no merge, so nothing the user submitted is dropped
         // or renamed, and nothing is persisted.
-        const auto readings = active_->sensors_.read();
+        auto const read_result = active_->sensors_.read();
+        espidfcpp::Ds18b20Readings readings;
+        if (read_result.has_value()) {
+            readings = *read_result;
+        } else {
+            const auto text = espidfcpp::to_string(read_result.error());
+            ESP_LOGE(kTag, "Sensor scan failed: %.*s",
+                     static_cast<int>(text.size()), text.data());
+        }
         const std::uint32_t sequence = active_->next_render_sequence();
         configuration_page::render_form(submission.candidate, submission.errors,
                                         readings, sequence, ctx.body);
@@ -341,7 +349,14 @@ std::uint32_t ConfigurationWeb::next_render_sequence() noexcept
 
 espidfcpp::Ds18b20Readings ConfigurationWeb::scan_and_merge_sensors() noexcept
 {
-    auto readings = sensors_.read();
+    auto const result = sensors_.read();
+    if (!result.has_value()) {
+        const auto text = espidfcpp::to_string(result.error());
+        ESP_LOGE(kTag, "Sensor scan failed: %.*s",
+                 static_cast<int>(text.size()), text.data());
+        return {};
+    }
+    auto readings = *result;
     if (update_sensor_configuration(data_.sensor_name_mappings_, readings) ==
         ConfigurationChanged::kChanged) {
         ConfigurationFields fields;
