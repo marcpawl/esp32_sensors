@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include <cstdlib>
@@ -118,10 +119,17 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
                 .content_type = "text/plain"};
     }
 
-    const auto readings = active_->scan_and_merge_sensors();
+    auto const scan_result = active_->scan_and_merge_sensors();
+    espidfcpp::Ds18b20Readings readings;
+    std::optional<espidfcpp::Ds18b20Error> sensor_error;
+    if (scan_result.has_value()) {
+        readings = *scan_result;
+    } else {
+        sensor_error = scan_result.error();
+    }
     const std::uint32_t sequence = active_->next_render_sequence();
     configuration_page::render_form(active_->data_, ConfigurationErrors{},
-                                    readings, sequence, ctx.body);
+                                    readings, sequence, ctx.body, sensor_error);
     ESP_LOGI(kTag, "render #%u: GET / (sensors found %u, readable %u)",
              static_cast<unsigned int>(sequence),
              static_cast<unsigned int>(readings.size()),
@@ -181,10 +189,21 @@ ConfigurationWeb::~ConfigurationWeb() noexcept
         // NVS is untouched. The scan only classifies the candidate's rows
         // for display: no merge, so nothing the user submitted is dropped
         // or renamed, and nothing is persisted.
-        const auto readings = active_->sensors_.read();
+        auto const read_result = active_->sensors_.read();
+        espidfcpp::Ds18b20Readings readings;
+        std::optional<espidfcpp::Ds18b20Error> sensor_error;
+        if (read_result.has_value()) {
+            readings = *read_result;
+        } else {
+            const auto text = espidfcpp::to_string(read_result.error());
+            ESP_LOGE(kTag, "Sensor scan failed: %.*s",
+                     static_cast<int>(text.size()), text.data());
+            sensor_error = read_result.error();
+        }
         const std::uint32_t sequence = active_->next_render_sequence();
         configuration_page::render_form(submission.candidate, submission.errors,
-                                        readings, sequence, ctx.body);
+                                        readings, sequence, ctx.body,
+                                        sensor_error);
         ESP_LOGI(kTag,
                  "render #%u: POST /config rejected (sensors found %u, "
                  "readable %u)",
@@ -339,9 +358,17 @@ std::uint32_t ConfigurationWeb::next_render_sequence() noexcept
     return ++render_sequence_;
 }
 
-espidfcpp::Ds18b20Readings ConfigurationWeb::scan_and_merge_sensors() noexcept
+std::expected<espidfcpp::Ds18b20Readings, espidfcpp::Ds18b20Error>
+ConfigurationWeb::scan_and_merge_sensors() noexcept
 {
-    auto readings = sensors_.read();
+    auto const result = sensors_.read();
+    if (!result.has_value()) {
+        const auto text = espidfcpp::to_string(result.error());
+        ESP_LOGE(kTag, "Sensor scan failed: %.*s",
+                 static_cast<int>(text.size()), text.data());
+        return std::unexpected(result.error());
+    }
+    auto readings = *result;
     if (update_sensor_configuration(data_.sensor_name_mappings_, readings) ==
         ConfigurationChanged::kChanged) {
         ConfigurationFields fields;

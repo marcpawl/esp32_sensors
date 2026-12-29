@@ -16,8 +16,10 @@
 // NOLINTEND
 
 #include <cstdint>
+#include <expected>
 
 #include "espidfcpp/chip_temperature.hpp"
+#include "espidfcpp/ds18b20.hpp"
 #include "espidfcpp/http_client.hpp"
 #include "espidfcpp/http_server.hpp"
 #include "espidfcpp/task.hpp"
@@ -58,11 +60,16 @@ class Application {
 
     // Update the sensor configuration so physically connected sensors
     // are in the configuration.
-    void update_sensor_configuration();
+    [[nodiscard]] std::expected<void, espidfcpp::Ds18b20Error>
+    update_sensor_configuration();
 
-    void initialize_state(void) noexcept;
+    [[nodiscard]] std::expected<void, espidfcpp::Ds18b20Error> initialize_state(
+        void) noexcept;
     [[noreturn]] void configure_state() noexcept;
     [[noreturn]] void run_state() noexcept;
+
+    // Power off the sensors and deep sleep until the next poll.
+    [[noreturn]] void sleep_for_poll_interval() noexcept;
 
     /** Build the station config for one policy attempt from stored settings. */
     [[nodiscard]] espidfcpp::StationConfig make_station_config(

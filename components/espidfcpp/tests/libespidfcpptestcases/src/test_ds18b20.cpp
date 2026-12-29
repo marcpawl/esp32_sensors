@@ -26,8 +26,10 @@
 namespace {
 
 using thermo::espidfcpp::Ds18b20;
+using thermo::espidfcpp::Ds18b20Error;
 using thermo::espidfcpp::Ds18b20Readings;
 using thermo::espidfcpp::Ds18b20ReadOptions;
+using thermo::espidfcpp::Ds18b20ReadResult;
 using thermo::espidfcpp::Gpio;
 using thermo::espidfcpp::OnewireDeviceId;
 using thermo::espidfcpp::TemperatureReadError;
@@ -117,6 +119,25 @@ class FakeLine {
         drop_after_resets_ = resets;
     }
 
+    void fail_resets_stuck_low(std::size_t count) noexcept
+    {
+        stuck_low_resets_ = count;
+    }
+
+    void fail_search_bits_stuck_low(std::size_t count) noexcept
+    {
+        stuck_low_search_bits_ = count;
+    }
+
+    void set_no_search_response() noexcept { no_search_response_ = true; }
+
+    void set_all_zero_search_bits() noexcept { all_zero_search_bits_ = true; }
+
+    [[nodiscard]] std::size_t search_passes() const noexcept
+    {
+        return search_passes_;
+    }
+
     [[nodiscard]] std::size_t conversions() const noexcept
     {
         return conversions_;
@@ -131,8 +152,12 @@ class FakeLine {
 
     // LineLike.
 
-    [[nodiscard]] bool reset() noexcept
+    [[nodiscard]] std::expected<bool, Ds18b20Error> reset() noexcept
     {
+        if (stuck_low_resets_ > 0) {
+            --stuck_low_resets_;
+            return std::unexpected(Ds18b20Error::kBusStuckLow);
+        }
         phase_ = Phase::kCommand;
         input_ = 0;
         input_bits_ = 0;
@@ -154,7 +179,7 @@ class FakeLine {
         return has_presence_;
     }
 
-    void write_bit(bool bit) noexcept
+    [[nodiscard]] std::expected<void, Ds18b20Error> write_bit(bool bit) noexcept
     {
         if (phase_ == Phase::kSearch) {
             for (std::size_t i = 0; i < size_; ++i) {
@@ -167,7 +192,7 @@ class FakeLine {
                 ++search_passes_;
                 phase_ = Phase::kCommand;
             }
-            return;
+            return {};
         }
 
         if (phase_ == Phase::kCommand || phase_ == Phase::kMatchRom) {
@@ -182,15 +207,26 @@ class FakeLine {
                 input_bits_ = 0;
             }
         }
+        return {};
     }
 
-    [[nodiscard]] bool read_bit() noexcept
+    [[nodiscard]] std::expected<bool, Ds18b20Error> read_bit() noexcept
     {
         if (!has_presence_) {
             return true;
         }
 
         if (phase_ == Phase::kSearch) {
+            if (stuck_low_search_bits_ > 0) {
+                --stuck_low_search_bits_;
+                return std::unexpected(Ds18b20Error::kBusStuckLow);
+            }
+            if (no_search_response_) {
+                return true;
+            }
+            if (all_zero_search_bits_) {
+                return false;
+            }
             const bool value = search_read(search_read_complement_);
             search_read_complement_ = !search_read_complement_;
             return value;
@@ -345,6 +381,10 @@ class FakeLine {
     std::size_t drop_after_passes_ = kNoDrop;
     std::size_t resets_ = 0;
     std::size_t drop_after_resets_ = kNoDrop;
+    std::size_t stuck_low_resets_ = 0;
+    std::size_t stuck_low_search_bits_ = 0;
+    bool no_search_response_ = false;
+    bool all_zero_search_bits_ = false;
     bool has_presence_ = false;
 
     std::array<std::uint8_t, 8> match_rom_{};
@@ -371,7 +411,11 @@ class FakeDelay {
         }
     }
 
+    void yield() noexcept { ++yields_; }
+
     [[nodiscard]] std::size_t calls() const noexcept { return calls_; }
+
+    [[nodiscard]] std::size_t yields() const noexcept { return yields_; }
 
     [[nodiscard]] std::uint32_t last_ms() const noexcept { return last_ms_; }
 
@@ -380,6 +424,7 @@ class FakeDelay {
   private:
     FakeLine& line_;
     std::size_t calls_ = 0;
+    std::size_t yields_ = 0;
     std::uint32_t last_ms_ = 0;
     std::uint32_t total_ms_ = 0;
 };
@@ -389,20 +434,31 @@ struct RecordedAttempt {
     std::uint32_t max_attempts = 0;
     std::size_t found = 0;
     std::size_t readable = 0;
+    std::optional<Ds18b20Error> error = std::nullopt;
 };
 
 class RecordingLogger {
   public:
     void operator()(std::uint32_t attempt, std::uint32_t max_attempts,
-                    const Ds18b20Readings& readings) noexcept
+                    const Ds18b20ReadResult& result) noexcept
     {
-        std::size_t readable = 0;
-        for (const auto& reading : readings) {
-            if (reading.temperature_.has_value()) {
-                ++readable;
+        RecordedAttempt entry;
+        entry.attempt = attempt;
+        entry.max_attempts = max_attempts;
+        if (!result.has_value()) {
+            entry.error = result.error();
+        } else {
+            const Ds18b20Readings& readings = *result;
+            std::size_t readable = 0;
+            for (const auto& reading : readings) {
+                if (reading.temperature_.has_value()) {
+                    ++readable;
+                }
             }
+            entry.found = readings.size();
+            entry.readable = readable;
         }
-        entries_[count_++] = {attempt, max_attempts, readings.size(), readable};
+        entries_[count_++] = entry;
     }
 
     [[nodiscard]] std::size_t count() const noexcept { return count_; }
@@ -418,18 +474,39 @@ class RecordingLogger {
     std::size_t count_ = 0;
 };
 
-Ds18b20Readings run_protocol(FakeLine& line, FakeDelay& delay) noexcept
+Ds18b20ReadResult run_protocol_result(
+    FakeLine& line, FakeDelay& delay, Ds18b20ReadOptions options,
+    RecordingLogger* logger = nullptr) noexcept
 {
     Ds18b20Protocol<FakeLine, FakeDelay> protocol{line, delay};
-    return protocol.read(Ds18b20ReadOptions{});
+    if (logger == nullptr) {
+        return protocol.read(options);
+    }
+    return protocol.read(options, *logger);
+}
+
+Ds18b20Readings run_protocol(FakeLine& line, FakeDelay& delay) noexcept
+{
+    const Ds18b20ReadResult result =
+        run_protocol_result(line, delay, Ds18b20ReadOptions{});
+    TEST_ASSERT_TRUE(result.has_value());
+    if (!result.has_value()) {
+        return {};
+    }
+    return *result;
 }
 
 Ds18b20Readings run_protocol(FakeLine& line, FakeDelay& delay,
                              Ds18b20ReadOptions options,
                              RecordingLogger& logger) noexcept
 {
-    Ds18b20Protocol<FakeLine, FakeDelay> protocol{line, delay};
-    return protocol.read(options, logger);
+    const Ds18b20ReadResult result =
+        run_protocol_result(line, delay, options, &logger);
+    TEST_ASSERT_TRUE(result.has_value());
+    if (!result.has_value()) {
+        return {};
+    }
+    return *result;
 }
 
 void expect_reading(const Ds18b20Readings& readings, std::size_t index,
@@ -462,6 +539,18 @@ void expect_reading_error(const Ds18b20Readings& readings, std::size_t index,
     if (!actual.has_value()) {
         TEST_ASSERT_EQUAL_INT(static_cast<int>(error),
                               static_cast<int>(actual.error()));
+    }
+}
+
+void expect_attempt_error(const RecordingLogger& logger, std::size_t index,
+                          Ds18b20Error error) noexcept
+{
+    TEST_ASSERT_TRUE(index < logger.count());
+    const RecordedAttempt& entry = logger[index];
+    TEST_ASSERT_TRUE(entry.error.has_value());
+    if (entry.error.has_value()) {
+        TEST_ASSERT_EQUAL_INT(static_cast<int>(error),
+                              static_cast<int>(*entry.error));
     }
 }
 
@@ -695,6 +784,150 @@ TEST_CASE("espidfcpp Ds18b20 protocol: negative raw truncates toward zero",
     expect_reading(readings, 1, kRomB, -6);
 }
 
+TEST_CASE("espidfcpp Ds18b20 protocol: reset stuck low returns bus error",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+    RecordingLogger logger;
+    line.add({kRomA, 400, true});
+    line.fail_resets_stuck_low(3);
+
+    const Ds18b20ReadResult result =
+        run_protocol_result(line, delay, Ds18b20ReadOptions{}, &logger);
+
+    TEST_ASSERT_FALSE(result.has_value());
+    if (result.has_value()) {
+        return;
+    }
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(Ds18b20Error::kBusStuckLow),
+                          static_cast<int>(result.error()));
+    TEST_ASSERT_EQUAL_UINT32(0U, line.conversions());
+    TEST_ASSERT_EQUAL_UINT32(0U, delay.calls());
+    TEST_ASSERT_EQUAL_UINT32(3U, logger.count());
+    TEST_ASSERT_EQUAL_UINT32(2U, delay.yields());
+    for (std::size_t i = 0; i < logger.count(); ++i) {
+        expect_attempt_error(logger, i, Ds18b20Error::kBusStuckLow);
+    }
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: search stuck low recovers after yield",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+    RecordingLogger logger;
+    line.add({kRomA, 400, true});
+    line.fail_search_bits_stuck_low(1);
+
+    const Ds18b20ReadResult result =
+        run_protocol_result(line, delay, Ds18b20ReadOptions{}, &logger);
+
+    TEST_ASSERT_TRUE(result.has_value());
+    if (!result.has_value()) {
+        return;
+    }
+    TEST_ASSERT_EQUAL_UINT32(1U, result->size());
+    expect_reading(*result, 0, kRomA, 2500);
+    TEST_ASSERT_EQUAL_UINT32(1U, line.conversions());
+    TEST_ASSERT_EQUAL_UINT32(1U, delay.yields());
+    TEST_ASSERT_EQUAL_UINT32(2U, logger.count());
+    expect_attempt_error(logger, 0, Ds18b20Error::kBusStuckLow);
+    TEST_ASSERT_FALSE(logger[1].error.has_value());
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: search stuck low exhausts retries",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+    RecordingLogger logger;
+    line.add({kRomA, 400, true});
+    line.fail_search_bits_stuck_low(100U);
+
+    const Ds18b20ReadResult result =
+        run_protocol_result(line, delay, Ds18b20ReadOptions{}, &logger);
+
+    TEST_ASSERT_FALSE(result.has_value());
+    if (result.has_value()) {
+        return;
+    }
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(Ds18b20Error::kBusStuckLow),
+                          static_cast<int>(result.error()));
+    TEST_ASSERT_EQUAL_UINT32(0U, line.conversions());
+    TEST_ASSERT_EQUAL_UINT32(2U, delay.yields());
+    TEST_ASSERT_EQUAL_UINT32(3U, logger.count());
+    for (std::size_t i = 0; i < logger.count(); ++i) {
+        expect_attempt_error(logger, i, Ds18b20Error::kBusStuckLow);
+    }
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: search no response returns error",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+    RecordingLogger logger;
+    line.add({kRomA, 400, true});
+    line.set_no_search_response();
+
+    const Ds18b20ReadResult result =
+        run_protocol_result(line, delay, Ds18b20ReadOptions{}, &logger);
+
+    TEST_ASSERT_FALSE(result.has_value());
+    if (result.has_value()) {
+        return;
+    }
+    TEST_ASSERT_EQUAL_INT(static_cast<int>(Ds18b20Error::kSearchNoResponse),
+                          static_cast<int>(result.error()));
+    TEST_ASSERT_EQUAL_UINT32(0U, line.conversions());
+    TEST_ASSERT_EQUAL_UINT32(2U, delay.yields());
+    TEST_ASSERT_EQUAL_UINT32(3U, logger.count());
+    for (std::size_t i = 0; i < logger.count(); ++i) {
+        expect_attempt_error(logger, i, Ds18b20Error::kSearchNoResponse);
+    }
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: search branch cycle hits bound",
+          "[espidfcpp_ds18b20]")
+{
+    FakeLine line;
+    FakeDelay delay{line};
+    RecordingLogger logger;
+    line.add({kRomA, 400, true});
+    line.set_all_zero_search_bits();
+
+    const Ds18b20ReadResult result =
+        run_protocol_result(line, delay, Ds18b20ReadOptions{}, &logger);
+
+    TEST_ASSERT_FALSE(result.has_value());
+    if (result.has_value()) {
+        return;
+    }
+    TEST_ASSERT_EQUAL_INT(
+        static_cast<int>(Ds18b20Error::kSearchDidNotTerminate),
+        static_cast<int>(result.error()));
+    TEST_ASSERT_EQUAL_UINT32(0U, line.conversions());
+    TEST_ASSERT_EQUAL_UINT32(2U, delay.yields());
+    TEST_ASSERT_EQUAL_UINT32(3U, logger.count());
+    TEST_ASSERT_TRUE(line.search_passes() > 0U);
+    for (std::size_t i = 0; i < logger.count(); ++i) {
+        expect_attempt_error(logger, i, Ds18b20Error::kSearchDidNotTerminate);
+    }
+}
+
+TEST_CASE("espidfcpp Ds18b20 protocol: every error has log text",
+          "[espidfcpp_ds18b20]")
+{
+    TEST_ASSERT_FALSE(
+        thermo::espidfcpp::to_string(Ds18b20Error::kBusStuckLow).empty());
+    TEST_ASSERT_FALSE(
+        thermo::espidfcpp::to_string(Ds18b20Error::kSearchNoResponse).empty());
+    TEST_ASSERT_FALSE(
+        thermo::espidfcpp::to_string(Ds18b20Error::kSearchDidNotTerminate)
+            .empty());
+}
+
 TEST_CASE("espidfcpp Ds18b20: constructor releases the line high",
           "[espidfcpp_ds18b20]")
 {
@@ -710,8 +943,11 @@ TEST_CASE("espidfcpp Ds18b20: read with no sensor is empty",
 {
     {
         Ds18b20 bus{kTestGpio};
-        const Ds18b20Readings readings = bus.read();
-        TEST_ASSERT_TRUE(readings.empty());
+        const Ds18b20ReadResult result = bus.read();
+        TEST_ASSERT_TRUE(result.has_value());
+        if (result.has_value()) {
+            TEST_ASSERT_TRUE(result->empty());
+        }
     }
     cleanup_pin();
 }

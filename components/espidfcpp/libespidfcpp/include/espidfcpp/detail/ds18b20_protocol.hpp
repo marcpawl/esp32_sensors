@@ -23,14 +23,21 @@ namespace thermo::espidfcpp::detail {
 
 template<typename Line>
 concept LineLike = requires(Line& line) {
-    { line.reset() } noexcept -> std::same_as<bool>;
-    { line.write_bit(bool{}) } noexcept -> std::same_as<void>;
-    { line.read_bit() } noexcept -> std::same_as<bool>;
+    {
+        line.reset()
+    } noexcept -> std::same_as<std::expected<bool, Ds18b20Error>>;
+    {
+        line.write_bit(bool{})
+    } noexcept -> std::same_as<std::expected<void, Ds18b20Error>>;
+    {
+        line.read_bit()
+    } noexcept -> std::same_as<std::expected<bool, Ds18b20Error>>;
 };
 
 template<typename Delay>
 concept DelayLike = requires(Delay& delay) {
     { delay.delay_ms(std::uint32_t{}) } noexcept -> std::same_as<void>;
+    { delay.yield() } noexcept -> std::same_as<void>;
 };
 
 // Dallas/Maxim CRC8, reflected polynomial 0x8C.
@@ -54,21 +61,21 @@ concept DelayLike = requires(Delay& delay) {
 }
 
 // Receives one notification per scan attempt: the 1-based attempt
-// number, the configured maximum, and that attempt's readings. The
+// number, the configured maximum, and that attempt's result. The
 // wrapper logs from it; host tests record with a fake. Keeping the
 // logger injected leaves this header free of logging dependencies.
 template<typename Logger>
 concept AttemptLoggerLike =
     requires(Logger& logger, std::uint32_t attempt, std::uint32_t max_attempts,
-             Ds18b20Readings const& readings) {
+             Ds18b20ReadResult const& result) {
         {
-            logger(attempt, max_attempts, readings)
+            logger(attempt, max_attempts, result)
         } noexcept -> std::same_as<void>;
     };
 
 struct NullAttemptLogger {
     void operator()(std::uint32_t, std::uint32_t,
-                    Ds18b20Readings const&) const noexcept
+                    Ds18b20ReadResult const&) const noexcept
     {
     }
 };
@@ -85,24 +92,33 @@ class Ds18b20Protocol {
     // An empty bus returns after the first attempt; otherwise the
     // whole scan repeats while any found device gave no
     // temperature, and the last attempt's readings are returned.
+    // A bus error is retried while attempts remain, with a yield
+    // between failed attempts, and is returned when attempts run out.
     template<AttemptLoggerLike Logger>
-    [[nodiscard]] Ds18b20Readings read(Ds18b20ReadOptions options,
-                                       Logger& logger) noexcept
+    [[nodiscard]] Ds18b20ReadResult read(Ds18b20ReadOptions options,
+                                         Logger& logger) noexcept
     {
         assert(options.max_attempts >= 1);
-        Ds18b20Readings readings;
+        Ds18b20ReadResult result =
+            std::unexpected(Ds18b20Error::kSearchDidNotTerminate);
         for (std::uint32_t attempt = 1; attempt <= options.max_attempts;
              ++attempt) {
-            readings = scan_once(options.conversion_delay_ms);
-            logger(attempt, options.max_attempts, readings);
-            if (readings.empty() || all_readable(readings)) {
-                return readings;
+            result = scan_once(options.conversion_delay_ms);
+            logger(attempt, options.max_attempts, result);
+            if (!result.has_value()) {
+                if (attempt < options.max_attempts) {
+                    delay_.yield();
+                }
+                continue;
+            }
+            if (result->empty() || all_readable(*result)) {
+                return result;
             }
         }
-        return readings;
+        return result;
     }
 
-    [[nodiscard]] Ds18b20Readings read(Ds18b20ReadOptions options) noexcept
+    [[nodiscard]] Ds18b20ReadResult read(Ds18b20ReadOptions options) noexcept
     {
         NullAttemptLogger logger;
         return read(options, logger);
@@ -117,6 +133,15 @@ class Ds18b20Protocol {
     static constexpr std::uint8_t kFamilyDs18b20 = 0x28;
     static constexpr std::size_t kDeviceIdBytes = 8;
 
+    // A healthy search yields at most one ROM per pass; the board has at
+    // most three devices. This bound stops a bus that keeps reporting branch
+    // points from cycling forever well before the task watchdog.
+    static constexpr std::uint32_t kMaxSearchPasses = 64;
+
+    using ScratchpadResult =
+        std::expected<utility::CentiCelsius, TemperatureReadError>;
+    using ScratchpadOutcome = std::expected<ScratchpadResult, Ds18b20Error>;
+
     [[nodiscard]] static bool all_readable(
         Ds18b20Readings const& readings) noexcept
     {
@@ -129,43 +154,69 @@ class Ds18b20Protocol {
     // One scan: discovers the DS18B20s, converts once for the whole
     // bus, waits `conversion_delay_ms`, and reads each scratchpad.
     // An empty bus skips the conversion and the wait.
-    [[nodiscard]] Ds18b20Readings scan_once(
+    [[nodiscard]] Ds18b20ReadResult scan_once(
         std::uint32_t conversion_delay_ms) noexcept
     {
         Ds18b20Readings readings;
-        discover(readings);
+        auto const discovered = discover(readings);
+        if (!discovered.has_value()) {
+            return std::unexpected(discovered.error());
+        }
         if (readings.empty()) {
             return readings;
         }
 
-        if (!line_.reset()) {
+        auto const present = line_.reset();
+        if (!present.has_value()) {
+            return std::unexpected(present.error());
+        }
+        if (!present.value()) {
             // Presence vanished between discovery and conversion: the
             // readings keep the presence-lost error discovery seeded,
             // instead of waiting for a conversion no device accepted.
             return readings;
         }
-        write_byte(kSkipRom);
-        write_byte(kConvertT);
+        auto const skipped = write_byte(kSkipRom);
+        if (!skipped.has_value()) {
+            return std::unexpected(skipped.error());
+        }
+        auto const converted = write_byte(kConvertT);
+        if (!converted.has_value()) {
+            return std::unexpected(converted.error());
+        }
         delay_.delay_ms(conversion_delay_ms);
 
         for (std::size_t i = 0; i < readings.size(); ++i) {
-            readings[i].temperature_ = read_scratchpad(readings[i].device_id_);
+            auto const scratchpad = read_scratchpad(readings[i].device_id_);
+            if (!scratchpad.has_value()) {
+                return std::unexpected(scratchpad.error());
+            }
+            readings[i].temperature_ = *scratchpad;
         }
         return readings;
     }
 
-    void write_byte(std::uint8_t value) noexcept
+    [[nodiscard]] std::expected<void, Ds18b20Error> write_byte(
+        std::uint8_t value) noexcept
     {
         for (int bit = 0; bit < 8; ++bit) {
-            line_.write_bit(((value >> bit) & 0x01U) != 0);
+            auto const written = line_.write_bit(((value >> bit) & 0x01U) != 0);
+            if (!written.has_value()) {
+                return std::unexpected(written.error());
+            }
         }
+        return {};
     }
 
-    [[nodiscard]] std::uint8_t read_byte() noexcept
+    [[nodiscard]] std::expected<std::uint8_t, Ds18b20Error> read_byte() noexcept
     {
         std::uint8_t value = 0;
         for (int bit = 0; bit < 8; ++bit) {
-            if (line_.read_bit()) {
+            auto const read = line_.read_bit();
+            if (!read.has_value()) {
+                return std::unexpected(read.error());
+            }
+            if (read.value()) {
                 value = static_cast<std::uint8_t>(value | (1U << bit));
             }
         }
@@ -174,32 +225,46 @@ class Ds18b20Protocol {
 
     // Walks the full Dallas search space. Only family-0x28 ROMs with a valid
     // CRC are retained; a bad ROM does not stop the walk, so a later valid
-    // device is still found.
-    void discover(Ds18b20Readings& readings) noexcept
+    // device is still found. The search is bounded so a malformed bus cannot
+    // make the search loop forever.
+    [[nodiscard]] std::expected<void, Ds18b20Error> discover(
+        Ds18b20Readings& readings) noexcept
     {
         std::uint8_t rom[kDeviceIdBytes] = {};
         int last_discrepancy = 0;
 
-        for (;;) {
-            if (!line_.reset()) {
-                return;
+        for (std::uint32_t pass = 0; pass < kMaxSearchPasses; ++pass) {
+            auto const present = line_.reset();
+            if (!present.has_value()) {
+                return std::unexpected(present.error());
             }
-            write_byte(kSearchRom);
+            if (!present.value()) {
+                return {};
+            }
+            auto const command = write_byte(kSearchRom);
+            if (!command.has_value()) {
+                return std::unexpected(command.error());
+            }
 
             int last_zero = 0;
             int bit_number = 1;
             std::size_t byte_number = 0;
             std::uint8_t mask = 1;
-            bool present = true;
 
             while (byte_number < kDeviceIdBytes) {
-                const bool id_bit = line_.read_bit();
-                const bool complement_bit = line_.read_bit();
+                auto const id_read = line_.read_bit();
+                if (!id_read.has_value()) {
+                    return std::unexpected(id_read.error());
+                }
+                auto const complement_read = line_.read_bit();
+                if (!complement_read.has_value()) {
+                    return std::unexpected(complement_read.error());
+                }
+                const bool id_bit = id_read.value();
+                const bool complement_bit = complement_read.value();
 
                 if (id_bit && complement_bit) {
-                    // No device drives the bus: the search is over.
-                    present = false;
-                    break;
+                    return std::unexpected(Ds18b20Error::kSearchNoResponse);
                 }
 
                 bool direction = false;
@@ -228,7 +293,10 @@ class Ds18b20Protocol {
                     rom[byte_number] = static_cast<std::uint8_t>(
                         rom[byte_number] & static_cast<std::uint8_t>(~mask));
                 }
-                line_.write_bit(direction);
+                auto const written = line_.write_bit(direction);
+                if (!written.has_value()) {
+                    return std::unexpected(written.error());
+                }
 
                 ++bit_number;
                 mask = static_cast<std::uint8_t>(mask << 1U);
@@ -236,10 +304,6 @@ class Ds18b20Protocol {
                     ++byte_number;
                     mask = 1;
                 }
-            }
-
-            if (!present) {
-                return;
             }
 
             last_discrepancy = last_zero;
@@ -256,29 +320,50 @@ class Ds18b20Protocol {
             }
 
             if (last_discrepancy == 0) {
-                return;
+                return {};
             }
         }
+        return std::unexpected(Ds18b20Error::kSearchDidNotTerminate);
     }
 
-    [[nodiscard]] std::expected<utility::CentiCelsius, TemperatureReadError>
-    read_scratchpad(OnewireDeviceId const& id) noexcept
+    [[nodiscard]] ScratchpadOutcome read_scratchpad(
+        OnewireDeviceId const& id) noexcept
     {
-        if (!line_.reset()) {
-            return std::unexpected(TemperatureReadError::kScratchpadNoResponse);
+        auto const present = line_.reset();
+        if (!present.has_value()) {
+            return std::unexpected(present.error());
         }
-        write_byte(kMatchRom);
+        if (!present.value()) {
+            return ScratchpadResult{
+                std::unexpect, TemperatureReadError::kScratchpadNoResponse};
+        }
+        auto const match = write_byte(kMatchRom);
+        if (!match.has_value()) {
+            return std::unexpected(match.error());
+        }
         for (std::byte const byte : id) {
-            write_byte(std::to_integer<std::uint8_t>(byte));
+            auto const written =
+                write_byte(std::to_integer<std::uint8_t>(byte));
+            if (!written.has_value()) {
+                return std::unexpected(written.error());
+            }
         }
-        write_byte(kReadScratchpad);
+        auto const read_command = write_byte(kReadScratchpad);
+        if (!read_command.has_value()) {
+            return std::unexpected(read_command.error());
+        }
 
         std::uint8_t scratchpad[9] = {};
         for (std::uint8_t& byte : scratchpad) {
-            byte = read_byte();
+            auto const read = read_byte();
+            if (!read.has_value()) {
+                return std::unexpected(read.error());
+            }
+            byte = read.value();
         }
         if (crc8(scratchpad, 8) != scratchpad[8]) {
-            return std::unexpected(TemperatureReadError::kScratchpadBadCrc);
+            return ScratchpadResult{std::unexpect,
+                                    TemperatureReadError::kScratchpadBadCrc};
         }
 
         const std::int16_t raw = static_cast<std::int16_t>(
@@ -287,7 +372,8 @@ class Ds18b20Protocol {
         // value is raw * 100 / 16. Do the arithmetic in `int` before narrowing;
         // negative values truncate toward zero.
         const int centi = static_cast<int>(raw) * 100 / 16;
-        return utility::CentiCelsius{static_cast<std::int16_t>(centi)};
+        return ScratchpadResult{
+            utility::CentiCelsius{static_cast<std::int16_t>(centi)}};
     }
 
     Line& line_;

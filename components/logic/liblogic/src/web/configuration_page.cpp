@@ -409,8 +409,8 @@ constexpr void append_polling_section(
 constexpr void append_sensor_name_mappings_section(
     Page& out, SensorNameMappings const& data,
     ConfigurationErrors const& errors,
-    espidfcpp::Ds18b20Readings const& readings,
-    std::uint32_t render_sequence) noexcept
+    espidfcpp::Ds18b20Readings const& readings, std::uint32_t render_sequence,
+    std::optional<espidfcpp::Ds18b20Error> sensor_error) noexcept
 {
     out += R"html(<fieldset>
 <legend>Temperature sensors</legend>
@@ -418,6 +418,11 @@ constexpr void append_sensor_name_mappings_section(
     out += "<p>Render #";
     utility::append_uint(out, render_sequence);
     out += "</p>\n";
+    if (sensor_error.has_value()) {
+        out += R"html(<p class="error" role="alert">Sensor scan failed: )html";
+        append_text(out, espidfcpp::to_string(*sensor_error));
+        out += "</p>\n";
+    }
     out += R"html(<table>
 <thead><tr><th>ROM ID</th><th>Name</th><th>Status</th><th>Temperature</th></tr></thead>
 <tbody>
@@ -871,7 +876,8 @@ std::string_view script() noexcept
 void render_form(ConfigurationData const& data,
                  ConfigurationErrors const& errors,
                  espidfcpp::Ds18b20Readings const& readings,
-                 std::uint32_t render_sequence, Page& out) noexcept
+                 std::uint32_t render_sequence, Page& out,
+                 std::optional<espidfcpp::Ds18b20Error> sensor_error) noexcept
 {
     append_document_start(out);
     append_access_point_section(out, data, errors);
@@ -880,7 +886,8 @@ void render_form(ConfigurationData const& data,
     append_polling_section(out, data, errors);
     append_updates_section(out);
     append_sensor_name_mappings_section(out, data.sensor_name_mappings_, errors,
-                                        readings, render_sequence);
+                                        readings, render_sequence,
+                                        sensor_error);
     append_document_end(out);
 }
 
