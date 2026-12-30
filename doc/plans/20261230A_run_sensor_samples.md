@@ -102,7 +102,7 @@ review after each bucket.
     inspection shows one DS18B20 scan per wake cycle and a chip-only sample
     when that scan fails.
 
-- [ ] 3. Run the repository quality gates
+- [x] 3. Run the repository quality gates
   - Run the quality checks required by the `quality_checks` skill, including
     `./scripts/dev.py test-linux`, `./scripts/dev.py build mcgowan`, and
     `./scripts/dev.py qc`.
