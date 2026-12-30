@@ -9,6 +9,7 @@
 
 // NOLINTBEGIN
 #pragma GCC diagnostic push  // NOLINT(ignored diagnostics)
+#include "esp_log.h"
 #pragma GCC diagnostic pop
 // NOLINTEND
 
@@ -20,6 +21,8 @@
 
 namespace thermo::logic {
 namespace {
+
+constexpr char const* const kTag = "payload";
 
 // Appends `s` as a JSON string literal, escaping the characters JSON requires
 // and anything below U+0020. The device and sensor names come from the config
@@ -134,6 +137,8 @@ constexpr void append_temp(Payload& out, std::int16_t temp_c_x100) noexcept
     }
 
     out += "]}]}";
+
+    ESP_LOGI(kTag, "%s", out.c_str());
     return out;
 }
 

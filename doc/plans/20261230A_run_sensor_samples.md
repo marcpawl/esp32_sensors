@@ -69,7 +69,7 @@ review after each bucket.
   - Definition of done: `./scripts/dev.py test-linux
     unit-tests/unit-tests-linux` passes, including the new cases.
 
-- [ ] 2. Reuse the boot scan in Run mode and build the sample
+- [x] 2. Reuse the boot scan in Run mode and build the sample
   - In `components/logic/liblogic/include/logic/application.hpp` and
     `components/logic/liblogic/src/application.cpp`:
     - Change `update_sensor_configuration()` and `initialize_state()` to

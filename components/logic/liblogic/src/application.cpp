@@ -27,6 +27,7 @@
 #include "logic/receiver_response.hpp"
 #include "logic/reset_gesture.hpp"
 #include "logic/sensor_configuration.hpp"
+#include "logic/sensor_sample.hpp"
 #include "logic/web/configuration_web.hpp"
 #include "logic/wifi_configuration.hpp"
 
@@ -71,8 +72,7 @@ void Application::update_mode() noexcept
     mode_ = mode_from_switches(board_.switch_config().read());
 }
 
-std::expected<void, espidfcpp::Ds18b20Error>
-Application::update_sensor_configuration()
+Application::SensorScan Application::update_sensor_configuration()
 {
     auto const result = board_.sensors().read();
     if (!result.has_value()) {
@@ -87,11 +87,10 @@ Application::update_sensor_configuration()
     if (changed == ConfigurationChanged::kChanged) {
         write_configuration_data(configuration_data_);
     }
-    return {};
+    return *result;
 }
 
-std::expected<void, espidfcpp::Ds18b20Error>
-Application::initialize_state() noexcept
+Application::SensorScan Application::initialize_state() noexcept
 {
     // Turn on the sensors power
     board_.power().on();
@@ -460,7 +459,64 @@ Application::PostMeasurementsResult Application::post_measurements(
                                   : PostMeasurementsResult::FAIL;
 }
 
-[[noreturn]] void Application::run_state() noexcept
+void Application::post_measurements(ConnectionPolicy policy,
+                                    SensorsSample sensors_sample)
+{
+    if (post_measurements(sensors_sample) == PostMeasurementsResult::FAIL) {
+        if (policy.operation_failed() ==
+            OperationFailureAction::kReconnectWithDhcp) {
+            ESP_LOGW(kTag,
+                     "POST failed with static addressing; falling back to "
+                     "DHCP and retrying POST: %s",
+                     kDuplicatePostWarning);
+            if (!start_station(policy) || post_measurements(sensors_sample) ==
+                                              PostMeasurementsResult::FAIL) {
+                ESP_LOGE(kTag,
+                         "Measurement POST failed after DHCP fallback; "
+                         "rebooting");
+                logic::reboot();
+            }
+        } else {
+            ESP_LOGE(kTag, "Measurement POST failed; rebooting");
+            logic::reboot();
+        }
+    }
+}
+
+SensorsSample Application::get_measurements(SensorScan const& sensor_scan)
+{
+    auto const sample_time = std::chrono::time_point_cast<std::chrono::seconds>(
+        std::chrono::system_clock::now());
+    auto const maybe_temperature = chip_temperature_.read();
+    if (!maybe_temperature.has_value()) {
+        ESP_ERROR_CHECK(maybe_temperature.error());
+        std::unreachable();
+    }
+
+    if (sensor_scan.has_value()) {
+        for (auto const& reading : *sensor_scan) {
+            const auto device_id =
+                espidfcpp::format_device_id(reading.device_id_);
+            if (!reading.temperature_.has_value()) {
+                ESP_LOGW(kTag, "Sensor %s is unreadable", device_id.c_str());
+            }
+            const auto& mappings = configuration_data_.sensor_name_mappings_;
+            if (!std::ranges::any_of(
+                    mappings, [&reading](SensorNameMapping const& mapping) {
+                        return mapping.device_id_ == reading.device_id_;
+                    })) {
+                ESP_LOGW(kTag, "Sensor %s has no mapping; using ROM ID",
+                         device_id.c_str());
+            }
+        }
+    }
+
+    return build_sensors_sample(sample_time, maybe_temperature.value(),
+                                configuration_data_.sensor_name_mappings_,
+                                sensor_scan);
+}
+
+[[noreturn]] void Application::run_state(SensorScan const& sensor_scan) noexcept
 {
     ESP_LOGI(kTag, "run_state");
     led_task_.set_state(LedState::kRun);
@@ -504,37 +560,9 @@ Application::PostMeasurementsResult Application::post_measurements(
                  static_cast<long long>(system_clock_epoch_seconds()));
     }
 
-    // Get the measurements
-    SensorsSample sensors_sample;
-    sensors_sample.sample_time_ =
-        std::chrono::time_point_cast<std::chrono::seconds>(
-            std::chrono::system_clock::now());
-    auto const maybe_temperature = chip_temperature_.read();
-    if (!maybe_temperature.has_value()) {
-        ESP_ERROR_CHECK(maybe_temperature.error());
-        std::unreachable();
-    }
-    sensors_sample.chip_temperature_ = maybe_temperature.value();
+    SensorsSample sensors_sample = get_measurements(sensor_scan);
 
-    if (post_measurements(sensors_sample) == PostMeasurementsResult::FAIL) {
-        if (policy.operation_failed() ==
-            OperationFailureAction::kReconnectWithDhcp) {
-            ESP_LOGW(kTag,
-                     "POST failed with static addressing; falling back to "
-                     "DHCP and retrying POST: %s",
-                     kDuplicatePostWarning);
-            if (!start_station(policy) || post_measurements(sensors_sample) ==
-                                              PostMeasurementsResult::FAIL) {
-                ESP_LOGE(kTag,
-                         "Measurement POST failed after DHCP fallback; "
-                         "rebooting");
-                logic::reboot();
-            }
-        } else {
-            ESP_LOGE(kTag, "Measurement POST failed; rebooting");
-            logic::reboot();
-        }
-    }
+    post_measurements(policy, sensors_sample);
 
     // A successful readings POST may report a newer release. Apply it before
     // powering the sensors off and sleeping, so the rebooted firmware posts
@@ -583,13 +611,7 @@ void Application::application_main(void) noexcept
         case Mode::kConfigure:
             configure_state();
         case Mode::kRun:
-            if (!sensor_scan.has_value()) {
-                const auto text = espidfcpp::to_string(sensor_scan.error());
-                ESP_LOGE(kTag, "Run mode sensor scan failed: %.*s",
-                         static_cast<int>(text.size()), text.data());
-                sleep_for_poll_interval();
-            }
-            run_state();
+            run_state(sensor_scan);
     }
     std::unreachable();
 }
