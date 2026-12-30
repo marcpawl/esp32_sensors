@@ -28,6 +28,7 @@ set(test_srcs
     "test_reset_gesture.cpp"
     "test_rtc_data.cpp"
     "test_sensor_configuration.cpp"
+    "test_sensor_sample.cpp"
 )
 
 if(IDF_TARGET STREQUAL "linux")

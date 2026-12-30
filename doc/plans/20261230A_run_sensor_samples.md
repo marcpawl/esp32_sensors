@@ -16,7 +16,7 @@ All paths are relative to the repository root.
 Implementation follows `.opencode/skills/plan_execution/SKILL.md`. Stop for
 review after each bucket.
 
-- [ ] 1. Add the pure sensor-sample builder and host tests
+- [x] 1. Add the pure sensor-sample builder and host tests
   - Add `components/logic/liblogic/include/logic/sensor_sample.hpp` and
     `components/logic/liblogic/src/sensor_sample.cpp`.
   - List the new header in the header `target_sources` list and the new
