@@ -66,10 +66,12 @@ CONFIG_MBEDTLS_CERTIFICATE_BUNDLE_DEFAULT_FULL=y
 
 # --- FreeRTOS ---
 CONFIG_FREERTOS_HZ=100
-# The application object (configuration, radio, HTTP server) lives on the main
-# task stack, and the configuration now includes a 1 KB destination URL. The
-# ESP-IDF default of 3584 bytes overflowed during startup.
-CONFIG_ESP_MAIN_TASK_STACK_SIZE=8192
+# The application object (configuration, radio, HTTP server, sensor objects)
+# lives on the main task stack, and the configuration includes a 1 KB
+# destination URL. The ESP-IDF default of 3584 bytes overflowed during
+# startup, and 8192 bytes still overflowed with the sensor and DS18B20 error
+# handling paths on the stack.
+CONFIG_ESP_MAIN_TASK_STACK_SIZE=16384
 
 # --- Partition table ---
 # Dual-OTA layout for the confirmed 16 MB flash: NVS, otadata, and two equal
