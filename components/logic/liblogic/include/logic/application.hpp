@@ -42,6 +42,8 @@ namespace thermo::logic {
 class Application {
   private:
     constexpr static char const* const kTag = "Application";
+    using SensorScan =
+        std::expected<espidfcpp::Ds18b20Readings, espidfcpp::Ds18b20Error>;
 
   public:
     explicit Application(Board& board, RtcDataStore& rtc_data_store) noexcept;
@@ -60,13 +62,14 @@ class Application {
 
     // Update the sensor configuration so physically connected sensors
     // are in the configuration.
-    [[nodiscard]] std::expected<void, espidfcpp::Ds18b20Error>
-    update_sensor_configuration();
+    [[nodiscard]] SensorScan update_sensor_configuration();
 
-    [[nodiscard]] std::expected<void, espidfcpp::Ds18b20Error> initialize_state(
-        void) noexcept;
+    [[nodiscard]] SensorScan initialize_state(void) noexcept;
     [[noreturn]] void configure_state() noexcept;
-    [[noreturn]] void run_state() noexcept;
+    void post_measurements(ConnectionPolicy policy,
+                           SensorsSample sensors_sample);
+    SensorsSample get_measurements(SensorScan const& sensor_scan);
+    [[noreturn]] void run_state(SensorScan const& sensor_scan) noexcept;
 
     // Power off the sensors and deep sleep until the next poll.
     [[noreturn]] void sleep_for_poll_interval() noexcept;
